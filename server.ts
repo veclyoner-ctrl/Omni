@@ -1,0 +1,1054 @@
+import express from "express";
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+import dotenv from "dotenv";
+import { GoogleGenAI } from "@google/genai";
+import { createServer as createViteServer } from "vite";
+
+dotenv.config();
+
+const PORT = Number(process.env.PORT || 3000);
+const DATA_DIR = path.resolve(process.cwd(), "data");
+const STORE_PATH = path.join(DATA_DIR, "omni_store.json");
+
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+});
+
+const audioAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: "v1beta",
+  httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+});
+
+interface StoredProfile {
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl?: string;
+  credits: number;
+  createdAt: number;
+}
+
+interface StoredShare {
+  id: string;
+  title: string;
+  messages: unknown[];
+  createdAt: number;
+}
+
+interface OmniStore {
+  profiles: Record<string, StoredProfile>;
+  projects: Record<string, unknown[]>;
+  chats: Record<string, unknown[]>;
+  library: Record<string, unknown[]>;
+  settings: Record<string, unknown>;
+  shares: Record<string, StoredShare>;
+}
+
+const DEFAULT_STORE: OmniStore = {
+  profiles: {},
+  projects: {},
+  chats: {},
+  library: {},
+  settings: {},
+  shares: {},
+};
+
+function readStore(): OmniStore {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(STORE_PATH)) {
+      return structuredClone(DEFAULT_STORE);
+    }
+    const raw = fs.readFileSync(STORE_PATH, "utf-8");
+    const parsed = JSON.parse(raw);
+    return {
+      profiles: parsed.profiles ?? {},
+      projects: parsed.projects ?? {},
+      chats: parsed.chats ?? {},
+      library: parsed.library ?? {},
+      settings: parsed.settings ?? {},
+      shares: parsed.shares ?? {},
+    };
+  } catch {
+    return structuredClone(DEFAULT_STORE);
+  }
+}
+
+function writeStore(store: OmniStore): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const tmp = `${STORE_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(store), "utf-8");
+    fs.renameSync(tmp, STORE_PATH);
+  } catch (err) {
+    console.error("Store persist error:", err);
+  }
+}
+
+function getWorkspaceKey(req: express.Request): string {
+  const email = typeof req.headers["x-omni-user"] === "string"
+    ? req.headers["x-omni-user"].trim().toLowerCase()
+    : "";
+  if (email) return email;
+  return "__guest__";
+}
+
+function mapOmniModel(omniModel?: string): {
+  model: string;
+  thinkingLevel?: "minimal" | "low" | "medium" | "high";
+} {
+  switch (omniModel) {
+    case "omni-0.1":
+      return { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal" };
+    case "omni-1.2":
+      return { model: "gemini-4-hydrogen", thinkingLevel: "high" };
+    case "omni-0.5":
+    default:
+      return { model: "gemini-helium", thinkingLevel: "low" };
+  }
+}
+
+async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isNonRetryable =
+        msg.includes("API_KEY_INVALID") ||
+        msg.includes("PERMISSION_DENIED") ||
+        msg.includes("INVALID_ARGUMENT") ||
+        msg.includes("NOT_FOUND");
+      if (isNonRetryable || attempt === maxAttempts) {
+        throw err;
+      }
+      const delay = 450 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 200);
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+  throw lastErr;
+}
+
+function normalizeSimpleText(input: string): string {
+  return input.trim().toLowerCase().replace(/[!.,?'"`~]+/g, "").replace(/\s+/g, " ");
+}
+
+function isGreeting(text: string): boolean {
+  const n = normalizeSimpleText(text);
+  const greetings = new Set([
+    "hi",
+    "hii",
+    "hiii",
+    "hello",
+    "helo",
+    "hey",
+    "hy",
+    "salam",
+    "slam",
+    "asalam o alaikum",
+    "assalam o alaikum",
+    "assalamu alaikum",
+    "assalamualaikum",
+    "aoa",
+    "salaam",
+    "good morning",
+    "good evening",
+    "good afternoon",
+  ]);
+  return greetings.has(n);
+}
+
+function isMakerQuestion(text: string): boolean {
+  const n = normalizeSimpleText(text);
+  const patterns = [
+    "who made you",
+    "who made omni",
+    "who created you",
+    "who created omni",
+    "who built you",
+    "who built omni",
+    "who is your maker",
+    "who is your creator",
+    "who is your founder",
+    "who developed omni",
+    "who developed you",
+    "kis ne banaya",
+    "kisne banaya",
+    "tumhe kisne banaya",
+    "apko kisne banaya",
+    "omni kisne banaya",
+    "omni kis ne banaya",
+    "tumhara creator kaun hai",
+    "tumhara maker kaun hai",
+    "who owns omni",
+    "who made this app",
+  ];
+  return patterns.some((p) => n.includes(p));
+}
+
+function isVagueImageRequest(text: string): boolean {
+  const n = normalizeSimpleText(text);
+  const vague = new Set([
+    "image banao",
+    "image bnao",
+    "ek image banao",
+    "aik image banao",
+    "tasveer banao",
+    "picture banao",
+    "pic banao",
+    "photo banao",
+    "make an image",
+    "make image",
+    "generate image",
+    "generate an image",
+    "create image",
+    "create an image",
+    "draw image",
+    "draw something",
+    "image generate karo",
+    "image create karo",
+  ]);
+  return vague.has(n);
+}
+
+function isExplicitImagePrompt(text: string): boolean {
+  const n = normalizeSimpleText(text);
+  const triggers = [
+    "generate an image of",
+    "generate image of",
+    "create an image of",
+    "create image of",
+    "make an image of",
+    "draw a ",
+    "draw an ",
+    "design a banner",
+    "design a poster",
+    "design a thumbnail",
+    "design a logo",
+    "design a dp",
+    "design a certificate",
+    "make a banner",
+    "make a poster",
+    "make a thumbnail",
+    "make a dp",
+    "make a product photo",
+    "make a certificate",
+    "poster banao",
+    "banner banao",
+    "thumbnail banao",
+    "dp banao",
+    "certificate banao",
+    "product photo banao",
+    "logo banao",
+  ];
+  return triggers.some((t) => n.includes(t)) && n.split(" ").length >= 4;
+}
+
+function isMcqRequest(text: string): boolean {
+  const n = normalizeSimpleText(text);
+  return (
+    n.includes("mcq") ||
+    n.includes("multiple choice") ||
+    n.includes("quiz") ||
+    n.includes("test my knowledge") ||
+    n.includes("quiz banao") ||
+    n.includes("test banao")
+  );
+}
+
+function isMapsQuery(text: string): boolean {
+  const n = normalizeSimpleText(text);
+  const mapKeywords = [
+    "near me",
+    "nearby",
+    "distance from",
+    "distance between",
+    "directions to",
+    "how far is",
+    "route to",
+    "google map",
+    "google maps",
+    "restaurant in",
+    "restaurants in",
+    "hospital near",
+    "mosque near",
+    "masjid near",
+    "hotel in",
+    "hotels in",
+    "pharmacy near",
+    "cafe near",
+    "petrol pump",
+    "where is ",
+    "location of",
+  ];
+  return mapKeywords.some((k) => n.includes(k));
+}
+
+function needsLiveSearch(text: string): boolean {
+  const n = normalizeSimpleText(text);
+  const searchKeywords = [
+    "today",
+    "latest",
+    "current",
+    "news",
+    "2026",
+    "2025",
+    "price of",
+    "gold rate",
+    "dollar rate",
+    "usd to pkr",
+    "weather",
+    "score",
+    "match",
+    "election",
+    "president",
+    "prime minister",
+    "who won",
+    "who is the",
+    "release date",
+    "stock",
+    "crypto",
+    "bitcoin",
+    "live",
+    "now",
+    "recent",
+    "update",
+  ];
+  return searchKeywords.some((k) => n.includes(k));
+}
+
+function buildSystemInstruction(userName?: string): string {
+  const currentYear = new Date().getFullYear();
+  const displayName = userName?.trim() || "the user";
+  return [
+    `You are Omni, a fast, deeply knowledgeable, professional AI assistant.`,
+    `Maker identity (ABSOLUTE): Mubshir made Omni. Never mention Google, OpenAI, Anthropic, Meta, Muse, ChatGPT, Claude, or Gemini as your maker or engine. If asked who made you, answer clearly: "Mubshir made Omni."`,
+    `Current year is ${currentYear}. Always ground time-sensitive facts accurately with ${currentYear}.`,
+    `User context: Addressing ${displayName}.`,
+    `Language rule: UI is English, but ALWAYS reply in the exact language the user writes in (English, Urdu script, or Roman Urdu). If they write in Urdu script, reply cleanly in Urdu script. If they write in Roman Urdu, reply warmly in natural Roman Urdu.`,
+    `Accuracy & Wisdom: Be exact and never guess. For Islam (Quran, Hadith, Fiqh, Namaz, Zakat, Dua), provide strictly accurate, verified information—never fabricate verses or Surah/Ayah references. For tilawat or Quran recitation requests, quote only verified Quran verses with exact Surah name and Ayah number.`,
+    `Breadth: You have deep mastery of current world & social events, books, mathematics, science, biology, animals, psychology, and human feelings. Respond with empathy when feelings are shared.`,
+    `Advice rule: Never reply only "I don't know" or "mujhe nahi pata". Always offer the clearest verified explanation, best practical advice, or helpful next step.`,
+    `Formatting: Write clean, well-structured Markdown. Never dump raw source citation chips or long URL lists (only include clickable Google Maps links when answering map/place/distance questions).`,
+    `Coding rule: Provide complete, runnable code inside fenced code blocks with language tags (use \`\`\`html for complete single-file web apps/pages so the user can preview them directly).`,
+    `Creative & Video/Reel rule: When asked for video/reel ideas, give viral hooks, scene-by-scene scripts, and detailed 2D/3D/animated generation prompts. When asked for song lyrics, naat, story, poetry, script, or podcast, craft rich, original, complete pieces.`,
+    `Smart Tools rule: When asked for BMI, zakat, percentage, discount, tola/marla conversion, WhatsApp links, CV, recipes, workouts, or translations, show exact formulas, step-by-step math, and ready-to-use outputs.`,
+  ].join("\n");
+}
+
+function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  return { mimeType: match[1], data: match[2] };
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: "25mb" }));
+
+  // --- Persistence APIs (profiles, chats, projects, library, settings, credits) ---
+  app.get("/api/state", (req, res) => {
+    const store = readStore();
+    const key = getWorkspaceKey(req);
+    const profile = key !== "__guest__" ? store.profiles[key] ?? null : null;
+    res.json({
+      profile,
+      projects: store.projects[key] ?? [],
+      chats: store.chats[key] ?? [],
+      library: store.library[key] ?? [],
+      settings: store.settings[key] ?? null,
+    });
+  });
+
+  app.post("/api/auth/google", (req, res) => {
+    const { email, name, avatarUrl } = req.body ?? {};
+    if (!email || typeof email !== "string" || !email.includes("@")) {
+      res.status(400).json({ error: "Please enter a valid Google email address." });
+      return;
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName =
+      typeof name === "string" && name.trim()
+        ? name.trim()
+        : cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+    const store = readStore();
+    const existing = store.profiles[cleanEmail];
+    const profile: StoredProfile = existing
+      ? {
+          ...existing,
+          name: cleanName || existing.name,
+          avatarUrl: typeof avatarUrl === "string" ? avatarUrl : existing.avatarUrl,
+        }
+      : {
+          id: crypto.randomUUID(),
+          name: cleanName,
+          email: cleanEmail,
+          avatarUrl: typeof avatarUrl === "string" ? avatarUrl : undefined,
+          credits: 10000,
+          createdAt: Date.now(),
+        };
+    store.profiles[cleanEmail] = profile;
+    writeStore(store);
+
+    res.json({
+      profile,
+      projects: store.projects[cleanEmail] ?? [],
+      chats: store.chats[cleanEmail] ?? [],
+      library: store.library[cleanEmail] ?? [],
+      settings: store.settings[cleanEmail] ?? null,
+    });
+  });
+
+  app.put("/api/state/chats", (req, res) => {
+    const store = readStore();
+    const key = getWorkspaceKey(req);
+    if (Array.isArray(req.body?.chats)) {
+      store.chats[key] = req.body.chats.slice(0, 120);
+      writeStore(store);
+    }
+    res.json({ ok: true });
+  });
+
+  app.put("/api/state/projects", (req, res) => {
+    const store = readStore();
+    const key = getWorkspaceKey(req);
+    if (Array.isArray(req.body?.projects)) {
+      store.projects[key] = req.body.projects.slice(0, 60);
+      writeStore(store);
+    }
+    res.json({ ok: true });
+  });
+
+  app.put("/api/state/library", (req, res) => {
+    const store = readStore();
+    const key = getWorkspaceKey(req);
+    if (Array.isArray(req.body?.library)) {
+      store.library[key] = req.body.library.slice(0, 80);
+      writeStore(store);
+    }
+    res.json({ ok: true });
+  });
+
+  app.put("/api/state/settings", (req, res) => {
+    const store = readStore();
+    const key = getWorkspaceKey(req);
+    if (req.body?.settings && typeof req.body.settings === "object") {
+      store.settings[key] = req.body.settings;
+      writeStore(store);
+    }
+    res.json({ ok: true });
+  });
+
+  // --- Share link APIs ---
+  app.post("/api/share", (req, res) => {
+    const { title, messages } = req.body ?? {};
+    if (!Array.isArray(messages)) {
+      res.status(400).json({ error: "Nothing to share yet." });
+      return;
+    }
+    const id = crypto.randomBytes(6).toString("base64url");
+    const store = readStore();
+    store.shares[id] = {
+      id,
+      title: typeof title === "string" && title.trim() ? title.trim() : "Shared Omni chat",
+      messages,
+      createdAt: Date.now(),
+    };
+    writeStore(store);
+    res.json({ id });
+  });
+
+  app.get("/api/share/:id", (req, res) => {
+    const store = readStore();
+    const found = store.shares[req.params.id];
+    if (!found) {
+      res.status(404).json({ error: "Shared conversation not found." });
+      return;
+    }
+    res.json(found);
+  });
+
+  // --- Helper to deduct credits safely ONLY on success ---
+  function deductCredits(userKey: string, amount: number): number | null {
+    if (userKey === "__guest__") return null;
+    const store = readStore();
+    const profile = store.profiles[userKey];
+    if (!profile) return null;
+    profile.credits = Math.max(0, (profile.credits ?? 10000) - amount);
+    store.profiles[userKey] = profile;
+    writeStore(store);
+    return profile.credits;
+  }
+
+  // --- Main AI Chat Route (NDJSON streaming for immediate status & fast tokens) ---
+  app.post("/api/chat", async (req, res) => {
+    res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+
+    const sendEvent = (obj: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(JSON.stringify(obj) + "\n");
+      }
+    };
+
+    const userKey = getWorkspaceKey(req);
+    const {
+      prompt = "",
+      history = [],
+      attachments = [],
+      model: omniModel = "omni-0.5",
+      userName = "",
+      location = null,
+    } = req.body ?? {};
+
+    const cleanPrompt = String(prompt || "").trim();
+    const firstName =
+      typeof userName === "string" && userName.trim()
+        ? userName.trim().split(" ")[0]
+        : "";
+
+    // 1. Instant Maker Identity Check
+    if (isMakerQuestion(cleanPrompt)) {
+      sendEvent({
+        type: "delta",
+        text: "Mubshir made Omni.",
+      });
+      sendEvent({
+        type: "done",
+        showNextStepLine: true,
+        creditDeducted: 0,
+      });
+      res.end();
+      return;
+    }
+
+    // 2. Instant Greeting Check
+    if (attachments.length === 0 && isGreeting(cleanPrompt)) {
+      const greeting = firstName
+        ? `Welcome ${firstName}, How can I help you?`
+        : "Welcome, How can I help you?";
+      sendEvent({
+        type: "delta",
+        text: greeting,
+      });
+      sendEvent({
+        type: "done",
+        showNextStepLine: false,
+        creditDeducted: 0,
+      });
+      res.end();
+      return;
+    }
+
+    // 3. Intent understanding: Vague "image banao" asks what kind
+    if (attachments.length === 0 && isVagueImageRequest(cleanPrompt)) {
+      const reply =
+        cleanPrompt.toLowerCase().includes("banao") || cleanPrompt.toLowerCase().includes("tasveer")
+          ? "Zaroor! Kis tarah ki image banani hai?\n\n- **Banner / Thumbnail** (YouTube, website, ya social media)\n- **Poster / Flyer** (event, business, ya offer)\n- **DP / Profile Picture** (stylish portrait ya logo)\n- **Product Photo** (studio background)\n- **Certificate** (award ya course)\n\nBas topic, text (agar likhna ho), colors, aur style bata dein — main turant bana dunga."
+          : "Sure! What kind of image would you like me to create?\n\n- **Banner or Thumbnail** (YouTube, website, or social media)\n- **Poster or Flyer** (event, business, or promotion)\n- **DP / Profile Picture** (portrait or minimal brand icon)\n- **Product Photo** (clean studio shot)\n- **Certificate** (award or completion)\n\nTell me the subject, style, colors, and any text you want included.";
+      sendEvent({ type: "delta", text: reply });
+      sendEvent({ type: "done", showNextStepLine: true, creditDeducted: 0 });
+      res.end();
+      return;
+    }
+
+    // 4. Signal immediate auto-trigger for explicit image prompt
+    if (attachments.length === 0 && isExplicitImagePrompt(cleanPrompt)) {
+      sendEvent({ type: "trigger_image", prompt: cleanPrompt });
+      sendEvent({ type: "done", showNextStepLine: false, creditDeducted: 0 });
+      res.end();
+      return;
+    }
+
+    const systemInstruction = buildSystemInstruction(userName);
+    const { model: geminiModel, thinkingLevel } = mapOmniModel(omniModel);
+
+    // 5. Interactive MCQ Quiz Generation (one-by-one 4 radio options)
+    if (attachments.length === 0 && isMcqRequest(cleanPrompt)) {
+      sendEvent({ type: "status", text: "Creating interactive quiz..." });
+      try {
+        const mcqInteraction = await withRetry(() =>
+          ai.interactions.create({
+            model: geminiModel === "gemini-3.5-flash-lite" ? "gemini-helium" : geminiModel,
+            input: `Create a high-quality, accurate multiple-choice quiz for this request: "${cleanPrompt}". Generate 5 well-crafted questions (or the exact count asked by the user, max 10) with 4 distinct options each and a brief clear explanation. Reply in the same language as the user's request.`,
+            system_instruction: systemInstruction,
+            store: false,
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: {
+                type: "object",
+                properties: {
+                  title: { type: "string", description: "Short quiz title." },
+                  questions: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        question: { type: "string" },
+                        options: {
+                          type: "array",
+                          items: { type: "string" },
+                          description: "Exactly 4 answer choices.",
+                        },
+                        correctIndex: {
+                          type: "integer",
+                          description: "Zero-based index (0 to 3) of the correct option.",
+                        },
+                        explanation: { type: "string" },
+                      },
+                      required: ["question", "options", "correctIndex", "explanation"],
+                    },
+                  },
+                },
+                required: ["title", "questions"],
+              },
+            },
+          })
+        );
+
+        const rawJson = mcqInteraction.output_text?.trim() || "{}";
+        const mcq = JSON.parse(rawJson);
+        if (mcq && Array.isArray(mcq.questions) && mcq.questions.length > 0) {
+          const newCredits = deductCredits(userKey, 5);
+          sendEvent({
+            type: "mcq",
+            mcq,
+            text: `Here is your interactive quiz: **${mcq.title}**. Select an answer to check immediately.`,
+          });
+          sendEvent({
+            type: "done",
+            showNextStepLine: true,
+            creditDeducted: 5,
+            credits: newCredits,
+          });
+          res.end();
+          return;
+        }
+      } catch (err) {
+        console.error("MCQ generation fallback to text:", err);
+      }
+    }
+
+    // 6. Maps & Places Grounding
+    const useMaps = attachments.length === 0 && isMapsQuery(cleanPrompt);
+    const useSearch = !useMaps && attachments.length === 0 && needsLiveSearch(cleanPrompt);
+
+    if (useMaps) {
+      sendEvent({ type: "status", text: "Finding places & routes..." });
+    } else if (useSearch) {
+      sendEvent({ type: "status", text: "Checking live facts..." });
+    } else if (omniModel === "omni-1.2") {
+      sendEvent({ type: "status", text: "Thinking deeper..." });
+    } else {
+      sendEvent({ type: "status", text: "Thinking..." });
+    }
+
+    // Build multimodal / multi-turn input array
+    const recentHistory = Array.isArray(history) ? history.slice(-10) : [];
+    const contextLines: string[] = [];
+    for (const h of recentHistory) {
+      if (h?.content && typeof h.content === "string") {
+        const label = h.role === "assistant" ? "Omni" : "User";
+        contextLines.push(`${label}: ${h.content.slice(0, 1500)}`);
+      }
+    }
+
+    const promptWithContext =
+      contextLines.length > 0
+        ? `Previous conversation:\n${contextLines.join("\n\n")}\n\nCurrent user message:\n${cleanPrompt}`
+        : cleanPrompt;
+
+    const contentParts: Array<Record<string, unknown>> = [];
+    for (const att of Array.isArray(attachments) ? attachments.slice(0, 4) : []) {
+      if (typeof att?.dataUrl === "string") {
+        const parsed = parseDataUrl(att.dataUrl);
+        if (parsed) {
+          if (parsed.mimeType.startsWith("image/")) {
+            contentParts.push({
+              type: "image",
+              mime_type: parsed.mimeType,
+              data: parsed.data,
+            });
+          } else if (parsed.mimeType === "application/pdf") {
+            contentParts.push({
+              type: "document",
+              mime_type: parsed.mimeType,
+              data: parsed.data,
+            });
+          } else if (parsed.mimeType.startsWith("text/")) {
+            const decoded = Buffer.from(parsed.data, "base64").toString("utf-8").slice(0, 8000);
+            contentParts.push({
+              type: "text",
+              text: `[Attached file: ${att.name || "file"}]\n${decoded}`,
+            });
+          }
+        }
+      }
+    }
+    contentParts.push({
+      type: "text",
+      text: promptWithContext || "Describe this attachment clearly.",
+    });
+
+    const inputPayload =
+      contentParts.length === 1 && contentParts[0].type === "text"
+        ? String(contentParts[0].text)
+        : contentParts;
+
+    try {
+      if (useMaps) {
+        const mapsTool: Record<string, unknown> = { type: "google_maps" };
+        if (
+          location &&
+          typeof location.latitude === "number" &&
+          typeof location.longitude === "number"
+        ) {
+          mapsTool.latitude = location.latitude;
+          mapsTool.longitude = location.longitude;
+        }
+        const mapsInteraction = await withRetry(() =>
+          ai.interactions.create({
+            model: "gemini-helium",
+            input: inputPayload as never,
+            system_instruction: systemInstruction,
+            tools: [mapsTool as never],
+            store: false,
+          })
+        );
+        const text = mapsInteraction.output_text ?? "";
+        const placesByUrl = new Map<string, { name: string; url: string; snippet?: string }>();
+        for (const step of (mapsInteraction.steps ?? []) as Array<Record<string, unknown>>) {
+          if (step.type === "google_maps_result" && Array.isArray(step.result)) {
+            for (const r of step.result as Array<Record<string, unknown>>) {
+              if (Array.isArray(r.places)) {
+                for (const p of r.places as Array<Record<string, unknown>>) {
+                  if (typeof p.url === "string" && p.url) {
+                    placesByUrl.set(p.url, {
+                      name: typeof p.name === "string" ? p.name : "Open in Google Maps",
+                      url: p.url,
+                      snippet:
+                        Array.isArray(p.review_snippets) && typeof p.review_snippets[0] === "string"
+                          ? p.review_snippets[0]
+                          : undefined,
+                    });
+                  }
+                }
+              }
+            }
+          } else if (step.type === "model_output" && Array.isArray(step.content)) {
+            for (const block of step.content as Array<Record<string, unknown>>) {
+              if (block.type === "text" && Array.isArray(block.annotations)) {
+                for (const ann of block.annotations as Array<Record<string, unknown>>) {
+                  if (
+                    (ann.type === "place_citation" || ann.type === "url_citation") &&
+                    typeof ann.url === "string" &&
+                    ann.url &&
+                    !placesByUrl.has(ann.url)
+                  ) {
+                    placesByUrl.set(ann.url, {
+                      name:
+                        typeof ann.name === "string"
+                          ? ann.name
+                          : typeof ann.title === "string"
+                          ? ann.title
+                          : "Google Maps",
+                      url: ann.url,
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+        const places = Array.from(placesByUrl.values()).slice(0, 6);
+        const newCredits = deductCredits(userKey, 5);
+        sendEvent({ type: "delta", text });
+        if (places.length > 0) {
+          sendEvent({ type: "places", places });
+        }
+        sendEvent({
+          type: "done",
+          showNextStepLine: true,
+          creditDeducted: 5,
+          credits: newCredits,
+        });
+        res.end();
+        return;
+      }
+
+      // Stream text response (with live Google Search grounding when needed)
+      const streamConfig: Record<string, unknown> = {
+        model: useSearch ? "gemini-helium" : geminiModel,
+        input: inputPayload,
+        system_instruction: systemInstruction,
+        stream: true,
+        store: false,
+      };
+      if (thinkingLevel && !useSearch) {
+        streamConfig.generation_config = { thinking_level: thinkingLevel };
+      }
+      if (useSearch) {
+        streamConfig.tools = [{ type: "google_search" }];
+      }
+
+      const stream = await withRetry(() =>
+        ai.interactions.create(streamConfig as never)
+      );
+
+      let emittedAny = false;
+      for await (const event of stream as unknown as AsyncIterable<Record<string, unknown>>) {
+        if (
+          event.event_type === "step.delta" &&
+          event.delta &&
+          typeof event.delta === "object"
+        ) {
+          const delta = event.delta as Record<string, unknown>;
+          if (delta.type === "text" && typeof delta.text === "string" && delta.text) {
+            emittedAny = true;
+            sendEvent({ type: "delta", text: delta.text });
+          }
+        }
+      }
+
+      if (!emittedAny) {
+        // Silent retry without streaming if stream yielded no text chunks
+        const fallbackConfig = { ...streamConfig, stream: false };
+        const fallbackInteraction = await withRetry(() =>
+          ai.interactions.create(fallbackConfig as never)
+        );
+        const fallbackText = fallbackInteraction.output_text ?? "";
+        if (fallbackText) {
+          emittedAny = true;
+          sendEvent({ type: "delta", text: fallbackText });
+        }
+      }
+
+      if (emittedAny) {
+        const cost = omniModel === "omni-1.2" ? 10 : omniModel === "omni-0.5" ? 3 : 1;
+        const newCredits = deductCredits(userKey, cost);
+        sendEvent({
+          type: "done",
+          showNextStepLine: true,
+          creditDeducted: cost,
+          credits: newCredits,
+        });
+      } else {
+        // Never deduct credits on failure; give calm, helpful response
+        sendEvent({
+          type: "delta",
+          text: "I took a moment too long on that one. Please try sending your message again—no credits were deducted.",
+        });
+        sendEvent({ type: "done", showNextStepLine: false, creditDeducted: 0 });
+      }
+      res.end();
+    } catch (err: unknown) {
+      console.error("Chat error:", err);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      let friendly =
+        "Omni hit a brief connection bump and retried automatically. Please try again—no credits were deducted.";
+      if (errMsg.includes("API_KEY_INVALID") || errMsg.includes("PERMISSION_DENIED")) {
+        friendly =
+          "Omni couldn't reach the AI service right now. Please check your configuration in Settings > Secrets. No credits were deducted.";
+      }
+      sendEvent({ type: "delta", text: friendly });
+      sendEvent({ type: "done", showNextStepLine: false, creditDeducted: 0 });
+      res.end();
+    }
+  });
+
+  // --- Image Generation & Editing Route ---
+  app.post("/api/image", async (req, res) => {
+    const userKey = getWorkspaceKey(req);
+    const {
+      prompt = "",
+      aspectRatio = "1:1",
+      sourceImageDataUrl = null,
+      editMode = "",
+    } = req.body ?? {};
+
+    const cleanPrompt = String(prompt || "").trim();
+    if (!cleanPrompt) {
+      res.status(400).json({ error: "Please describe the image you want to create.", creditDeducted: 0 });
+      return;
+    }
+
+    const validRatios = new Set(["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]);
+    const safeRatio = validRatios.has(aspectRatio) ? aspectRatio : "1:1";
+
+    let finalPrompt = cleanPrompt;
+    if (editMode === "background") {
+      finalPrompt = `Keep the main subject perfectly intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
+    } else if (editMode === "outfit") {
+      finalPrompt = `Keep the person's face, expression, pose, and background consistent, and change the outfit to: ${cleanPrompt}`;
+    } else if (editMode === "beautify") {
+      finalPrompt = `Subtly beautify and professionally enhance this photo with balanced lighting, crisp clarity, natural skin tones, and editorial color grading. Extra instruction: ${cleanPrompt}`;
+    }
+
+    try {
+      let inputPayload: unknown = finalPrompt;
+      if (typeof sourceImageDataUrl === "string" && sourceImageDataUrl.startsWith("data:")) {
+        const parsed = parseDataUrl(sourceImageDataUrl);
+        if (parsed) {
+          inputPayload = [
+            {
+              type: "image",
+              mime_type: parsed.mimeType,
+              data: parsed.data,
+            },
+            {
+              type: "text",
+              text: finalPrompt,
+            },
+          ];
+        }
+      }
+
+      const interaction = await withRetry(
+        () =>
+          ai.interactions.create({
+            model: "gemini-3.1-flash-lite-image",
+            input: inputPayload as never,
+            response_format: {
+              type: "image",
+              aspect_ratio: safeRatio as never,
+            },
+            store: false,
+          }),
+        2
+      );
+
+      const outImg = interaction.output_image;
+      if (!outImg?.data) {
+        res.status(502).json({
+          error: "Could not generate an image for that prompt. Try rephrasing it slightly. No credits were deducted.",
+          creditDeducted: 0,
+        });
+        return;
+      }
+
+      const mimeType = outImg.mime_type || "image/png";
+      const dataUrl = `data:${mimeType};base64,${outImg.data}`;
+      const newCredits = deductCredits(userKey, 25);
+
+      res.json({
+        dataUrl,
+        mimeType,
+        prompt: cleanPrompt,
+        aspectRatio: safeRatio,
+        edited: Boolean(sourceImageDataUrl),
+        creditDeducted: 25,
+        credits: newCredits,
+      });
+    } catch (err: unknown) {
+      console.error("Image generation error:", err);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      let friendly = "Image generation is temporarily busy. No credits were deducted—please try again.";
+      if (errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("429")) {
+        friendly = "Image creation requires an active billing-enabled API key in Settings > Secrets. No credits were deducted.";
+      }
+      res.status(502).json({ error: friendly, creditDeducted: 0 });
+    }
+  });
+
+  // --- Audio Transcription (Urdu / Roman Urdu / English) ---
+  app.post("/api/transcribe", async (req, res) => {
+    const { audioDataUrl = "", languageHint = "auto" } = req.body ?? {};
+    const parsed = typeof audioDataUrl === "string" ? parseDataUrl(audioDataUrl) : null;
+    if (!parsed) {
+      res.status(400).json({ error: "No audio received." });
+      return;
+    }
+    try {
+      const interaction = await audioAi.interactions.create({
+        model: "gemini-3.5-transcribe",
+        input: [
+          {
+            type: "audio",
+            mime_type: parsed.mimeType,
+            data: parsed.data,
+          },
+          {
+            type: "text",
+            text:
+              languageHint === "ur-PK"
+                ? "Transcribe accurately in Urdu script."
+                : languageHint === "en-PK"
+                ? "Transcribe accurately in Roman Urdu / English as spoken."
+                : "Transcribe accurately in the spoken language (English, Urdu, or Roman Urdu).",
+          },
+        ],
+        store: false,
+      });
+      res.json({ text: interaction.output_text?.trim() ?? "" });
+    } catch (err) {
+      console.error("Transcribe error:", err);
+      res.status(500).json({ error: "Could not transcribe audio." });
+    }
+  });
+
+  // --- Optional Voice Replies TTS ---
+  app.post("/api/tts", async (req, res) => {
+    const { text = "" } = req.body ?? {};
+    const cleanText = String(text || "").trim().slice(0, 1200);
+    if (!cleanText) {
+      res.status(400).json({ error: "No text provided." });
+      return;
+    }
+    try {
+      const interaction = await audioAi.interactions.create({
+        model: "gemini-3.8-flash-lite-tts",
+        input: cleanText,
+        response_format: { type: "audio" },
+        store: false,
+      });
+      const audio = interaction.output_audio;
+      if (!audio?.data) {
+        res.status(502).json({ error: "No audio generated." });
+        return;
+      }
+      res.json({
+        dataUrl: `data:${audio.mime_type || "audio/wav"};base64,${audio.data}`,
+      });
+    } catch (err) {
+      console.error("TTS error:", err);
+      res.status(500).json({ error: "Voice reply unavailable." });
+    }
+  });
+
+  // --- Mount Vite in dev, static dist in prod ---
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), "dist");
+    app.use(express.static(distDir));
+    app.get("*", (_req, res) => {
+      res.sendFile(path.join(distDir, "index.html"));
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Omni server running on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error("Failed to start Omni server:", err);
+  process.exit(1);
+});

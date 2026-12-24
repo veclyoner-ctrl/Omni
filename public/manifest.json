@@ -1,0 +1,17 @@
+{
+  "name": "Omni",
+  "short_name": "Omni",
+  "description": "Omni — fast, intelligent AI assistant.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#2563EB",
+  "icons": [
+    {
+      "src": "/omni-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
