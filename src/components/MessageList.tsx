@@ -68,7 +68,7 @@ function SpeakButton({
   text,
   voiceLang = "auto",
   voiceType = "default",
-  voiceRate = 0.85,
+  voiceRate = 0.9,
   voiceRateCustomized = false,
 }: {
   text: string;
@@ -92,6 +92,7 @@ function SpeakButton({
       voiceRate,
       voiceRateCustomized,
       onEnd: () => setSpeaking(false),
+      onCancel: () => setSpeaking(false),
       onError: () => setSpeaking(false),
     });
   };
@@ -354,7 +355,7 @@ export function MessageList({
   isStreaming = false,
   voiceLang = "auto",
   voiceType = "default",
-  voiceRate = 0.85,
+  voiceRate = 0.9,
   voiceRateCustomized = false,
   readOnly = false,
 }: MessageListProps) {

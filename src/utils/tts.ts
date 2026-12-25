@@ -844,10 +844,15 @@ function expandAbbreviationsForSpeech(text: string, isUrduContext: boolean): str
 
 export function formatTextForNaturalSpeech(
   rawText: string,
-  options: { isRomanUrdu?: boolean; isUrduScript?: boolean } = {}
+  options: {
+    isRomanUrdu?: boolean;
+    isUrduScript?: boolean;
+    preserveLatinRomanUrdu?: boolean;
+  } = {}
 ): string {
-  const isRu = Boolean(options.isRomanUrdu);
-  const isUrduCtx = isRu || Boolean(options.isUrduScript);
+  const isLatinFallback = Boolean(options.preserveLatinRomanUrdu);
+  const isRu = !isLatinFallback && Boolean(options.isRomanUrdu);
+  const isUrduCtx = !isLatinFallback && (isRu || Boolean(options.isUrduScript));
 
   let out = stripMarkdownAndEmoji(rawText, isUrduCtx);
   out = expandAbbreviationsForSpeech(out, isUrduCtx);
@@ -1004,7 +1009,7 @@ export function detectTtsLanguage(
   return { lang: "en-US", isRomanUrdu: false };
 }
 
-export const DEFAULT_URDU_VOICE_RATE = 0.85;
+export const DEFAULT_URDU_VOICE_RATE = 0.9;
 export const DEFAULT_ENGLISH_VOICE_RATE = 1.0;
 
 export function getVoicePreset(
@@ -1015,9 +1020,9 @@ export function getVoicePreset(
   const isUrdu = Boolean(options.isUrduOrRomanUrdu);
   const rawRate = Number(baseRate);
   const hasExplicitRate = Number.isFinite(rawRate) && rawRate > 0;
-  // Use slow clear 0.85x pace for Urdu/Roman Urdu by default, while keeping English at natural 1.0x unless user customized speed
+  // Use natural warm 0.9x pace for Urdu/Roman Urdu by default, while keeping English at 1.0x unless user customized speed
   const resolvedBase = isUrdu
-    ? hasExplicitRate
+    ? options.voiceRateCustomized && hasExplicitRate
       ? rawRate
       : DEFAULT_URDU_VOICE_RATE
     : options.voiceRateCustomized && hasExplicitRate
@@ -1028,42 +1033,204 @@ export function getVoicePreset(
   switch (voiceType) {
     case "child":
       return {
-        pitch: 1.28,
+        pitch: 1.25,
         rate: Math.min(1.45, Number((safeBase * 0.96).toFixed(2))),
       };
     case "woman":
       return {
-        pitch: isUrdu ? 1.04 : 1.08,
+        pitch: 1.05,
         rate: Number(safeBase.toFixed(2)),
       };
     case "man":
       return {
-        pitch: 0.88,
+        pitch: 0.9,
         rate: Number(safeBase.toFixed(2)),
       };
     case "default":
     default:
       return {
-        pitch: 1.0,
+        pitch: 1.03,
         rate: Number(safeBase.toFixed(2)),
       };
   }
 }
 
 const FEMALE_HINT =
-  /\b(female|woman|girl|samantha|victoria|zira|karen|moira|tessa|fiona|veena|lekha|priya|aditi|heera|uzma|saima|aria|jenny|ava|emma|sofia|amelie|anna|katya|milena|kyoko|yuna|susan|hazel|libby|sonia|natasha|swara|noor|salma)\b/i;
+  /\b(female|woman|girl|samantha|victoria|zira|karen|moira|tessa|fiona|veena|lekha|priya|aditi|heera|uzma|saima|aria|jenny|ava|emma|sofia|amelie|anna|katya|milena|kyoko|yuna|susan|hazel|libby|sonia|natasha|swara|noor|salma|neerja|kajal|kavya|isha|kalpana|raveena)\b/i;
 
 const MALE_HINT =
-  /\b(male|man|boy|daniel|david|alex|rishi|asad|salman|mark|george|ryan|guy|andrew|brian|christopher|eric|liam|thomas|oliver|pablo|jorge|yuri|otoya|reed|aaron|madhur|kalim)\b/i;
+  /\b(male|man|boy|daniel|david|alex|rishi|asad|salman|mark|george|ryan|guy|andrew|brian|christopher|eric|liam|thomas|oliver|pablo|jorge|yuri|otoya|reed|aaron|madhur|kalim|prabhat)\b/i;
 
 const NATURAL_VOICE_HINT =
   /\b(neural|natural|online|google|wavenet|studio|journey|enhanced|premium|siri)\b/i;
 
 const FRIENDLY_NAMES_HINT =
-  /\b(aria|jenny|ava|sonia|libby|samantha|uzma|asad|swara|madhur|daniel|natasha|ryan)\b/i;
+  /\b(aria|jenny|ava|sonia|libby|samantha|uzma|asad|swara|neerja|madhur|daniel|natasha|ryan|heera|kajal)\b/i;
 
 const ROBOTIC_VOICE_HINT =
   /\b(espeak|festival|fred|albert|bad news|good news|trinoids|zarvox|whisper|cellos|bubbles|boing|pipe organ)\b/i;
+
+function normVoiceLang(lang: string): string {
+  return (lang || "").toLowerCase().replace(/_/g, "-").trim();
+}
+
+function scoreNaturalFriendlyVoice<T extends SpeechVoiceLike>(
+  v: T,
+  voiceType: VoiceType
+): number {
+  const isGoogle = /\bgoogle\b/i.test(v.name);
+  const isMicrosoftNatural =
+    /\bmicrosoft\b/i.test(v.name) && /\b(natural|neural|online)\b/i.test(v.name);
+
+  let quality = 0;
+  if (isGoogle || isMicrosoftNatural) quality += 180;
+  else if (NATURAL_VOICE_HINT.test(v.name)) quality += 95;
+  if (FRIENDLY_NAMES_HINT.test(v.name)) quality += 24;
+  if (ROBOTIC_VOICE_HINT.test(v.name)) quality -= 250;
+
+  let genderScore = 0;
+  if (voiceType === "woman" || voiceType === "child") {
+    if (FEMALE_HINT.test(v.name)) genderScore = 40;
+    else if (MALE_HINT.test(v.name)) genderScore = -25;
+  } else if (voiceType === "man") {
+    if (MALE_HINT.test(v.name)) genderScore = 40;
+    else if (FEMALE_HINT.test(v.name)) genderScore = -25;
+  } else {
+    // Default prefers friendly female voice first, then friendly named voices
+    if (FEMALE_HINT.test(v.name)) genderScore = 24;
+    else if (MALE_HINT.test(v.name)) genderScore = 8;
+  }
+
+  return quality + genderScore + (v.default ? 3 : 0);
+}
+
+export interface UrduVoiceResolution<T extends SpeechVoiceLike = SpeechVoiceLike> {
+  tier: 0 | 1 | 2 | 3; // 0 = ur-PK/ur, 1 = hi-IN, 2 = en-PK/en-IN/en-GB/en-US, 3 = empty voice list default
+  voice: T | null;
+  lang: string;
+  useRomanText: boolean;
+  fallbackReason?: "hindi-fallback" | "english-fallback" | "no-voices";
+}
+
+export function resolveUrduPlaybackPlan<T extends SpeechVoiceLike>(
+  voices: T[],
+  voiceType: VoiceType,
+  minTier: 0 | 1 | 2 | 3 = 0
+): UrduVoiceResolution<T> {
+  // Tier 0: Genuine Urdu voice (Google Urdu / Microsoft Natural ur-PK > ur-PK > any ur)
+  if (minTier <= 0) {
+    let bestUr: T | null = null;
+    let bestUrScore = -Infinity;
+    for (const v of voices) {
+      const vl = normVoiceLang(v.lang);
+      const isUrPk = vl === "ur-pk";
+      const isAnyUr = vl === "ur" || vl.startsWith("ur-");
+      if (!isUrPk && !isAnyUr) continue;
+
+      const isGoogle = /\bgoogle\b/i.test(v.name);
+      const isMicrosoftNatural =
+        /\bmicrosoft\b/i.test(v.name) && /\b(natural|neural|online)\b/i.test(v.name);
+      const tierBase =
+        isGoogle || isMicrosoftNatural
+          ? 4000 + (isUrPk ? 400 : 0) + (isGoogle ? 120 : 80)
+          : isUrPk
+          ? 2000
+          : 1000;
+      const total = tierBase + scoreNaturalFriendlyVoice(v, voiceType);
+      if (total > bestUrScore) {
+        bestUrScore = total;
+        bestUr = v;
+      }
+    }
+    if (bestUr) {
+      return {
+        tier: 0,
+        voice: bestUr,
+        lang: "ur-PK",
+        useRomanText: false,
+      };
+    }
+    // Cold-start browser where getVoices() hasn't populated yet: try ur-PK immediately,
+    // and rely on onerror / 1.2s onstart watchdog to fall back ONCE if ur-PK is absent.
+    if (voices.length === 0) {
+      return {
+        tier: 0,
+        voice: null,
+        lang: "ur-PK",
+        useRomanText: false,
+      };
+    }
+  }
+
+  // Tier 1: Hindi voice (hi-IN / hi) reading Latin Roman Urdu cleanly
+  if (minTier <= 1) {
+    let bestHi: T | null = null;
+    let bestHiScore = -Infinity;
+    for (const v of voices) {
+      const vl = normVoiceLang(v.lang);
+      const isHiIn = vl === "hi-in";
+      const isAnyHi = vl === "hi" || vl.startsWith("hi-");
+      if (!isHiIn && !isAnyHi) continue;
+      const total = (isHiIn ? 300 : 150) + scoreNaturalFriendlyVoice(v, voiceType);
+      if (total > bestHiScore) {
+        bestHiScore = total;
+        bestHi = v;
+      }
+    }
+    if (bestHi) {
+      return {
+        tier: 1,
+        voice: bestHi,
+        lang: bestHi.lang || "hi-IN",
+        useRomanText: true,
+        fallbackReason: "hindi-fallback",
+      };
+    }
+  }
+
+  // Tier 2: Best English natural voice (en-PK > en-IN > en-GB > en-US > en* > any voice)
+  if (minTier <= 2 && voices.length > 0) {
+    const enPriority = ["en-pk", "en-in", "en-gb", "en-us", "en"];
+    let bestEn: T | null = null;
+    let bestEnScore = -Infinity;
+
+    for (const v of voices) {
+      const vl = normVoiceLang(v.lang);
+      let langRank = 0;
+      for (let i = 0; i < enPriority.length; i++) {
+        const want = enPriority[i];
+        if (vl === want || vl.startsWith(want + "-") || (want === "en" && vl.startsWith("en"))) {
+          langRank = (enPriority.length - i) * 1000;
+          break;
+        }
+      }
+      // Still allow non-en fallback if a device somehow has neither ur, hi, nor en
+      const total = (langRank || 50) + scoreNaturalFriendlyVoice(v, voiceType);
+      if (total > bestEnScore) {
+        bestEnScore = total;
+        bestEn = v;
+      }
+    }
+    if (bestEn) {
+      return {
+        tier: 2,
+        voice: bestEn,
+        lang: bestEn.lang || "en-US",
+        useRomanText: true,
+        fallbackReason: "english-fallback",
+      };
+    }
+  }
+
+  // Tier 3: Empty voice list after retry -> safe English Latin fallback (NEVER ur-PK without voice)
+  return {
+    tier: 3,
+    voice: null,
+    lang: "en-US",
+    useRomanText: true,
+    fallbackReason: "no-voices",
+  };
+}
 
 export function selectBestVoice<T extends SpeechVoiceLike>(
   voices: T[],
@@ -1072,104 +1239,34 @@ export function selectBestVoice<T extends SpeechVoiceLike>(
   isRomanUrdu = false
 ): T | null {
   if (!voices.length) return null;
-  const norm = (s: string) => s.toLowerCase().replace(/_/g, "-").trim();
-  const target = norm(targetLang);
+  const target = normVoiceLang(targetLang);
   const prefix = target.split("-")[0];
 
-  // Strict Urdu voice path: NEVER fall back to English or Hindi voices for Urdu / Roman Urdu
+  // Guaranteed-speech chain for Urdu / Roman Urdu: ur-PK/ur -> hi-IN -> en-PK/en-IN/en-GB/en-US
   if (isRomanUrdu || prefix === "ur") {
-    const scoreUrduVoice = (v: T): number => {
-      const vl = norm(v.lang);
-      const isUrPk = vl === "ur-pk";
-      const isAnyUr = vl === "ur" || vl.startsWith("ur-");
-      if (!isUrPk && !isAnyUr) return -1;
-
-      const isGoogle = /\bgoogle\b/i.test(v.name);
-      const isMicrosoftNatural =
-        /\bmicrosoft\b/i.test(v.name) && /\b(natural|neural|online)\b/i.test(v.name);
-      const isPreferredEngine = isGoogle || isMicrosoftNatural;
-
-      // Priority order:
-      // 1) Google Urdu / Microsoft Natural or Neural ur-PK
-      // 2) Any ur-PK voice
-      // 3) Any ur voice
-      let baseTier = 0;
-      if (isPreferredEngine && (isUrPk || vl === "ur")) {
-        baseTier = 4000 + (isUrPk ? 400 : 0) + (isGoogle ? 120 : 80);
-      } else if (isUrPk) {
-        baseTier = 2000 + (NATURAL_VOICE_HINT.test(v.name) ? 150 : 0);
-      } else {
-        baseTier = 1000 + (isPreferredEngine ? 200 : 0);
-      }
-
-      if (ROBOTIC_VOICE_HINT.test(v.name)) {
-        baseTier -= 200;
-      }
-
-      let genderScore = 0;
-      if (voiceType === "woman" || voiceType === "child") {
-        if (FEMALE_HINT.test(v.name)) genderScore = 25;
-        else if (MALE_HINT.test(v.name)) genderScore = -15;
-      } else if (voiceType === "man") {
-        if (MALE_HINT.test(v.name)) genderScore = 25;
-        else if (FEMALE_HINT.test(v.name)) genderScore = -15;
-      } else if (FRIENDLY_NAMES_HINT.test(v.name)) {
-        genderScore = 8;
-      }
-
-      return baseTier + genderScore + (v.default ? 2 : 0);
-    };
-
-    let bestUr: T | null = null;
-    let bestUrScore = -1;
-    for (const v of voices) {
-      const s = scoreUrduVoice(v);
-      if (s > bestUrScore) {
-        bestUrScore = s;
-        bestUr = v;
-      }
-    }
-    // Null when no Urdu voice exists -> caller sets utter.lang = 'ur-PK' with no English voice override
-    return bestUr;
+    return resolveUrduPlaybackPlan(voices, voiceType, 0).voice;
   }
 
   // Standard non-Urdu voice matching (English, Arabic, Spanish, etc.)
   const langOrder = [target, prefix, "en-us", "en-gb", "en"];
 
   const scoreVoice = (v: T): number => {
-    const vl = norm(v.lang);
+    const vl = normVoiceLang(v.lang);
     let langScore = 0;
     for (let i = 0; i < langOrder.length; i++) {
       const want = langOrder[i];
       if (vl === want || vl.startsWith(want + "-") || (want.length === 2 && vl.startsWith(want))) {
-        langScore = (langOrder.length - i) * 100;
+        langScore = (langOrder.length - i) * 1000;
         break;
       }
     }
     if (langScore === 0) return -1;
 
-    let qualityScore = 0;
-    if (NATURAL_VOICE_HINT.test(v.name)) qualityScore += 65;
-    if (FRIENDLY_NAMES_HINT.test(v.name)) qualityScore += 18;
-    if (ROBOTIC_VOICE_HINT.test(v.name)) qualityScore -= 90;
-
-    let genderScore = 0;
-    if (voiceType === "woman" || voiceType === "child") {
-      if (FEMALE_HINT.test(v.name)) genderScore = 25;
-      else if (MALE_HINT.test(v.name)) genderScore = -15;
-    } else if (voiceType === "man") {
-      if (MALE_HINT.test(v.name)) genderScore = 25;
-      else if (FEMALE_HINT.test(v.name)) genderScore = -15;
-    } else if (FEMALE_HINT.test(v.name) || MALE_HINT.test(v.name)) {
-      genderScore = 6;
-    }
-
-    const defaultBonus = v.default ? 2 : 0;
-    return langScore + qualityScore + genderScore + defaultBonus;
+    return langScore + scoreNaturalFriendlyVoice(v, voiceType);
   };
 
   let best: T | null = null;
-  let bestScore = -1;
+  let bestScore = -Infinity;
   for (const v of voices) {
     const s = scoreVoice(v);
     if (s > bestScore) {
@@ -1180,10 +1277,20 @@ export function selectBestVoice<T extends SpeechVoiceLike>(
   return best ?? voices[0];
 }
 
+export interface PreparedSpeech {
+  text: string;
+  chunks: string[];
+  romanText: string;
+  originalChunks: string[];
+  lang: string;
+  isRomanUrdu: boolean;
+  isUrduScript: boolean;
+}
+
 export function prepareTextForSpeech(
   rawText: string,
   preferredLang: VoiceLang = "auto"
-): { text: string; chunks: string[]; lang: string; isRomanUrdu: boolean; isUrduScript: boolean } {
+): PreparedSpeech {
   const { lang, isRomanUrdu } = detectTtsLanguage(rawText, preferredLang);
   const isUrduScript = !isRomanUrdu && lang.toLowerCase().startsWith("ur");
   const formatted = formatTextForNaturalSpeech(rawText, {
@@ -1192,9 +1299,21 @@ export function prepareTextForSpeech(
   }).slice(0, 3600);
   const finalLang = isRomanUrdu || isUrduScript ? "ur-PK" : lang;
   const chunks = splitSpeechChunks(formatted, 190);
+
+  const romanText =
+    isRomanUrdu || isUrduScript
+      ? formatTextForNaturalSpeech(rawText, {
+          preserveLatinRomanUrdu: true,
+        }).slice(0, 3600)
+      : formatted;
+  const originalChunks =
+    romanText === formatted ? chunks : splitSpeechChunks(romanText, 190);
+
   return {
     text: formatted,
     chunks,
+    romanText,
+    originalChunks: originalChunks.length > 0 ? originalChunks : chunks,
     lang: finalLang,
     isRomanUrdu,
     isUrduScript,
@@ -1202,25 +1321,55 @@ export function prepareTextForSpeech(
 }
 
 let activePlaybackId = 0;
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+let activeOnCancel: (() => void) | null = null;
+let activeSpeakTimer: ReturnType<typeof setTimeout> | null = null;
+let activeStartWatchdog: ReturnType<typeof setTimeout> | null = null;
+let activeVoicesCleanup: (() => void) | null = null;
+let lastCancelAt = 0;
 
-function waitForVoices(timeoutMs = 250): Promise<SpeechSynthesisVoice[]> {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return Promise.resolve([]);
+// Pre-warm Chrome/Safari voice list silently so first tap already sees installed voices
+if (typeof window !== "undefined" && "speechSynthesis" in window) {
+  try {
+    window.speechSynthesis.getVoices();
+  } catch {
+    // ignore
   }
-  const initial = window.speechSynthesis.getVoices();
-  if (initial.length > 0) return Promise.resolve(initial);
-  return new Promise((resolve) => {
-    let settled = false;
-    const prevHandler = window.speechSynthesis.onvoiceschanged;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      window.speechSynthesis.onvoiceschanged = prevHandler;
-      resolve(window.speechSynthesis.getVoices());
-    };
-    window.speechSynthesis.onvoiceschanged = finish;
-    setTimeout(finish, timeoutMs);
-  });
+}
+
+function clearPlaybackResources(): void {
+  if (activeSpeakTimer) {
+    clearTimeout(activeSpeakTimer);
+    activeSpeakTimer = null;
+  }
+  if (activeStartWatchdog) {
+    clearTimeout(activeStartWatchdog);
+    activeStartWatchdog = null;
+  }
+  if (activeVoicesCleanup) {
+    activeVoicesCleanup();
+    activeVoicesCleanup = null;
+  }
+  activeUtterance = null;
+}
+
+function safeGetVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return [];
+  try {
+    return window.speechSynthesis.getVoices() || [];
+  } catch {
+    return [];
+  }
+}
+
+function safeCancelSynthesis(): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  lastCancelAt = Date.now();
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // ignore
+  }
 }
 
 export function speakOmniText(
@@ -1232,78 +1381,274 @@ export function speakOmniText(
     voiceRateCustomized?: boolean;
     onEnd?: () => void;
     onError?: () => void;
+    onCancel?: () => void;
   }
 ): boolean {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     options.onError?.();
     return false;
   }
-  const { chunks, lang, isRomanUrdu, isUrduScript } = prepareTextForSpeech(
-    rawText,
-    options.voiceLang
-  );
-  if (!chunks.length) {
+
+  const prepared = prepareTextForSpeech(rawText, options.voiceLang);
+  if (!prepared.chunks.length && !prepared.originalChunks.length) {
     options.onEnd?.();
     return false;
   }
 
+  // Notify any previously active UI caller (e.g., another Read Aloud button) that it was superseded
+  const prevCancel = activeOnCancel;
+  activeOnCancel = null;
+  clearPlaybackResources();
   const playbackId = ++activePlaybackId;
-  window.speechSynthesis.cancel();
+  prevCancel?.();
 
-  const isUrduPlayback = isRomanUrdu || isUrduScript || lang.toLowerCase().startsWith("ur");
+  const synth = window.speechSynthesis;
+  const wasBusy =
+    Boolean(synth.speaking) ||
+    Boolean(synth.pending) ||
+    Date.now() - lastCancelAt < 75;
+
+  if (synth.speaking || synth.pending) {
+    safeCancelSynthesis();
+  }
+
+  const isUrduPlayback =
+    prepared.isRomanUrdu ||
+    prepared.isUrduScript ||
+    prepared.lang.toLowerCase().startsWith("ur");
+
   const preset = getVoicePreset(options.voiceType, options.voiceRate, {
     isUrduOrRomanUrdu: isUrduPlayback,
     voiceRateCustomized: options.voiceRateCustomized,
   });
 
-  const runPlayback = (voices: SpeechSynthesisVoice[]) => {
-    if (playbackId !== activePlaybackId) return;
-    const picked = selectBestVoice(voices, lang, options.voiceType, isRomanUrdu);
-    let idx = 0;
+  let settled = false;
+  let utterToken = 0;
+  let fallbackRetried = false;
+  let latestVoices = safeGetVoices();
 
-    const speakNextChunk = () => {
-      if (playbackId !== activePlaybackId) return;
-      if (idx >= chunks.length) {
-        options.onEnd?.();
-        return;
-      }
-      const chunk = chunks[idx++];
-      const utter = new SpeechSynthesisUtterance(chunk);
-      if (picked) {
-        utter.voice = picked;
-        utter.lang = isUrduPlayback ? "ur-PK" : picked.lang || lang;
-      } else {
-        // No matching device Urdu voice -> do not assign an English voice; keep ur-PK
-        utter.lang = isUrduPlayback ? "ur-PK" : lang;
-      }
-      utter.pitch = preset.pitch;
-      utter.rate = preset.rate;
-      utter.onend = () => {
-        if (playbackId !== activePlaybackId) return;
-        speakNextChunk();
+  // Keep listening passively for voiceschanged so subsequent chunks or fallback retries get real voices
+  const handleVoicesChanged = () => {
+    latestVoices = safeGetVoices();
+  };
+  try {
+    if (typeof synth.addEventListener === "function") {
+      synth.addEventListener("voiceschanged", handleVoicesChanged);
+      activeVoicesCleanup = () => {
+        try {
+          synth.removeEventListener("voiceschanged", handleVoicesChanged);
+        } catch {
+          // ignore
+        }
       };
-      utter.onerror = () => {
-        if (playbackId !== activePlaybackId) return;
-        options.onError?.();
-      };
-      window.speechSynthesis.speak(utter);
-    };
+    }
+  } catch {
+    // ignore
+  }
 
-    speakNextChunk();
+  activeOnCancel = () => {
+    settled = true;
+    options.onCancel?.();
   };
 
-  const immediateVoices = window.speechSynthesis.getVoices();
-  if (immediateVoices.length > 0) {
-    runPlayback(immediateVoices);
-  } else {
-    void waitForVoices(250).then(runPlayback);
-  }
+  const finishSuccess = () => {
+    if (settled || playbackId !== activePlaybackId) return;
+    settled = true;
+    activeOnCancel = null;
+    clearPlaybackResources();
+    options.onEnd?.();
+  };
+
+  const finishError = () => {
+    if (settled || playbackId !== activePlaybackId) return;
+    settled = true;
+    activeOnCancel = null;
+    clearPlaybackResources();
+    options.onError?.();
+  };
+
+  const startPlaybackWithTier = (minTier: 0 | 1 | 2 | 3, delayMs: number) => {
+    if (settled || playbackId !== activePlaybackId) return;
+
+    const currentVoices = safeGetVoices();
+    if (currentVoices.length > 0) latestVoices = currentVoices;
+
+    let activeVoice: SpeechSynthesisVoice | null = null;
+    let activeLang = prepared.lang;
+    let activeChunks = prepared.chunks;
+    let resolvedTier: 0 | 1 | 2 | 3 = minTier;
+
+    if (isUrduPlayback) {
+      const plan = resolveUrduPlaybackPlan(latestVoices, options.voiceType, minTier);
+      resolvedTier = plan.tier;
+      activeVoice = plan.voice;
+      activeLang = plan.lang;
+      activeChunks = plan.useRomanText ? prepared.originalChunks : prepared.chunks;
+    } else if (minTier === 0) {
+      activeVoice = selectBestVoice(latestVoices, prepared.lang, options.voiceType, false);
+      activeLang = activeVoice?.lang || prepared.lang;
+      activeChunks = prepared.chunks;
+    } else {
+      // Fallback for non-Urdu text: drop voice pin so browser picks default voice safely
+      activeVoice = null;
+      activeLang = "en-US";
+      activeChunks = prepared.originalChunks;
+    }
+
+    if (!activeChunks.length) {
+      finishSuccess();
+      return;
+    }
+
+    let idx = 0;
+
+    const triggerFallbackRetry = () => {
+      if (settled || playbackId !== activePlaybackId) return;
+      if (fallbackRetried) {
+        finishError();
+        return;
+      }
+      fallbackRetried = true;
+      utterToken++;
+      if (activeStartWatchdog) {
+        clearTimeout(activeStartWatchdog);
+        activeStartWatchdog = null;
+      }
+      safeCancelSynthesis();
+      const nextTier = (resolvedTier >= 3 ? 3 : resolvedTier + 1) as 0 | 1 | 2 | 3;
+      startPlaybackWithTier(nextTier, 65);
+    };
+
+    const speakNextChunk = () => {
+      if (settled || playbackId !== activePlaybackId) return;
+      if (idx >= activeChunks.length) {
+        finishSuccess();
+        return;
+      }
+
+      const chunkIdx = idx++;
+      const chunkText = activeChunks[chunkIdx];
+      const currentToken = ++utterToken;
+      let chunkStarted = false;
+
+      // Refresh voice dynamically on subsequent chunks if voices arrived asynchronously
+      if (chunkIdx > 0 && latestVoices.length > 0 && !activeVoice) {
+        if (isUrduPlayback) {
+          const refreshed = resolveUrduPlaybackPlan(latestVoices, options.voiceType, resolvedTier);
+          if (refreshed.tier === resolvedTier && refreshed.voice) {
+            activeVoice = refreshed.voice;
+            activeLang = refreshed.lang;
+          }
+        } else {
+          activeVoice = selectBestVoice(latestVoices, prepared.lang, options.voiceType, false);
+        }
+      }
+
+      const utter = new SpeechSynthesisUtterance(chunkText);
+      if (activeVoice) {
+        utter.voice = activeVoice;
+        utter.lang = resolvedTier === 0 && isUrduPlayback ? "ur-PK" : activeVoice.lang || activeLang;
+      } else {
+        utter.lang = activeLang;
+      }
+      utter.volume = 1;
+      utter.pitch = preset.pitch;
+      utter.rate = preset.rate;
+
+      // Hold strong module reference to prevent Chrome/Safari GC from dropping mid-utterance
+      activeUtterance = utter;
+
+      if (activeStartWatchdog) {
+        clearTimeout(activeStartWatchdog);
+        activeStartWatchdog = null;
+      }
+      if (chunkIdx === 0 && !fallbackRetried) {
+        activeStartWatchdog = setTimeout(() => {
+          if (
+            !settled &&
+            playbackId === activePlaybackId &&
+            currentToken === utterToken &&
+            !chunkStarted
+          ) {
+            triggerFallbackRetry();
+          }
+        }, 1200);
+      }
+
+      utter.onstart = () => {
+        if (settled || playbackId !== activePlaybackId || currentToken !== utterToken) return;
+        chunkStarted = true;
+        if (activeStartWatchdog) {
+          clearTimeout(activeStartWatchdog);
+          activeStartWatchdog = null;
+        }
+      };
+
+      utter.onend = () => {
+        if (settled || playbackId !== activePlaybackId || currentToken !== utterToken) return;
+        if (activeStartWatchdog) {
+          clearTimeout(activeStartWatchdog);
+          activeStartWatchdog = null;
+        }
+        speakNextChunk();
+      };
+
+      utter.onerror = (ev?: { error?: string }) => {
+        if (settled || playbackId !== activePlaybackId || currentToken !== utterToken) return;
+        if (activeStartWatchdog) {
+          clearTimeout(activeStartWatchdog);
+          activeStartWatchdog = null;
+        }
+        const errCode = (ev?.error || "").toLowerCase();
+        // Never treat our own cancel() / interruption as an error UI event
+        if (errCode === "canceled" || errCode === "interrupted") {
+          return;
+        }
+        const recoverable =
+          errCode === "language-unavailable" ||
+          errCode === "voice-unavailable" ||
+          errCode === "synthesis-failed" ||
+          errCode === "synthesis-unavailable" ||
+          !chunkStarted;
+        if (recoverable && !fallbackRetried) {
+          triggerFallbackRetry();
+          return;
+        }
+        finishError();
+      };
+
+      try {
+        synth.resume?.();
+        synth.speak(utter);
+      } catch {
+        if (!fallbackRetried) {
+          triggerFallbackRetry();
+        } else {
+          finishError();
+        }
+      }
+    };
+
+    if (delayMs > 0) {
+      activeSpeakTimer = setTimeout(() => {
+        activeSpeakTimer = null;
+        speakNextChunk();
+      }, delayMs);
+    } else {
+      speakNextChunk();
+    }
+  };
+
+  startPlaybackWithTier(0, wasBusy ? 60 : 0);
   return true;
 }
 
 export function stopOmniSpeech(): void {
+  const prevCancel = activeOnCancel;
+  activeOnCancel = null;
   activePlaybackId++;
-  if (typeof window !== "undefined" && "speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
-  }
+  clearPlaybackResources();
+  safeCancelSynthesis();
+  prevCancel?.();
 }
+

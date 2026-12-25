@@ -169,7 +169,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => {
     const saved = loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {});
     const merged: AppSettings = { ...DEFAULT_SETTINGS, ...saved };
-    if (!saved.voiceRateCustomized && saved.voiceRate === 1.0) {
+    if (!saved.voiceRateCustomized && (saved.voiceRate === 1.0 || saved.voiceRate === 0.85)) {
       merged.voiceRate = DEFAULT_SETTINGS.voiceRate;
     }
     return merged;
@@ -408,7 +408,10 @@ export default function App() {
         }
         if (data.settings) {
           const merged: AppSettings = { ...DEFAULT_SETTINGS, ...data.settings };
-          if (!data.settings.voiceRateCustomized && data.settings.voiceRate === 1.0) {
+          if (
+            !data.settings.voiceRateCustomized &&
+            (data.settings.voiceRate === 1.0 || data.settings.voiceRate === 0.85)
+          ) {
             merged.voiceRate = DEFAULT_SETTINGS.voiceRate;
           }
           setSettings(merged);

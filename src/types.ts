@@ -302,7 +302,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   responseLength: "balanced",
   voiceLang: "auto",
   voiceType: "default",
-  voiceRate: 0.85,
+  voiceRate: 0.9,
   voiceReplies: false,
   reminderSound: true,
   enabledPlugins: [],

@@ -50,7 +50,7 @@ export function VoiceCallModal({
   model,
   voiceLang,
   voiceType = "default",
-  voiceRate = 0.85,
+  voiceRate = 0.9,
   voiceRateCustomized = false,
   languagePreference = "auto",
   childMode = false,
@@ -152,7 +152,6 @@ export function VoiceCallModal({
   const speakText = (text: string) => {
     if (!activeRef.current) return;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      stopOmniSpeech();
       setStatus("Speaking");
       speakOmniText(text, {
         voiceLang,

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   SlidersHorizontal,
   Palette,
@@ -43,7 +43,7 @@ import {
 } from "../types";
 import {
   DEFAULT_URDU_VOICE_RATE,
-  selectBestVoice,
+  resolveUrduPlaybackPlan,
   speakOmniText,
   stopOmniSpeech,
 } from "../utils/tts";
@@ -140,7 +140,31 @@ export function SettingsView({
   const [cleared, setCleared] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   const [testingVoice, setTestingVoice] = useState(false);
+  const [voiceTestNote, setVoiceTestNote] = useState("");
+  const [deviceVoices, setDeviceVoices] = useState<SpeechSynthesisVoice[]>(() =>
+    typeof window !== "undefined" && "speechSynthesis" in window
+      ? window.speechSynthesis.getVoices() || []
+      : []
+  );
   const [toneStatus, setToneStatus] = useState("");
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const syncVoices = () => {
+      try {
+        setDeviceVoices(window.speechSynthesis.getVoices() || []);
+      } catch {
+        // ignore
+      }
+    };
+    syncVoices();
+    const synth = window.speechSynthesis;
+    if (typeof synth.addEventListener === "function") {
+      synth.addEventListener("voiceschanged", syncVoices);
+      return () => synth.removeEventListener("voiceschanged", syncVoices);
+    }
+    return undefined;
+  }, []);
   const [notifPermission, setNotifPermission] = useState<string>(() =>
     typeof window !== "undefined" && "Notification" in window
       ? Notification.permission
@@ -198,12 +222,11 @@ export function SettingsView({
       setTestingVoice(false);
       return;
     }
+    setVoiceTestNote("");
     const sample =
-      settings.voiceLang === "ur-PK"
-        ? "السلام علیکم! میں اومنی ہوں، آج میں آپ کی کیا مدد کر سکتا ہوں؟"
-        : settings.voiceLang === "en-US"
-        ? "Hello! I am Omni. How can I help you today?"
-        : "Assalam o Alaikum! Main Omni hoon, aaj main aap ki kya madad kar sakta hoon?";
+      settings.voiceLang === "en-US"
+        ? "Hello! I am Omni, your assistant. How can I help you today?"
+        : "Assalam-o-Alaikum! Main Omni hoon, aap ki dost. Aaj main aap ki kya madad kar sakti hoon?";
     setTestingVoice(true);
     speakOmniText(sample, {
       voiceLang: settings.voiceLang,
@@ -211,7 +234,11 @@ export function SettingsView({
       voiceRate: settings.voiceRate ?? DEFAULT_URDU_VOICE_RATE,
       voiceRateCustomized: settings.voiceRateCustomized,
       onEnd: () => setTestingVoice(false),
-      onError: () => setTestingVoice(false),
+      onCancel: () => setTestingVoice(false),
+      onError: () => {
+        setTestingVoice(false);
+        setVoiceTestNote("Speech synthesis could not start in this browser. Check device audio permissions.");
+      },
     });
   };
 
@@ -487,15 +514,10 @@ export function SettingsView({
             )}
 
             {tab === "voice" && (() => {
-              const availableVoices =
-                typeof window !== "undefined" && "speechSynthesis" in window
-                  ? window.speechSynthesis.getVoices()
-                  : [];
-              const activeUrduVoice = selectBestVoice(
-                availableVoices,
-                "ur-PK",
+              const urduPlan = resolveUrduPlaybackPlan(
+                deviceVoices,
                 settings.voiceType || "default",
-                true
+                0
               );
               const displayedRate = settings.voiceRate ?? DEFAULT_URDU_VOICE_RATE;
               return (
@@ -587,7 +609,7 @@ export function SettingsView({
                     </div>
                     <div className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
                       {displayedRate.toFixed(2)}x
-                      {!settings.voiceRateCustomized ? " (Urdu ur-PK clear default)" : ""}
+                      {!settings.voiceRateCustomized ? " (Urdu clear default)" : ""}
                     </div>
                   </div>
                   <input
@@ -641,10 +663,20 @@ export function SettingsView({
                       </>
                     )}
                   </button>
-                  <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-                    Roman Urdu converts to Urdu script and speaks with lang ur-PK
-                    {activeUrduVoice ? ` (${activeUrduVoice.name})` : ""}. English uses a natural English voice at normal pace.
+                  <p className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                    {urduPlan.tier === 0 && urduPlan.voice
+                      ? `Urdu voice ready: ${urduPlan.voice.name} (${urduPlan.lang}). Roman Urdu speaks naturally in Urdu.`
+                      : urduPlan.tier === 1 && urduPlan.voice
+                      ? `No Urdu voice is installed on this device — speaking Roman Urdu clearly using Hindi voice: ${urduPlan.voice.name} (${urduPlan.lang}).`
+                      : urduPlan.tier === 2 && urduPlan.voice
+                      ? `No Urdu voice is installed on this device — speaking Roman Urdu using fallback voice: ${urduPlan.voice.name} (${urduPlan.lang}).`
+                      : "Browser voice list is still loading — Omni will speak automatically using the best available voice."}
                   </p>
+                  {voiceTestNote && (
+                    <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+                      {voiceTestNote}
+                    </p>
+                  )}
                 </div>
               </div>
               );
