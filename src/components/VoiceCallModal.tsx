@@ -24,6 +24,7 @@ interface VoiceCallModalProps {
   voiceLang: VoiceLang;
   voiceType?: VoiceType;
   voiceRate?: number;
+  voiceRateCustomized?: boolean;
   languagePreference?: string;
   childMode?: boolean;
   responseLength?: ResponseLength;
@@ -49,7 +50,8 @@ export function VoiceCallModal({
   model,
   voiceLang,
   voiceType = "default",
-  voiceRate = 1.0,
+  voiceRate = 0.85,
+  voiceRateCustomized = false,
   languagePreference = "auto",
   childMode = false,
   responseLength = "balanced",
@@ -156,6 +158,7 @@ export function VoiceCallModal({
         voiceLang,
         voiceType,
         voiceRate,
+        voiceRateCustomized,
         onEnd: () => {
           if (activeRef.current && !muted) {
             setStatus("Listening");

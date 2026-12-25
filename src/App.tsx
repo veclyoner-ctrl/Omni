@@ -166,10 +166,14 @@ export default function App() {
   const [sessionExpiresAt, setSessionExpiresAt] = useState<number>(
     () => initialSession?.expiresAt ?? 0
   );
-  const [settings, setSettings] = useState<AppSettings>(() => ({
-    ...DEFAULT_SETTINGS,
-    ...loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {}),
-  }));
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const saved = loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {});
+    const merged: AppSettings = { ...DEFAULT_SETTINGS, ...saved };
+    if (!saved.voiceRateCustomized && saved.voiceRate === 1.0) {
+      merged.voiceRate = DEFAULT_SETTINGS.voiceRate;
+    }
+    return merged;
+  });
   const [chats, setChats] = useState<ChatThread[]>(() =>
     loadJson<ChatThread[]>(STORAGE_KEYS.chats, [])
   );
@@ -403,7 +407,10 @@ export default function App() {
           saveJson(STORAGE_KEYS.library, data.library);
         }
         if (data.settings) {
-          const merged = { ...DEFAULT_SETTINGS, ...data.settings };
+          const merged: AppSettings = { ...DEFAULT_SETTINGS, ...data.settings };
+          if (!data.settings.voiceRateCustomized && data.settings.voiceRate === 1.0) {
+            merged.voiceRate = DEFAULT_SETTINGS.voiceRate;
+          }
           setSettings(merged);
           saveJson(STORAGE_KEYS.settings, merged);
         }
@@ -697,7 +704,8 @@ export default function App() {
     speakOmniText(text, {
       voiceLang: settings.voiceLang,
       voiceType: settings.voiceType || "default",
-      voiceRate: settings.voiceRate ?? 1.0,
+      voiceRate: settings.voiceRate ?? DEFAULT_SETTINGS.voiceRate,
+      voiceRateCustomized: settings.voiceRateCustomized,
     });
   };
 
@@ -1672,7 +1680,8 @@ export default function App() {
                   isStreaming={isStreaming}
                   voiceLang={settings.voiceLang}
                   voiceType={settings.voiceType || "default"}
-                  voiceRate={settings.voiceRate ?? 1.0}
+                  voiceRate={settings.voiceRate ?? DEFAULT_SETTINGS.voiceRate}
+                  voiceRateCustomized={settings.voiceRateCustomized}
                 />
               </div>
               <div className="shrink-0 px-3 sm:px-4 pt-2 pb-safe omni-theme-bg">
@@ -1895,7 +1904,8 @@ export default function App() {
                   onSaveImageToLibrary={() => {}}
                   voiceLang={settings.voiceLang}
                   voiceType={settings.voiceType || "default"}
-                  voiceRate={settings.voiceRate ?? 1.0}
+                  voiceRate={settings.voiceRate ?? DEFAULT_SETTINGS.voiceRate}
+                  voiceRateCustomized={settings.voiceRateCustomized}
                   readOnly
                 />
               </div>
@@ -1918,7 +1928,8 @@ export default function App() {
         model={settings.model}
         voiceLang={settings.voiceLang}
         voiceType={settings.voiceType || "default"}
-        voiceRate={settings.voiceRate ?? 1.0}
+        voiceRate={settings.voiceRate ?? DEFAULT_SETTINGS.voiceRate}
+        voiceRateCustomized={settings.voiceRateCustomized}
         languagePreference={settings.languagePreference || "auto"}
         childMode={Boolean(settings.childMode)}
         responseLength={settings.responseLength || "balanced"}

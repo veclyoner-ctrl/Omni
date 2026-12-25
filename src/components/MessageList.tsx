@@ -32,6 +32,7 @@ interface MessageListProps {
   voiceLang?: VoiceLang;
   voiceType?: VoiceType;
   voiceRate?: number;
+  voiceRateCustomized?: boolean;
   readOnly?: boolean;
 }
 
@@ -62,12 +63,14 @@ function SpeakButton({
   text,
   voiceLang = "auto",
   voiceType = "default",
-  voiceRate = 1.0,
+  voiceRate = 0.85,
+  voiceRateCustomized = false,
 }: {
   text: string;
   voiceLang?: VoiceLang;
   voiceType?: VoiceType;
   voiceRate?: number;
+  voiceRateCustomized?: boolean;
 }) {
   const [speaking, setSpeaking] = useState(false);
   const handle = () => {
@@ -82,6 +85,7 @@ function SpeakButton({
       voiceLang,
       voiceType,
       voiceRate,
+      voiceRateCustomized,
       onEnd: () => setSpeaking(false),
       onError: () => setSpeaking(false),
     });
@@ -121,7 +125,8 @@ export function MessageList({
   isStreaming = false,
   voiceLang = "auto",
   voiceType = "default",
-  voiceRate = 1.0,
+  voiceRate = 0.85,
+  voiceRateCustomized = false,
   readOnly = false,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -248,6 +253,7 @@ export function MessageList({
                         voiceLang={voiceLang}
                         voiceType={voiceType}
                         voiceRate={voiceRate}
+                        voiceRateCustomized={voiceRateCustomized}
                       />
                     )}
                   </div>
@@ -440,6 +446,7 @@ export function MessageList({
                     voiceLang={voiceLang}
                     voiceType={voiceType}
                     voiceRate={voiceRate}
+                    voiceRateCustomized={voiceRateCustomized}
                   />
                 </div>
               )}

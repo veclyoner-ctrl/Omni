@@ -41,7 +41,12 @@ import {
   LANGUAGE_OPTIONS,
   OMNI_MODELS,
 } from "../types";
-import { speakOmniText, stopOmniSpeech } from "../utils/tts";
+import {
+  DEFAULT_URDU_VOICE_RATE,
+  selectBestVoice,
+  speakOmniText,
+  stopOmniSpeech,
+} from "../utils/tts";
 import {
   formatReminderTime,
   getUserTimezone,
@@ -195,15 +200,16 @@ export function SettingsView({
     }
     const sample =
       settings.voiceLang === "ur-PK"
-        ? "السلام علیکم! میں اومنی ہوں، میں آپ کی کیا مدد کر سکتا ہوں؟"
-        : settings.voiceLang === "en-PK"
-        ? "Assalam o Alaikum! Main Omni hoon, aap mujh se koi bhi maloomat le sakte hain."
-        : "Assalam o Alaikum! I am Omni. Main aap ki madad ke liye yahan hoon.";
+        ? "السلام علیکم! میں اومنی ہوں، آج میں آپ کی کیا مدد کر سکتا ہوں؟"
+        : settings.voiceLang === "en-US"
+        ? "Hello! I am Omni. How can I help you today?"
+        : "Assalam o Alaikum! Main Omni hoon, aaj main aap ki kya madad kar sakta hoon?";
     setTestingVoice(true);
     speakOmniText(sample, {
       voiceLang: settings.voiceLang,
       voiceType: settings.voiceType,
-      voiceRate: settings.voiceRate,
+      voiceRate: settings.voiceRate ?? DEFAULT_URDU_VOICE_RATE,
+      voiceRateCustomized: settings.voiceRateCustomized,
       onEnd: () => setTestingVoice(false),
       onError: () => setTestingVoice(false),
     });
@@ -480,12 +486,29 @@ export function SettingsView({
               </div>
             )}
 
-            {tab === "voice" && (
+            {tab === "voice" && (() => {
+              const availableVoices =
+                typeof window !== "undefined" && "speechSynthesis" in window
+                  ? window.speechSynthesis.getVoices()
+                  : [];
+              const activeUrduVoice = selectBestVoice(
+                availableVoices,
+                "ur-PK",
+                settings.voiceType || "default",
+                true
+              );
+              const displayedRate = settings.voiceRate ?? DEFAULT_URDU_VOICE_RATE;
+              return (
               <div>
                 <div className={rowClass}>
-                  <span className="text-sm text-zinc-900 dark:text-zinc-100">
-                    Voice language
-                  </span>
+                  <div>
+                    <span className="text-sm text-zinc-900 dark:text-zinc-100">
+                      Voice language
+                    </span>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Roman Urdu speaks in Urdu (ur-PK)
+                    </div>
+                  </div>
                   <select
                     value={settings.voiceLang}
                     onChange={(e) =>
@@ -495,22 +518,22 @@ export function SettingsView({
                     className={selectClass}
                   >
                     <option value="auto" className="bg-white dark:bg-zinc-900">
-                      Auto-detect (incl. Roman Urdu)
-                    </option>
-                    <option value="en-US" className="bg-white dark:bg-zinc-900">
-                      English
+                      Auto · Urdu (ur-PK) for Roman Urdu
                     </option>
                     <option value="ur-PK" className="bg-white dark:bg-zinc-900">
-                      Urdu (اردو)
+                      Urdu (ur-PK)
                     </option>
                     <option value="en-PK" className="bg-white dark:bg-zinc-900">
-                      Roman Urdu
+                      Roman Urdu (ur-PK)
+                    </option>
+                    <option value="en-US" className="bg-white dark:bg-zinc-900">
+                      English (en-US)
                     </option>
                     <option value="hi-IN" className="bg-white dark:bg-zinc-900">
-                      Hindi
+                      Hindi (hi-IN)
                     </option>
                     <option value="ar-SA" className="bg-white dark:bg-zinc-900">
-                      Arabic
+                      Arabic (ar-SA)
                     </option>
                     <option value="es-ES" className="bg-white dark:bg-zinc-900">
                       Spanish
@@ -563,7 +586,8 @@ export function SettingsView({
                       Speech speed
                     </div>
                     <div className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                      {(settings.voiceRate ?? 1.0).toFixed(2)}x
+                      {displayedRate.toFixed(2)}x
+                      {!settings.voiceRateCustomized ? " (Urdu ur-PK clear default)" : ""}
                     </div>
                   </div>
                   <input
@@ -571,9 +595,12 @@ export function SettingsView({
                     min={0.7}
                     max={1.4}
                     step={0.05}
-                    value={settings.voiceRate ?? 1.0}
+                    value={displayedRate}
                     onChange={(e) =>
-                      onUpdateSettings({ voiceRate: parseFloat(e.target.value) })
+                      onUpdateSettings({
+                        voiceRate: parseFloat(e.target.value),
+                        voiceRateCustomized: true,
+                      })
                     }
                     aria-label="Speech speed"
                     className="w-36 accent-blue-600 cursor-pointer"
@@ -615,11 +642,13 @@ export function SettingsView({
                     )}
                   </button>
                   <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-                    Roman Urdu replies automatically use Urdu voices when available, or phonetic pronunciation otherwise.
+                    Roman Urdu converts to Urdu script and speaks with lang ur-PK
+                    {activeUrduVoice ? ` (${activeUrduVoice.name})` : ""}. English uses a natural English voice at normal pace.
                   </p>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {tab === "memory" && (
               <div className="space-y-4">

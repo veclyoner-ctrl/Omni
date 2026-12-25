@@ -214,6 +214,7 @@ export interface AppSettings {
   voiceLang: VoiceLang;
   voiceType: VoiceType;
   voiceRate: number;
+  voiceRateCustomized?: boolean;
   voiceReplies: boolean;
   reminderSound: boolean;
   enabledPlugins: string[];
@@ -301,7 +302,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   responseLength: "balanced",
   voiceLang: "auto",
   voiceType: "default",
-  voiceRate: 1.0,
+  voiceRate: 0.85,
   voiceReplies: false,
   reminderSound: true,
   enabledPlugins: [],
