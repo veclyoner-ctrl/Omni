@@ -26,6 +26,8 @@ import { WorkflowCard } from "./WorkflowCard";
 import { GoogleGIcon, OmniLogo } from "./OmniLogo";
 import { speakOmniText, stopOmniSpeech } from "../utils/tts";
 import { getStatusDisplayFromText } from "../utils/replyStatus";
+import { formatReplyTime } from "../utils/formatTime";
+
 
 interface MessageListProps {
   messages: ChatMessage[];
@@ -750,17 +752,26 @@ export function MessageList({
                 />
               )}
 
-              {/* Copy/Speak actions (clean ending with NO closing helper line in any language) */}
-              {!msg.statusText && msg.content && (
-                <div className="mt-2 flex items-center justify-end gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                  <CopyButton text={msg.content.replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "").trim()} />
-                  <SpeakButton
-                    text={msg.content.replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "").trim()}
-                    voiceLang={voiceLang}
-                    voiceType={voiceType}
-                    voiceRate={voiceRate}
-                    voiceRateCustomized={voiceRateCustomized}
-                  />
+              {/* Copy/Speak actions & subtle timestamp under assistant reply */}
+              {!msg.statusText && (msg.content || msg.image) && (
+                <div className="mt-2.5 flex items-center justify-between text-xs text-zinc-400 dark:text-zinc-500">
+                  <span className="text-[11px] font-normal tracking-tight select-none opacity-85">
+                    {formatReplyTime(msg.timestamp)}
+                  </span>
+                  <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    {msg.content && (
+                      <CopyButton text={msg.content.replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "").trim()} />
+                    )}
+                    {msg.content && (
+                      <SpeakButton
+                        text={msg.content.replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "").trim()}
+                        voiceLang={voiceLang}
+                        voiceType={voiceType}
+                        voiceRate={voiceRate}
+                        voiceRateCustomized={voiceRateCustomized}
+                      />
+                    )}
+                  </div>
                 </div>
               )}
             </div>

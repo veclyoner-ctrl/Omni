@@ -10,7 +10,11 @@ interface EventContext {
 export type CloudVoiceName = "Kore" | "Charon" | "Leda";
 
 export const MAX_CLOUD_TTS_CHARS = 1200;
-const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
+export const GEMINI_TTS_MODELS = [
+  "gemini-2.5-flash-preview-tts",
+  "gemini-3.8-flash-lite-tts",
+  "gemini-3.8-flash-tts",
+] as const;
 
 function getCorsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin");
@@ -240,119 +244,116 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   const { voiceName, isChild } = mapCloudTtsVoice(body?.voiceType);
   const ttsPrompt = buildCloudTtsPrompt(cleanText, { language, isChild });
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    GEMINI_TTS_MODEL
-  )}:generateContent`;
+  let lastStatus = 502;
+  let lastErrText = "";
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 16000);
-    try {
-      const resp = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [{ text: ttsPrompt }],
-            },
-          ],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName,
+  for (const ttsModel of GEMINI_TTS_MODELS) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      ttsModel
+    )}:generateContent`;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, 180 + Math.random() * 120));
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 14000);
+      try {
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [{ text: ttsPrompt }],
+              },
+            ],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName,
+                  },
                 },
               },
             },
-          },
-        }),
-      });
+          }),
+        });
 
-      if (!resp.ok) {
-        const errText = await resp.text().catch(() => "");
-        const transient =
-          resp.status === 408 ||
-          resp.status === 425 ||
-          resp.status === 500 ||
-          resp.status === 502 ||
-          resp.status === 503 ||
-          resp.status === 504;
-        if (transient && attempt === 0) {
+        if (!resp.ok) {
+          lastStatus = resp.status;
+          lastErrText = await resp.text().catch(() => "");
+          console.error(`[omni/tts] model=${ttsModel} status=${resp.status}`);
+          if (resp.status >= 500 || resp.status === 429 || resp.status === 408) {
+            continue;
+          }
+          break;
+        }
+
+        const data = (await resp.json()) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{
+                inlineData?: { mimeType?: string; data?: string };
+              }>;
+            };
+          }>;
+        };
+
+        const audioPart = (data.candidates?.[0]?.content?.parts ?? []).find(
+          (p) => typeof p?.inlineData?.data === "string" && p.inlineData.data.length > 0
+        );
+        const inlineData = audioPart?.inlineData;
+        if (!inlineData?.data) {
           continue;
         }
-        return jsonResponse(
-          {
-            error: "Cloud voice synthesis unavailable.",
-            upstreamStatus: resp.status,
-            detail: errText.slice(0, 200),
+
+        const rawBytes = base64ToBytes(inlineData.data);
+        if (rawBytes.byteLength === 0) {
+          continue;
+        }
+
+        const sampleRate = parsePcmSampleRate(inlineData.mimeType);
+        const wavBytes =
+          inlineData.mimeType?.toLowerCase().includes("wav") || isWavBytes(rawBytes)
+            ? rawBytes
+            : wrapPcmAsWav(rawBytes, sampleRate, 1, 16);
+
+        return new Response(wavBytes, {
+          status: 200,
+          headers: {
+            "Content-Type": "audio/wav",
+            "Content-Length": String(wavBytes.byteLength),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Omni-TTS-Voice": voiceName,
+            "X-Omni-TTS-Provider": "gemini",
+            "X-Omni-TTS-Model": ttsModel,
+            "Access-Control-Expose-Headers": "X-Omni-TTS-Voice, X-Omni-TTS-Provider, X-Omni-TTS-Model",
+            ...getCorsHeaders(request),
           },
-          resp.status >= 400 && resp.status < 600 ? resp.status : 502,
-          request
-        );
+        });
+      } catch (err: unknown) {
+        console.error(`[omni/tts] fetch error: model=${ttsModel}`, err instanceof Error ? err.message : err);
+      } finally {
+        clearTimeout(timer);
       }
-
-      const data = (await resp.json()) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{
-              inlineData?: { mimeType?: string; data?: string };
-            }>;
-          };
-        }>;
-      };
-
-      const audioPart = (data.candidates?.[0]?.content?.parts ?? []).find(
-        (p) => typeof p?.inlineData?.data === "string" && p.inlineData.data.length > 0
-      );
-      const inlineData = audioPart?.inlineData;
-      if (!inlineData?.data) {
-        if (attempt === 0) continue;
-        return jsonResponse({ error: "No audio returned by voice model." }, 502, request);
-      }
-
-      const rawBytes = base64ToBytes(inlineData.data);
-      if (rawBytes.byteLength === 0) {
-        if (attempt === 0) continue;
-        return jsonResponse({ error: "Empty audio returned by voice model." }, 502, request);
-      }
-
-      const sampleRate = parsePcmSampleRate(inlineData.mimeType);
-      const wavBytes =
-        inlineData.mimeType?.toLowerCase().includes("wav") || isWavBytes(rawBytes)
-          ? rawBytes
-          : wrapPcmAsWav(rawBytes, sampleRate, 1, 16);
-
-      return new Response(wavBytes, {
-        status: 200,
-        headers: {
-          "Content-Type": "audio/wav",
-          "Content-Length": String(wavBytes.byteLength),
-          "Cache-Control": "no-store",
-          "X-Content-Type-Options": "nosniff",
-          "X-Omni-TTS-Voice": voiceName,
-          "X-Omni-TTS-Provider": "gemini",
-          ...getCorsHeaders(request),
-        },
-      });
-    } catch (err: unknown) {
-      if (attempt === 0) continue;
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      return jsonResponse(
-        { error: isAbort ? "Cloud voice timed out." : "Cloud voice request failed." },
-        isAbort ? 504 : 502,
-        request
-      );
-    } finally {
-      clearTimeout(timer);
     }
   }
 
-  return jsonResponse({ error: "Cloud voice unavailable." }, 502, request);
+  return jsonResponse(
+    {
+      error: "Cloud voice synthesis unavailable.",
+      upstreamStatus: lastStatus,
+      detail: lastErrText.slice(0, 200),
+    },
+    lastStatus >= 400 && lastStatus < 600 ? lastStatus : 502,
+    request
+  );
 }

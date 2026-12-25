@@ -1369,6 +1369,7 @@ export default function App() {
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
+              timestamp: m.timestamp || Date.now(),
               content:
                 streamedAccumulated ||
                 (!streamedAccumulated && typeof ev.text === "string" && ev.text
@@ -1391,6 +1392,7 @@ export default function App() {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
+          timestamp: m.timestamp || Date.now(),
           content: m.content || localized,
           showNextStepLine: false,
         }));
@@ -1398,6 +1400,7 @@ export default function App() {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
+          timestamp: m.timestamp || Date.now(),
           showNextStepLine: false,
         }));
       }

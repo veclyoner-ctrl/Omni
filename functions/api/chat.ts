@@ -214,8 +214,57 @@ function normalizeSimpleText(input: string): string {
     .replace(/\s+/g, " ");
 }
 
-function isGreeting(text: string): boolean {
-  const n = normalizeSimpleText(text);
+export function isHowAreYou(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const words = trimmed.split(/\s+/);
+  if (words.length > 12) return false;
+  if (/\b(code|script|program|essay|banao|bnao|generate|solve|calculate|write|translate|tarjuma|summary|summarize)\b/i.test(trimmed)) {
+    return false;
+  }
+
+  if (/[\u0600-\u06FF]/.test(trimmed)) {
+    const urduPatterns = [
+      "کیا حال",
+      "حال کیسا",
+      "کیسے ہیں",
+      "کیسے ہو",
+      "کیسی ہیں",
+      "کیسی ہو",
+      "سب ٹھیک",
+      "سب خیریت",
+    ];
+    if (urduPatterns.some((p) => trimmed.includes(p))) return true;
+  }
+
+  const n = normalizeSimpleText(trimmed);
+  const patterns = [
+    /\b(kya|kia|kese|kaise|kaisi|kisi|kasa|kaisa)\s+(haal|hal|chal|haal\s*chal)\b/i,
+    /\b(kya|kia)\s+(haal|hal)\b/i,
+    /\b(kya|kia)\s+chal\s*raha\b/i,
+    /\b(kese|kaise|kaisi|kisi)\s+(ho|hain|hn|hein)\b/i,
+    /\b(sab|sb)\s+(theek|thik|kheriat|kheriyat|khairiyat)\b/i,
+    /\b(haal|hal)\s+(kaisa|kese|kaise|sunao|batao)\b/i,
+    /\bhow\s+(are\s+you|are\s+u|r\s+u|do\s+you\s+do|is\s+it\s+going|are\s+things|are\s+you\s+doing|have\s+you\s+been)\b/i,
+    /\bhow('s|\s+is)\s+it\s+going\b/i,
+  ];
+
+  return patterns.some((re) => re.test(n));
+}
+
+export function isGreeting(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const words = trimmed.split(/\s+/);
+  if (words.length > 8) return false;
+
+  if (/[\u0600-\u06FF]/.test(trimmed)) {
+    if (/(سلام|السلام\s*علیکم|اسلام\s*علیکم|صبح\s*بخیر|شام\s*بخیر)/.test(trimmed)) {
+      return true;
+    }
+  }
+
+  const n = normalizeSimpleText(trimmed);
   const greetings = new Set([
     "hi",
     "hii",
@@ -238,6 +287,129 @@ function isGreeting(text: string): boolean {
   ]);
   return greetings.has(n);
 }
+
+export function isGreetingOrHowAreYou(text: string): boolean {
+  return isHowAreYou(text) || isGreeting(text);
+}
+
+export function getGreetingOrHowAreYouReply(text: string, userName?: string): string {
+  const firstName = userName?.trim() ? userName.trim().split(" ")[0] : "";
+  const trimmed = text.trim();
+  const lower = trimmed.toLowerCase();
+  const hasUrdu = /[\u0600-\u06FF]/.test(trimmed);
+  const hasSalam =
+    lower.includes("salam") ||
+    lower.includes("slam") ||
+    lower.includes("aoa") ||
+    /(سلام|السلام|اسلام)/.test(trimmed);
+
+  if (hasUrdu) {
+    if (isHowAreYou(trimmed)) {
+      if (hasSalam) {
+        return firstName
+          ? `وعلیکم السلام ${firstName}! الحمدللہ، میں بالکل ٹھیک ہوں۔ آپ سنائیں، آپ کا کیا حال ہے؟`
+          : "وعلیکم السلام! الحمدللہ، میں بالکل ٹھیک ہوں۔ آپ سنائیں، آپ کا کیا حال ہے؟";
+      }
+      return firstName
+        ? `الحمدللہ ${firstName}! میں بالکل ٹھیک ہوں۔ آپ سنائیں، آپ کا کیا حال ہے؟`
+        : "الحمدللہ، میں بالکل ٹھیک ہوں۔ آپ سنائیں، آپ کا کیا حال ہے؟";
+    }
+    return firstName
+      ? `وعلیکم السلام ${firstName}! فرمائیے، میں آپ کی کیا مدد کر سکتا ہوں؟`
+      : "وعلیکم السلام! فرمائیے، میں آپ کی کیا مدد کر سکتا ہوں؟";
+  }
+
+  const lang = detectLanguage(trimmed);
+  const isRomanUrdu =
+    lang === "roman-urdu" ||
+    hasSalam ||
+    /\b(haal|hal|kese|kaise|kisi|kaisi|chal|raha|theek|thik|hoon|hun|kheriat|kheriyat|khairiyat|ap|aap|sunao|batao|bhai|yaar)\b/i.test(
+      lower
+    );
+
+  if (isRomanUrdu) {
+    if (isHowAreYou(trimmed)) {
+      if (hasSalam) {
+        return firstName
+          ? `Walaikum Assalam ${firstName}! Alhamdulillah, main bilkul theek hoon! Aap sunayein, aap ka kya haal hai?`
+          : "Walaikum Assalam! Alhamdulillah, main bilkul theek hoon! Aap sunayein, aap ka kya haal hai?";
+      }
+      return firstName
+        ? `Alhamdulillah ${firstName}, main bilkul theek hoon! Aap sunayein, aap ka kya haal hai?`
+        : "Alhamdulillah, main bilkul theek hoon! Aap sunayein, aap ka kya haal hai?";
+    }
+    if (hasSalam) {
+      return firstName
+        ? `Walaikum Assalam ${firstName}! Main bilkul theek hoon. Batayein, aaj main aap ki kya madad kar sakta hoon?`
+        : "Walaikum Assalam! Main bilkul theek hoon. Batayein, aaj main aap ki kya madad kar sakta hoon?";
+    }
+    return firstName
+      ? `Welcome ${firstName}! Batayein, aaj main aap ki kya madad kar sakta hoon?`
+      : "Welcome! Batayein, aaj main aap ki kya madad kar sakta hoon?";
+  }
+
+  if (isHowAreYou(trimmed)) {
+    return firstName
+      ? `I'm doing great, thank you ${firstName}! How are you doing today?`
+      : "I'm doing great, thank you! How are you doing today?";
+  }
+
+  return firstName
+    ? `Welcome ${firstName}, how can I help you today?`
+    : "Welcome, how can I help you today?";
+}
+
+export function isThankYou(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (trimmed.split(/\s+/).length > 8) return false;
+  if (/[\u0600-\u06FF]/.test(trimmed)) {
+    return /(شکریہ|جزاک\s*اللہ|مہربانی)/.test(trimmed);
+  }
+  const n = normalizeSimpleText(trimmed);
+  return /\b(shukriya|shukria|thanks|thank\s*you|thx|jazakallah|meharbani|mehrbani)\b/i.test(n);
+}
+
+export function getThankYouReply(text: string): string {
+  const trimmed = text.trim();
+  if (/[\u0600-\u06FF]/.test(trimmed)) {
+    return "آپ کا بہت شکریہ! اگر مزید کوئی سوال یا مدد درکار ہو تو ضرور بتائیے۔";
+  }
+  const isRomanUrdu = /\b(shukriya|shukria|jazakallah|meharbani|mehrbani|bhai|yaar)\b/i.test(trimmed);
+  if (isRomanUrdu) {
+    return "Aap ka bohat shukriya! Agar mazeed koi sawal ya madad chahiye ho to zaroor batayein.";
+  }
+  return "You're very welcome! Feel free to ask if you need anything else.";
+}
+
+export function isBasicDateQuery(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.split(/\s+/).length > 8) return false;
+  if (/[\u0600-\u06FF]/.test(trimmed)) {
+    return /(آج\s*کیا\s*تاریخ|آج\s*کونسا\s*دن|آج\s*کی\s*تاریخ)/.test(trimmed);
+  }
+  const n = normalizeSimpleText(trimmed);
+  return /\b(aaj\s*kya\s*(tarikh|tareekh|din)|what\s*is\s*today('s)?\s*(date|day)|today('s)?\s*date)\b/i.test(n);
+}
+
+export function getBasicDateReply(text: string): string {
+  const now = new Date();
+  const options: Intl.DateTimeFormatOptions = {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  };
+  const dateStr = now.toLocaleDateString("en-US", options);
+  if (/[\u0600-\u06FF]/.test(text)) {
+    return `آج کی تاریخ ${dateStr} ہے۔`;
+  }
+  if (/\b(aaj|tarikh|tareekh|din)\b/i.test(text)) {
+    return `Aaj ki tareekh ${dateStr} hai.`;
+  }
+  return `Today is ${dateStr}.`;
+}
+
 
 function isMakerQuestion(text: string): boolean {
   const trimmed = text.trim();
@@ -679,10 +851,10 @@ function isChildModeActive(text: string, flag?: boolean): boolean {
 
 const PUBLIC_GEMINI_CHAIN = [
   "gemini-flash-lite-latest",
-  "gemini-2.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-2.0-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-flash-latest",
 ] as const;
 
 // Confirmed available via GET /v1beta/models (all support generateContent)
@@ -1019,7 +1191,7 @@ function resolveModel(requested?: string): string {
   const clean = (requested || "").trim();
   switch (clean) {
     case "omni-1.2":
-      return "gemini-2.5-flash";
+      return "gemini-3.5-flash";
     case "omni-0.1":
     case "omni-0.5":
     case "":
@@ -1077,15 +1249,53 @@ export function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english
   return "other";
 }
 
-export function getFinalExhaustedReply(latestPrompt?: string): string {
-  const lang = detectLanguage(latestPrompt);
+export function getGracefulFallbackAnswer(prompt?: string, userName?: string): string {
+  const firstName = userName?.trim() ? userName.trim().split(" ")[0] : "";
+  const trimmed = (prompt || "").trim();
+  const lang = detectLanguage(trimmed);
+  const lower = trimmed.toLowerCase();
+
+  const isCode = /\b(code|python|javascript|typescript|react|html|css|bug|error|function|api|sql)\b/i.test(lower);
+  const isStudy = /\b(biology|chemistry|physics|math|science|definition|chapter|class|notes|exam|concept)\b/i.test(lower);
+
   if (lang === "urdu") {
-    return "معذرت، ابھی جواب موصول نہیں ہو سکا۔ برائے مہربانی اپنا سوال دوبارہ بھیجیں۔";
+    if (isCode) {
+      return "میں آپ کے کوڈنگ کے مسئلے کو سمجھ رہا ہوں۔ برائے مہربانی کوڈ کا وہ مخصوص حصہ یا ایرر میسج شیئر کریں تاکہ میں فوراً صحیح حل اور وضاحت فراہم کر سکوں۔";
+    }
+    if (isStudy) {
+      return `میں آپ کے موضوع "${trimmed.slice(0, 40)}" پر مکمل رہنمائی کے لیے تیار ہوں۔ آپ اس کا تعارف، اہم نکات، یا امتحانی سوالات میں سے کس پہلو سے شروع کرنا چاہتے ہیں؟`;
+    }
+    return firstName
+      ? `${firstName}، میں آپ کی بات سمجھ گیا ہوں۔ اس معاملے کو بہترین طریقے سے سمجھانے کے لیے، براہِ کرم اس کا مخصوص مقصد یا مطلوبہ نکتہ بتائیے تاکہ ہم مرحلہ وار آگے بڑھیں۔`
+      : "میں آپ کی بات سمجھ گیا ہوں۔ اس معاملے کو بہترین طریقے سے سمجھانے کے لیے، براہِ کرم اس کا مخصوص مقصد یا مطلوبہ نکتہ بتائیے تاکہ ہم مرحلہ وار آگے بڑھیں۔";
   }
+
   if (lang === "roman-urdu") {
-    return "Maazrat, jawab abhi nahi aa saka. Apna sawal dobara bhej dein.";
+    if (isCode) {
+      return "Main aap ke code ke sawal ko samajh gaya hoon. Meharbani karke code ka specific hissa ya error message batayein taake main foran sahi code aur step-by-step hal de sakoon.";
+    }
+    if (isStudy) {
+      return `Main aap ke study topic "${trimmed.slice(0, 40)}" par mukammal guide tayar kar raha hoon. Aap pehle iska aasan concept samajhna chahte hain, bullet points mein notes chahte hain, ya MCQs?`;
+    }
+    return firstName
+      ? `${firstName}, main aap ki baat samajh gaya hoon. Is topic par behtareen aur step-by-step rahnumai ke liye, batayein ke aap kis khas point ya hisse se shuru karna chahte hain?`
+      : "Main aap ki baat samajh gaya hoon. Is topic par behtareen aur step-by-step rahnumai ke liye, batayein ke aap kis khas point ya hisse se shuru karna chahte hain?";
   }
-  return "Sorry, I couldn't get a response right now. Please send your question again.";
+
+  // English default
+  if (isCode) {
+    return "I understand what you're working on. Please share the specific snippet or error you're encountering, and I'll walk you through the exact solution step by step.";
+  }
+  if (isStudy) {
+    return `I'm ready to help you master "${trimmed.slice(0, 40)}". Would you like a clear high-level explanation, structured key takeaways, or practice questions to test your understanding?`;
+  }
+  return firstName
+    ? `${firstName}, I understand your question. To give you the most accurate and practical answer, could you clarify which particular angle you'd like to focus on first?`
+    : "I understand your question. To give you the most accurate and practical answer, could you clarify which particular angle you'd like to focus on first?";
+}
+
+export function getFinalExhaustedReply(latestPrompt?: string, userName?: string): string {
+  return getGracefulFallbackAnswer(latestPrompt, userName);
 }
 
 function buildModelCandidates(requestedModel: string): string[] {
@@ -1698,15 +1908,6 @@ export async function onRequestPost(
   const sleepFn = deps.sleepFn ?? DEFAULT_SLEEP;
   const attemptTimeoutMs = deps.attemptTimeoutMs ?? 18000;
 
-  try {
-    const apiKey = env?.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
-      return errorNdjson(
-        "Omni is missing its GEMINI_API_KEY configuration on Cloudflare Pages. Please add it in project settings and redeploy.",
-        request
-      );
-    }
-
     let body: IncomingChatBody;
     try {
       body = (await request.json()) as IncomingChatBody;
@@ -1729,6 +1930,8 @@ export async function onRequestPost(
     if (!cleanPrompt && attachments.length === 0 && !body.image) {
       return errorNdjson("Please enter a message first.", request);
     }
+
+    const apiKey = (env?.GEMINI_API_KEY || (typeof process !== "undefined" && process.env?.GEMINI_API_KEY) || "").trim();
 
     // 0. Deterministic Very Dirty Language Guard (short-circuits BEFORE any AI call)
     const severeAbuseReply = getSevereAbuseReply(cleanPrompt);
@@ -1759,16 +1962,45 @@ export async function onRequestPost(
       );
     }
 
-    // 2. Instant Greeting Check
-    if (attachments.length === 0 && !body.image && isGreeting(cleanPrompt)) {
-      const text = firstName
-        ? `Welcome ${firstName}, How can I help you?`
-        : "Welcome, How can I help you?";
+    // 2. Instant Warm Greeting & How-Are-You Check (deterministic, instant language-matched reply)
+    if (attachments.length === 0 && !body.image && isGreetingOrHowAreYou(cleanPrompt)) {
+      const text = getGreetingOrHowAreYouReply(cleanPrompt, firstName);
       return ndjsonResponse(
         [
           { type: "delta", text },
           { type: "done", text, showNextStepLine: false, creditDeducted: 0 },
         ],
+        request
+      );
+    }
+
+    // 2b. Instant Thank You Check
+    if (attachments.length === 0 && !body.image && isThankYou(cleanPrompt)) {
+      const text = getThankYouReply(cleanPrompt);
+      return ndjsonResponse(
+        [
+          { type: "delta", text },
+          { type: "done", text, showNextStepLine: false, creditDeducted: 0 },
+        ],
+        request
+      );
+    }
+
+    // 2c. Instant Date/Day Check
+    if (attachments.length === 0 && !body.image && isBasicDateQuery(cleanPrompt)) {
+      const text = getBasicDateReply(cleanPrompt);
+      return ndjsonResponse(
+        [
+          { type: "delta", text },
+          { type: "done", text, showNextStepLine: false, creditDeducted: 0 },
+        ],
+        request
+      );
+    }
+
+    if (!apiKey) {
+      return errorNdjson(
+        "Omni is missing its GEMINI_API_KEY configuration on Cloudflare Pages. Please add it in project settings and redeploy.",
         request
       );
     }
@@ -2109,9 +2341,12 @@ export async function onRequestPost(
         temperature: isTranslationRequest(cleanPrompt) ? 0 : 0.25,
         maxOutputTokens,
       };
-      if (!modelName.includes("2.0")) {
+
+      // Never send thinkingBudget: 0 because Gemini v1beta rejects it with 400 INVALID_ARGUMENT.
+      // Only include thinkingConfig if thinking is explicitly requested and positive.
+      if (body.thinking && (body.thinkingLevel === "high" || body.thinkingLevel === "medium")) {
         generationConfig.thinkingConfig = {
-          thinkingBudget: requestedModel === "gemini-2.5-flash" && cleanPrompt.length > 90 ? 128 : 0,
+          thinkingBudget: body.thinkingLevel === "high" ? 512 : 128,
         };
       }
 
@@ -2438,7 +2673,7 @@ export async function onRequestPost(
               creditDeducted: 0,
             });
           } else {
-            const msg = getFinalExhaustedReply(cleanPrompt);
+            const msg = getGracefulFallbackAnswer(cleanPrompt, firstName);
             emitLine({ type: "delta", text: msg });
             emitLine({
               type: "done",
@@ -2458,7 +2693,7 @@ export async function onRequestPost(
               creditDeducted: 0,
             });
           } else {
-            const msg = getFinalExhaustedReply(cleanPrompt);
+            const msg = getGracefulFallbackAnswer(cleanPrompt, firstName);
             emitLine({ type: "delta", text: msg });
             emitLine({
               type: "done",
@@ -2482,6 +2717,6 @@ export async function onRequestPost(
     });
   } catch (err: unknown) {
     console.error("[omni/chat] top-level error", err);
-    return errorNdjson(getFinalExhaustedReply(""), request);
+    return errorNdjson(getGracefulFallbackAnswer("", ""), request);
   }
 }

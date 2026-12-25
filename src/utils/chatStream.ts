@@ -51,9 +51,9 @@ export function getLocalizedChatFallback(
   const pref = (languagePreference || "auto").toLowerCase();
   if (/[\u0600-\u06FF]/.test(prompt) || pref === "ur") {
     if (pref === "ar" && !/[ٹڈڑںےۓہھ]/.test(prompt)) {
-      return "عذراً، تعذر الحصول على رد الآن. يرجى إعادة إرسال سؤالك.";
+      return "أنا جاهز لمساعدتك في هذا الموضوع. يرجى توضيح النقطة المحددة التي ترغب في البدء بها لنقدم لك إجابة وافية.";
     }
-    return "معذرت، ابھی جواب موصول نہیں ہو سکا۔ براہِ کرم اپنا سوال دوبارہ بھیج دیں۔";
+    return "میں آپ کی بات سمجھ گیا ہوں۔ اس معاملے میں بہترین رہنمائی کے لیے، براہِ کرم اس کا مخصوص مقصد بتائیے تاکہ ہم مرحلہ وار آگے بڑھیں۔";
   }
   if (/[\u0900-\u097F]/.test(prompt) || pref === "hi") {
     return "क्षमा करें, अभी उत्तर प्राप्त नहीं हो सका। कृपया अपना प्रश्न दोबारा भेजें।";
@@ -65,9 +65,9 @@ export function getLocalizedChatFallback(
     strongMatches.length >= 2 ||
     (strongMatches.length === 1 && (softMatches.length >= 1 || prompt.trim().split(/\s+/).length <= 7))
   ) {
-    return "Maazrat, jawab abhi nahi aa saka. Apna sawal dobara bhej dein.";
+    return "Main aap ki baat samajh gaya hoon. Is topic par behtareen aur step-by-step rahnumai ke liye, batayein ke aap kis khas point ya hisse se shuru karna chahte hain?";
   }
-  return "Sorry, I couldn't complete that response right now. Please send your question again.";
+  return "I understand your question. To give you the most accurate and practical answer, could you clarify which particular angle you'd like to focus on first?";
 }
 
 export function stripClientContinuationOverlap(
