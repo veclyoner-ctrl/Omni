@@ -266,6 +266,29 @@ function runTtsTests() {
   assert.equal(ended, false, "stopOmniSpeech must prevent stale chunk continuation");
   assert.ok(canceled >= 3);
 
+  // Case D: Mood & reaction emojis (😂 🤣 🙂 ❤️ 🤗) must be stripped silently before TTS while preserving visible text
+  const caringRoman =
+    "Main aap ke saath hoon yar ❤️ pareshan kyun hain, mujh se baat karo — batao kya hua? 🤗";
+  const caringTts = prepareTextForSpeech(caringRoman, "auto");
+  assert.equal(caringTts.lang, "ur-PK");
+  assert.equal(caringTts.isRomanUrdu, true);
+  assert.ok(
+    !/[❤️🤗😂🤣🙂\u2764\uFE0F]/u.test(caringTts.text),
+    `TTS text must strip caring emojis: ${caringTts.text}`
+  );
+  assert.ok(
+    caringRoman.includes("❤️") && caringRoman.includes("🤗"),
+    "Visible chat text must remain untouched"
+  );
+
+  const jokeEnglish = "Haha, my code worked on the first try! 😂 Wait, I forgot to save 🤣🙂";
+  const jokeTts = prepareTextForSpeech(jokeEnglish, "auto");
+  assert.equal(jokeTts.lang, "en-US");
+  assert.ok(
+    !/[😂🤣🙂❤️🤗\u2764\uFE0F]/u.test(jokeTts.text),
+    `TTS text must strip reaction emojis in English: ${jokeTts.text}`
+  );
+
   console.log("ALL TTS TRANSLITERATION & VOICE TESTS PASSED!");
 }
 
