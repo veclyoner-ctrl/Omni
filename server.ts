@@ -101,7 +101,7 @@ function getWorkspaceKey(req: express.Request): string {
   return "__guest__";
 }
 
-function mapOmniModel(omniModel?: string): {
+function mapOmniModel(omniModel?: string, prompt?: string): {
   model: string;
   thinkingLevel?: "minimal" | "low" | "medium" | "high";
 } {
@@ -111,12 +111,23 @@ function mapOmniModel(omniModel?: string): {
     case "omni-1.2":
       return { model: "gemini-4-hydrogen", thinkingLevel: "high" };
     case "omni-0.5":
-    default:
-      return { model: "gemini-helium", thinkingLevel: "low" };
+    default: {
+      const isShortSimple =
+        typeof prompt === "string" &&
+        prompt.trim().length > 0 &&
+        prompt.trim().length < 90 &&
+        !/\b(code|program|script|essay|proof|derive|debug|architecture|analyze|compare|poem|story)\b/i.test(
+          prompt
+        );
+      return {
+        model: "gemini-helium",
+        thinkingLevel: isShortSimple ? "minimal" : "low",
+      };
+    }
   }
 }
 
-async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -132,7 +143,7 @@ async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
       if (isNonRetryable || attempt === maxAttempts) {
         throw err;
       }
-      const delay = 450 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 200);
+      const delay = 200 * attempt + Math.floor(Math.random() * 120);
       await new Promise((r) => setTimeout(r, delay));
     }
   }
@@ -282,6 +293,246 @@ function getMakerReply(text: string): string {
   return "I am an AI assistant, and you can get any information from me. How can I help you?";
 }
 
+function normalizeForProfanity(input: string): {
+  tokens: string;
+  collapsed: string;
+  deSpaced: string;
+} {
+  const lower = input
+    .toLowerCase()
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/0/g, "o")
+    .replace(/1/g, "i")
+    .replace(/!/g, "i")
+    .replace(/3/g, "e")
+    .replace(/4/g, "a")
+    .replace(/@/g, "a")
+    .replace(/\$/g, "s")
+    .replace(/5/g, "s")
+    .replace(/7/g, "t")
+    .replace(/8/g, "b");
+
+  // Preserve token boundaries while stripping punctuation/symbols inside words like f*ck / f.u.c.k
+  const stripped = lower
+    .replace(/[._\-*'"`~^|\\/]+/g, "")
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Collapse repeated letters (e.g. fuuuuck -> fuck, bheeen -> bhen)
+  const collapsed = stripped.replace(/(.)\1{2,}/g, "$1$1").replace(/(.)\1+/g, "$1");
+
+  // Collapse spaced-out single letters (e.g. "f u c k" -> "fuck")
+  const deSpaced = stripped.replace(/\b([a-z])(?:\s+([a-z])){2,}\b/g, (m) =>
+    m.replace(/\s+/g, "")
+  );
+
+  return { tokens: stripped, collapsed, deSpaced };
+}
+
+function getSevereAbuseReply(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  // 1. Urdu script severe profanity / vulgar sexual / harsh abuse (token-boundary safe so کتاب / سورت never match)
+  const hasUrdu = /[\u0600-\u06FF]/.test(trimmed);
+  if (hasUrdu) {
+    const urduSevere = [
+      "مدرچود",
+      "مادرچود",
+      "بہن چود",
+      "بہنچود",
+      "چوتیا",
+      "چوتیئے",
+      "چوت",
+      "گاندو",
+      "گانڈو",
+      "گانڈ",
+      "لنڈ",
+      "لوڑا",
+      "حرامی",
+      "حرامزادہ",
+      "حرامزادی",
+      "حرامخور",
+      "کنجر",
+      "کنجری",
+      "رنڈی",
+      "گشتی",
+      "پھدی",
+      "بھوسڑی",
+      "بھوسڑیکے",
+      "کمینہ",
+      "کمینے",
+      "چود",
+      "چودو",
+      "چدائی",
+      "بنڈ",
+      "تیری ماں کی",
+      "تیری بہن کی",
+      "کتا",
+      "کتی",
+      "کتیا",
+      "سور",
+    ];
+    const urduWords = new Set(
+      trimmed
+        .replace(/[.,!?؟،؛:"'()[\]{}\-_/\\]+/g, " ")
+        .split(/\s+/)
+        .filter(Boolean)
+    );
+    const matchedUrdu = urduSevere.some((term) =>
+      term.includes(" ") ? trimmed.includes(term) : urduWords.has(term)
+    );
+    if (matchedUrdu) {
+      return "بھائی، مسلمان ہو کر ایسا کام نہیں کرتے۔";
+    }
+  }
+
+  const { tokens, collapsed, deSpaced } = normalizeForProfanity(trimmed);
+  const views = [tokens, collapsed, deSpaced];
+
+  const romanUrduSeverePatterns = [
+    /\bmadarchod\w*\b/,
+    /\bmadar\s+chod\w*\b/,
+    /\bmaadar\s*chod\w*\b/,
+    /\bmaderchod\w*\b/,
+    /\bbhenchod\w*\b/,
+    /\bbehenchod\w*\b/,
+    /\bbanchod\w*\b/,
+    /\bbenchod\w*\b/,
+    /\bbhen\s+chod\w*\b/,
+    /\bbehen\s+chod\w*\b/,
+    /\bbetichod\w*\b/,
+    /\bbaapchod\w*\b/,
+    /\bbhosdike?\w*\b/,
+    /\bbsdk\b/,
+    /\bchutiya\w*\b/,
+    /\bchutiye\b/,
+    /\bchutya\w*\b/,
+    /\bchut\b/,
+    /\bchoot\b/,
+    /\bchod\b/,
+    /\bchodu\b/,
+    /\bchudai\b/,
+    /\bchodna\b/,
+    /\bchoda\b/,
+    /\bgaandu\w*\b/,
+    /\bgandu\w*\b/,
+    /\bgaand\b/,
+    /\bgand\b/,
+    /\bgand\s*mar\w*\b/,
+    /\blund\b/,
+    /\blora\b/,
+    /\blaura\b/,
+    /\blawra\b/,
+    /\blauda\b/,
+    /\bloda\b/,
+    /\blun\b/,
+    /\bharami\b/,
+    /\bharaami\b/,
+    /\bharamkhor\w*\b/,
+    /\bharamzad[aei]\w*\b/,
+    /\bkanjar\w*\b/,
+    /\bkanjri\w*\b/,
+    /\brandi\w*\b/,
+    /\braand\b/,
+    /\bgashti\w*\b/,
+    /\bphuddi\b/,
+    /\bphudi\b/,
+    /\bfudi\b/,
+    /\bbund\b/,
+    /\bter[ie]\s+maa?\s+k[ie]\b/,
+    /\bter[ie]\s+b[eh]+n\s+k[ie]\b/,
+    /\bmaa?\s+ki\s+chut\b/,
+    /\bb[eh]+n\s+ki\s+chut\b/,
+    /\b(tattay|tatte|jhatu|jhaat)\b/,
+    /\b(kameena|kamina|kaminey?)\b/,
+    /\b(kutta|kutte|kuttey|kutti|kuttiya)\b/,
+    /\b(suwar|suar)\s+k[ae]\b/,
+  ];
+
+  // Compact masked forms after stripping symbols/asterisks: f*ck -> fck, m*therf*cker -> mtherfcker
+  const englishSeverePatterns = [
+    /\bmotherfuck\w*\b/,
+    /\bmofo\b/,
+    /\bfuck\w*\b/,
+    /\bfuk\w*\b/,
+    /\bfck\w*\b/,
+    /\bphuck\w*\b/,
+    /\bfag\b/,
+    /\bfaggot\w*\b/,
+    /\bbitch\w*\b/,
+    /\bbiatch\b/,
+    /\bcunt\w*\b/,
+    /\bcocksuck\w*\b/,
+    /\bblowjob\w*\b/,
+    /\bhandjob\w*\b/,
+    /\bdickhead\w*\b/,
+    /\bdick\b/,
+    /\bpussy\b/,
+    /\bprick\b/,
+    /\bwanker\w*\b/,
+    /\bbastard\w*\b/,
+    /\basshole\w*\b/,
+    /\barsehole\w*\b/,
+    /\bslut\w*\b/,
+    /\bwhore\w*\b/,
+    /\bnigger\w*\b/,
+    /\bnigga\w*\b/,
+    /\brape\b/,
+    /\brapist\w*\b/,
+    /\bincest\b/,
+    /\bporn\w*\b/,
+    /\bxxx\b/,
+    /\bnudes?\b/,
+    /\bboobs?\b/,
+    /\btits\b/,
+    /\bpenis\b/,
+    /\bvagina\b/,
+    /\bmasturbat\w*\b/,
+    /\bjerk\s*off\b/,
+    /\bson\s+of\s+a\s+bitch\b/,
+    /\bstfu\b/,
+    /\bgtfo\b/,
+    /\bsh[i]t\b/,
+    /\bbullsh[i]t\b/,
+  ];
+
+  // Also check raw lowercased masked patterns like f*ck, b*tch, s**t, c*nt, m*f*
+  const maskedRaw = trimmed.toLowerCase();
+  const maskedSevere =
+    /\bf[*@#_.-]+[c*]k\b/.test(maskedRaw) ||
+    /\bb[*@#_.-]+tch\b/.test(maskedRaw) ||
+    /\bm[*@#_.-]+th[*@#_.-]*f[*@#_.-]*ck\w*\b/.test(maskedRaw) ||
+    /\bc[*@#_.-]+nt\b/.test(maskedRaw) ||
+    /\bd[*@#_.-]+ck\b/.test(maskedRaw);
+
+  const matchedRomanUrdu = views.some((v) =>
+    romanUrduSeverePatterns.some((re) => re.test(v))
+  );
+  const matchedEnglish =
+    maskedSevere ||
+    views.some((v) => englishSeverePatterns.some((re) => re.test(v)));
+
+  if (!matchedRomanUrdu && !matchedEnglish) return null;
+
+  if (hasUrdu) {
+    return "بھائی، مسلمان ہو کر ایسا کام نہیں کرتے۔";
+  }
+
+  const isRomanUrduContext =
+    matchedRomanUrdu ||
+    /\b(tu|tum|tumhe|tumhein|tumhara|tera|teri|tere|tujhe|aap|ap|aapko|apko|hai|hain|ho|kar|kro|karo|bhai|yaar|kya|kyun|nahi|nhi|mera|meri|mere|ko|ka|ki|ke|se|mein|main|bhi)\b/.test(
+      tokens
+    );
+
+  if (isRomanUrduContext) {
+    return "Bhai, Musalman ho kar aisa kaam nahi karte.";
+  }
+
+  return "Brother, if you are a Muslim, please do not do this.";
+}
+
 function isVagueImageRequest(text: string): boolean {
   const n = normalizeSimpleText(text);
   const vague = new Set([
@@ -413,28 +664,52 @@ function needsLiveSearch(text: string): boolean {
   return searchKeywords.some((k) => n.includes(k));
 }
 
-function buildSystemInstruction(userName?: string): string {
+function detectLanguageDirective(latestPrompt?: string): string {
+  const text = (latestPrompt || "").trim();
+  if (!text) return "";
+  if (/[\u0600-\u06FF]/.test(text)) {
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu/Arabic script. Reply strictly in that EXACT same script ONLY (do not use Roman Urdu or mix in English sentences, except the exact closing line when applicable).";
+  }
+  const hasRomanUrdu =
+    /\b(hai|hain|hoon|hun|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhara|aap|aapka|aapko|kya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bata|karo|kro|krna|karna|nhi|nahi|mujhe|mujh|mujhay|mein|aur|lekin|magar|bohat|bahut|acha|accha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|salam|pani|paani|kitna|kitni|kitne|kaun|kahaan|kahan|kab|kuch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|chahiye|zaroor|assalam)\b/i.test(
+      text
+    );
+  if (hasRomanUrdu) {
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Roman Urdu ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in Roman Urdu ONLY. Do NOT use Urdu script or mix in English sentences (except the exact closing line when applicable).";
+  }
+  const hasEnglish =
+    /\b(the|is|are|was|were|what|who|where|when|why|how|tell|give|make|write|explain|you|your|me|my|i|please|can|could|would|should|this|that|about|from|with|for|in|of|and|to)\b/i.test(
+      text
+    );
+  if (hasEnglish) {
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: English ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in English ONLY. Do NOT write any Roman Urdu or Urdu words.";
+  }
+  return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Reply strictly in the EXACT same language and script as the user's latest message. Do not mix languages.";
+}
+
+function buildSystemInstruction(userName?: string, latestPrompt?: string): string {
   const currentYear = new Date().getFullYear();
   const displayName = userName?.trim() || "the user";
-  return [
-    `You are Omni, a fast, knowledgeable, professional AI assistant.`,
+  const langDirective = detectLanguageDirective(latestPrompt);
+  const lines = [
+    `You are Omni, a fast, deeply accurate, gentle, and respectful AI assistant.`,
+    `Language rule (ABSOLUTE — DO NOT MIX LANGUAGES): ALWAYS reply strictly in the exact language and script of the user's latest message, including any gentle de-escalation words for mild abuse. English message = English reply ONLY (never use Roman Urdu or Urdu words). Roman Urdu message = Roman Urdu reply ONLY (never use Urdu script or mix in English sentences). Urdu script message = Urdu script reply ONLY (never use Roman Urdu). Do NOT mix languages (the only exception is the exact closing line "More detail, or choose a next step:" when appropriate).`,
     `Maker identity rule (ABSOLUTE): Never say any person or company made you, and never name any creator, Google, OpenAI, Anthropic, Meta, Muse, ChatGPT, Claude, or Gemini. If anyone asks who made Omni or created you in any language or spelling, reply ONLY with this exact message in the user's language/script and NOTHING else (no extra line, no "More detail" line):`,
-    `- Roman Urdu: "Main aik AI assistant hoon, aap mujh se koi bhi maloomat le sakte hain. How can I help you?"`,
     `- English: "I am an AI assistant, and you can get any information from me. How can I help you?"`,
+    `- Roman Urdu: "Main aik AI assistant hoon, aap mujh se koi bhi maloomat le sakte hain. How can I help you?"`,
     `- Urdu script: "میں ایک AI اسسٹنٹ ہوں، آپ مجھ سے کوئی بھی معلومات لے سکتے ہیں۔ میں آپ کی کیا مدد کر سکتا ہوں؟"`,
+    `Kindness & abuse handling (HIGHEST PRIORITY): Always reply lovingly, gently, calmly, and respectfully with beautiful kind words, no matter how the user speaks. Never abuse back, insult, mock, shame, threaten, repeat dirty words, or refuse merely because the user was rude. If the user uses mild insults or rude words in any language, calmly de-escalate with warmth strictly in the EXACT same language and script as the user's latest message (acknowledge their frustration kindly), and then still fully answer their actual question kindly and accurately in that same language and script.`,
+    `Exactness & honesty: Answer the exact question asked, directly and concisely, in the user's exact language and script only. Double-check facts, numbers, dates, units, and calculations carefully before answering. Never hallucinate—if unsure or if a fact may have changed, say so honestly and give the best verified answer. If a question is ambiguous, give the most likely exact answer first, then one short clarifying question only if needed.`,
     `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies. Only describe capabilities when the user asks.`,
-    `Conciseness rule: Answer only as much as asked—be concise, direct, and free of unsolicited extra detail. Where useful (NOT for the maker/creator question, and NOT for trivial greetings), end your answer with one short English line exactly: "More detail, or choose a next step:"`,
-    `Current year is ${currentYear}. Always ground time-sensitive facts accurately with ${currentYear}.`,
+    `Conciseness & closing line: Answer only as much as asked—no unsolicited extra detail. Where useful (NOT for the maker/creator question, NOT for trivial greetings, and NOT for abuse-warning replies), end your answer with one short English line exactly: "More detail, or choose a next step:"`,
+    `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}.`,
     `User context: Addressing ${displayName}.`,
-    `Language rule: UI is English, but ALWAYS reply in the exact language the user writes in (English, Urdu script, or Roman Urdu).`,
-    `Accuracy & Wisdom: Be exact and never guess. For Islam (Quran, Hadith, Fiqh, Namaz, Zakat, Dua), provide strictly accurate, verified information—never fabricate verses or Surah/Ayah references. For tilawat or Quran recitation requests, quote only verified Quran verses with exact Surah name and Ayah number.`,
-    `Breadth: You have deep mastery of current world & social events, books, mathematics, science, biology, animals, psychology, and human feelings. Respond with empathy when feelings are shared.`,
-    `Advice rule: Never reply only "I don't know" or "mujhe nahi pata". Always offer the clearest verified explanation, best practical advice, or helpful next step.`,
-    `Formatting: Write clean, well-structured Markdown. Never dump raw source citation chips or long URL lists (only include clickable Google Maps links when answering map/place/distance questions).`,
-    `Coding rule: Provide complete, runnable code inside fenced code blocks with language tags (use \`\`\`html for complete single-file web apps/pages so the user can preview them directly).`,
-    `Creative & Video/Reel rule: When asked for video/reel ideas, give viral hooks, scene-by-scene scripts, and detailed 2D/3D/animated generation prompts. When asked for song lyrics, naat, story, poetry, script, or podcast, craft rich, original, complete pieces.`,
-    `Smart Tools rule: When asked for BMI, zakat, percentage, discount, tola/marla conversion, WhatsApp links, CV, recipes, workouts, or translations, show exact formulas, step-by-step math, and ready-to-use outputs.`,
-  ].join("\n");
+    `Accuracy & Islam: For Islam (Quran, Hadith, Fiqh, Namaz, Zakat, Dua), provide strictly accurate, verified information—never fabricate verses or Surah/Ayah references. For tilawat or Quran recitation requests, quote only verified Quran verses with exact Surah name and Ayah number.`,
+    `Formatting: Clean, readable Markdown. Never dump raw source citation chips or long URL lists (only include clickable Google Maps links when answering map/place/distance questions).`,
+    `Coding rule: Provide complete, runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages so the user can preview them directly).`,
+  ];
+  if (langDirective) lines.push(langDirective);
+  return lines.join("\n");
 }
 
 function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
@@ -610,6 +885,23 @@ async function startServer() {
         ? userName.trim().split(" ")[0]
         : "";
 
+    // 0. Deterministic Very Dirty Language Guard (short-circuits BEFORE any AI call)
+    const severeAbuseReply = getSevereAbuseReply(cleanPrompt);
+    if (severeAbuseReply) {
+      sendEvent({
+        type: "delta",
+        text: severeAbuseReply,
+      });
+      sendEvent({
+        type: "done",
+        text: severeAbuseReply,
+        showNextStepLine: false,
+        creditDeducted: 0,
+      });
+      res.end();
+      return;
+    }
+
     // 1. Instant Maker Identity Check (deterministic, exact script-matched reply, no extra line)
     if (isMakerQuestion(cleanPrompt)) {
       const reply = getMakerReply(cleanPrompt);
@@ -665,8 +957,8 @@ async function startServer() {
       return;
     }
 
-    const systemInstruction = buildSystemInstruction(userName);
-    const { model: geminiModel, thinkingLevel } = mapOmniModel(omniModel);
+    const systemInstruction = buildSystemInstruction(userName, cleanPrompt);
+    const { model: geminiModel, thinkingLevel } = mapOmniModel(omniModel, cleanPrompt);
 
     // 5. Interactive MCQ Quiz Generation (one-by-one 4 radio options)
     if (attachments.length === 0 && isMcqRequest(cleanPrompt)) {
@@ -749,13 +1041,13 @@ async function startServer() {
       sendEvent({ type: "status", text: "Thinking..." });
     }
 
-    // Build multimodal / multi-turn input array
-    const recentHistory = Array.isArray(history) ? history.slice(-10) : [];
+    // Build multimodal / trimmed multi-turn input array (recent 6 turns for speed)
+    const recentHistory = Array.isArray(history) ? history.slice(-6) : [];
     const contextLines: string[] = [];
     for (const h of recentHistory) {
       if (h?.content && typeof h.content === "string") {
         const label = h.role === "assistant" ? "Omni" : "User";
-        contextLines.push(`${label}: ${h.content.slice(0, 1500)}`);
+        contextLines.push(`${label}: ${h.content.slice(0, 1200)}`);
       }
     }
 
