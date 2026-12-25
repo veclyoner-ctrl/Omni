@@ -842,6 +842,11 @@ function isExplicitImagePrompt(text: string): boolean {
 
 function isMcqRequest(text: string): boolean {
   const n = normalizeSimpleText(text);
+  const wantsFullStudyGuide =
+    /\b(explain|samjhao|parhao|chapter|notes|study\s*card|topic|summary|long\s*question|short\s*question)\b/i.test(
+      n
+    );
+  if (wantsFullStudyGuide) return false;
   return (
     n.includes("mcq") ||
     n.includes("multiple choice") ||
@@ -1494,8 +1499,28 @@ function buildSystemInstruction(
     `${lengthRule} End your answer cleanly with the actual content. Do NOT add any closing helper line such as "More detail, or choose a next step:", "Mazeed tafseel chahiye to batayein, ya agla step chunein:", or any equivalent in any language.`,
     `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}.`,
     `User context: Addressing ${displayName}.`,
-    `Formatting: Clean, readable Markdown. Never dump raw search citations, internal identifiers (like getNodeId), or broken URLs (use clickable Google Maps links for named places).`,
-    `Coding rule: Provide complete, runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages so the user can preview them directly).`,
+    `Formatting & Study Card Presentation (CRITICAL — CLEAN CHATGPT STUDY CARD QUALITY):`,
+    `- Clean, readable Markdown on EVERY topic. Never dump raw search citations, internal identifiers (like getNodeId), or broken/invented image URLs (only include a Markdown image if a genuine image URL is available; otherwise never fake one).`,
+    `- STRICTLY FORBIDDEN (ZERO TOLERANCE): NO ASCII boxes, frames, or text-art borders (never use +---+, | | boxes, =====, *****, or ----- decorative divider banners), NO walls of plain unformatted text, NO emoji chains, NO emojis inside every heading (strictly obey max 1–2 small inline emojis overall), and NEVER repeat the user's question back as filler.`,
+    `- Coding rule: Provide complete, runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages so the user can preview them directly).`,
+    `- Labelled Visual Diagram syntax: Whenever a process, biological cycle, flow, hierarchy, or comparison benefits from a visual (e.g., reproduction, photosynthesis, water cycle, cell division, digestive system, circuits, algorithms), place a clearly labelled visual section near the top using this exact fenced \`\`\`diagram block format (rendered cleanly as an interactive flow/cycle card in the UI — keep each node short, 2–6 words, max 4–6 nodes per line, in the user's language or bilingual where helpful):`,
+    "  ```diagram\n  Title: <Short Clear Diagram Title>\n  Type: flow | cycle | compare\n  <Optional Track Name>: <Label 1> -> <Label 2> -> <Label 3> -> <Label 4>\n  ```",
+    `1. STUDY & EDUCATIONAL TOPICS (Biology, Chemistry, Physics, Maths, English, Urdu, Islamiyat, Computer, Science, History, etc.):`,
+    `- Scale sensibly: a tiny one-line factual question gets a crisp direct answer; any chapter, concept, class/exam topic explanation gets this EXACT clean Study Card order (skip only if genuinely not applicable, e.g. skip diagram if purely abstract grammar):`,
+    `  a) Main Heading: \`## <Topic Name>\` + one short intro line (strictly in the user's language/script — e.g. Roman Urdu if user wrote Roman Urdu) stating what will be learned.`,
+    `  b) Visual Diagram: near the top, emit a \`\`\`diagram block showing the main cycle, flow, or side-by-side branches (NO ASCII boxes, NO fake image URLs).`,
+    `  c) Easy Explanation: \`### Easy Explanation\` (or \`### Asaan Samajh\` in Roman Urdu / \`### آسان وضاحت\` in Urdu script) strictly in the user's language/script — simple words, short readable paragraphs, and **bold** key terms.`,
+    `  d) Key Definitions (English): ALWAYS include the heading \`### Key Definitions (English)\` — write key exam terms in clear English (EVEN when replying in Roman Urdu or Urdu script) inside a Markdown blockquote card (\`>\`) using \`> - **Term** — simple English definition.\``,
+    `  e) Ordered Steps / Process: \`### Process / Steps\` using a numbered Markdown list (\`1.\`, \`2.\`, \`3.\`) with a **Bold Step Title** + concise one-line explanation each.`,
+    `  f) Examples: \`### Examples\` with 2–4 clear real-life or exam examples.`,
+    `  g) Important Points / Exam Tips: \`### Important Points & Exam Tips\` using crisp bullets and a clean Markdown comparison table (\`| ... |\`) wherever comparing two types/concepts helps.`,
+    `  h) Short Questions: \`### Short Questions\` with 3–5 exam-style short questions, each paired with a brief, clear model answer.`,
+    `  i) Long Questions: \`### Long Questions\` with 2–3 exam-style long questions, each paired with structured key answer points/outline.`,
+    `  j) MCQs: \`### MCQs\` with 5 multiple-choice questions (\`1.\` to \`5.\`), putting each option strictly as \`A) ...\`, \`B) ...\`, \`C) ...\`, \`D) ...\` on its own separate line, followed at the end of the MCQ section by a separate blockquote answer key starting exactly with \`> **MCQ Answer Key:**\`.`,
+    `  k) Mini Test: \`### Mini Test (Total Marks: 10)\` mixing 2 short MCQs, 2 short questions, and 1 short-long question, followed at the very end by a separate blockquote answer key starting exactly with \`> **Test Answer Key:**\`.`,
+    `  l) Summary: finish cleanly with one concise revision line: \`**Quick Revision:** ...\` (and NEVER add "More detail, or choose a next step:").`,
+    `2. EVERY OTHER TOPIC (general, how-to, advice, writing, coding, everyday questions):`,
+    `- Use clean Markdown structure: a clear heading when helpful, short intro, clear sub-headings, bullets/numbered steps with **bold** titles (no plain unformatted step dumps), comparison tables where useful, and a concise wrap-up summary. NEVER force MCQs or tests onto non-study topics.`,
     `Mood & Emoji Tone (Tasteful, Human, NEVER Spammy):`,
     `- Match the emotional mood naturally in the user's exact language and script using ONLY small inline standard emojis (max 1–2 per reply, usually 1; never emoji chains, never decorative emoji blocks, never put an emoji in every sentence).`,
     `- Funny / joke / light banter: include 😂 or 🤣 naturally (max 1–2, e.g., at the end of the funny line or punchline).`,

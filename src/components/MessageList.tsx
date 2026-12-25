@@ -12,9 +12,14 @@ import {
   FileText,
   X,
   Pencil,
+  ChevronDown,
+  ChevronRight,
+  KeyRound,
+  ImageOff,
 } from "lucide-react";
 import type { Attachment, ChatMessage, VoiceLang, VoiceType, WorkflowTemplate } from "../types";
 import { CodeBlock } from "./CodeBlock";
+import { DiagramCard } from "./DiagramCard";
 import { McqQuizCard } from "./McqQuizCard";
 import { DataChartCard } from "./DataChartCard";
 import { WorkflowCard } from "./WorkflowCard";
@@ -115,6 +120,230 @@ function downloadDataUrl(dataUrl: string, filename: string) {
   document.body.removeChild(a);
 }
 
+function extractReactText(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractReactText).join("");
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractReactText(node.props?.children);
+  }
+  return "";
+}
+
+function getUnclosedDiagramStartOffset(markdown: string): number | null {
+  const lines = markdown.split(/\r?\n/);
+  let offset = 0;
+  let openDiagramOffset: number | null = null;
+  let inAnyFence = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!inAnyFence && /^```diagram\b/i.test(trimmed)) {
+      inAnyFence = true;
+      openDiagramOffset = offset;
+    } else if (!inAnyFence && /^```/.test(trimmed)) {
+      inAnyFence = true;
+      openDiagramOffset = null;
+    } else if (inAnyFence && /^```\s*$/.test(trimmed)) {
+      inAnyFence = false;
+      openDiagramOffset = null;
+    }
+    offset += line.length + 1;
+  }
+
+  return inAnyFence ? openDiagramOffset : null;
+}
+
+function splitNodesIntoVisualLines(children: React.ReactNode): React.ReactNode[][] {
+  const lines: React.ReactNode[][] = [[]];
+  const raw = React.Children.toArray(children);
+
+  for (const child of raw) {
+    if (typeof child === "string") {
+      const segments = child.split("\n");
+      segments.forEach((seg, idx) => {
+        if (idx > 0) lines.push([]);
+        if (seg.length > 0) lines[lines.length - 1].push(seg);
+      });
+    } else if (React.isValidElement(child) && child.type === "br") {
+      lines.push([]);
+    } else {
+      lines[lines.length - 1].push(child);
+    }
+  }
+  return lines;
+}
+
+function renderMcqAwareLines(
+  children: React.ReactNode,
+  hasUrdu = false
+): { hasMcqOptions: boolean; content: React.ReactNode } {
+  const lines = splitNodesIntoVisualLines(children);
+  let parenOptionCount = 0;
+  let dotOptionCount = 0;
+
+  const parsedLines = lines.map((nodes) => {
+    const first = nodes[0];
+    if (typeof first === "string") {
+      const parenMatch = first.match(/^\s*([A-D])\)\s*(.*)$/);
+      if (parenMatch) {
+        parenOptionCount += 1;
+        return {
+          kind: "option" as const,
+          delimiter: ")" as const,
+          letter: parenMatch[1],
+          restNodes: [parenMatch[2], ...nodes.slice(1)],
+        };
+      }
+      const dotMatch = first.match(/^\s*([A-D])\.\s+(.+)$/);
+      if (dotMatch) {
+        dotOptionCount += 1;
+        return {
+          kind: "option" as const,
+          delimiter: "." as const,
+          letter: dotMatch[1],
+          restNodes: [dotMatch[2], ...nodes.slice(1)],
+        };
+      }
+    }
+    return { kind: "normal" as const, nodes };
+  });
+
+  const allowDotOptions = dotOptionCount >= 2;
+  const hasAnyRenderedOption = parsedLines.some(
+    (item) => item.kind === "option" && (item.delimiter === ")" || allowDotOptions)
+  );
+
+  if (!hasAnyRenderedOption && parenOptionCount === 0) {
+    return { hasMcqOptions: false, content: children };
+  }
+
+  return {
+    hasMcqOptions: true,
+    content: (
+      <span className="block space-y-1.5" dir={hasUrdu ? "rtl" : "ltr"}>
+        {parsedLines.map((item, idx) => {
+          if (item.kind === "option" && (item.delimiter === ")" || allowDotOptions)) {
+            return (
+              <span
+                key={idx}
+                className="flex items-start gap-2.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3 py-2 text-[14.5px] leading-snug"
+              >
+                <span className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-200 shrink-0 tabular-nums">
+                  {item.letter}
+                </span>
+                <span className="flex-1 min-w-0 pt-0.5">{item.restNodes}</span>
+              </span>
+            );
+          }
+          const lineNodes =
+            item.kind === "option"
+              ? [`${item.letter}${item.delimiter} `, ...item.restNodes]
+              : item.nodes;
+          if (lineNodes.length === 0) return null;
+          return (
+            <span key={idx} className="block">
+              {lineNodes}
+            </span>
+          );
+        })}
+      </span>
+    ),
+  };
+}
+
+function AnswerKeyCard({
+  title,
+  hasUrdu,
+  children,
+}: {
+  title: string;
+  hasUrdu: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="my-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/75 dark:bg-zinc-900/60 overflow-hidden">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-sm font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/70 transition-colors cursor-pointer"
+      >
+        <span className="inline-flex items-center gap-2 min-w-0">
+          <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+          <span className="truncate">{title}</span>
+        </span>
+        <span className="inline-flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
+          <span>
+            {open
+              ? hasUrdu
+                ? "جوابات چھپائیں"
+                : "Hide answers"
+              : hasUrdu
+              ? "جوابات دیکھیں"
+              : "Show answers"}
+          </span>
+          {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+        </span>
+      </button>
+      {open && (
+        <div className="px-4 py-3 border-t border-zinc-200/80 dark:border-zinc-800 text-sm text-zinc-700 dark:text-zinc-200">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StudyMarkdownImage({
+  src,
+  alt,
+  title,
+  onZoom,
+}: {
+  src?: string;
+  alt?: string;
+  title?: string;
+  onZoom: (payload: { dataUrl: string; prompt: string }) => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  const caption = (title || alt || "").trim();
+
+  if (!src || failed) {
+    return (
+      <span className="my-3.5 flex items-center gap-2.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">
+        <ImageOff className="w-4 h-4 shrink-0" />
+        <span>{caption || "Visual diagram unavailable"}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="block my-3.5 max-w-full">
+      <button
+        type="button"
+        onClick={() => onZoom({ dataUrl: src, prompt: caption || "Study visual" })}
+        aria-label={caption ? `View full size: ${caption}` : "View full size visual"}
+        className="block w-full max-w-xl rounded-2xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+      >
+        <img
+          src={src}
+          alt={alt || caption || "Visual illustration"}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="w-full max-w-full h-auto object-contain"
+        />
+      </button>
+      {caption && (
+        <span className="block mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+          {caption}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function MessageList({
   messages,
   onSaveImageToLibrary,
@@ -140,6 +369,10 @@ export function MessageList({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, messages[messages.length - 1]?.content, messages[messages.length - 1]?.statusText]);
+
+  const activeStreamingId = isStreaming
+    ? [...messages].reverse().find((m) => m.role === "assistant")?.id
+    : undefined;
 
   return (
     <div className="w-full max-w-3xl mx-auto px-4 pt-6 pb-8 space-y-6">
@@ -264,6 +497,13 @@ export function MessageList({
         }
 
         const hasUrdu = /[\u0600-\u06FF]/.test(msg.content);
+        const cleanedContent = msg.content
+          .replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "")
+          .trim();
+        const isCurrentMsgStreaming = Boolean(isStreaming && msg.id === activeStreamingId);
+        const unclosedDiagramOffset = isCurrentMsgStreaming
+          ? getUnclosedDiagramStartOffset(cleanedContent)
+          : null;
 
         return (
           <div key={msg.id} className="flex items-start gap-3 animate-omni-in group">
@@ -288,11 +528,26 @@ export function MessageList({
                   <ReactMarkdown
                     remarkPlugins={[remarkGfm]}
                     components={{
-                      code({ className, children, ...props }) {
+                      code({ className, children, node, ...props }) {
                         const match = /language-(\w+)/.exec(className || "");
+                        const lang = (match?.[1] || "").toLowerCase();
                         const codeStr = String(children).replace(/\n$/, "");
+                        if (lang === "diagram") {
+                          const nodeOffset = node?.position?.start?.offset;
+                          const isThisStreaming =
+                            unclosedDiagramOffset !== null &&
+                            typeof nodeOffset === "number" &&
+                            nodeOffset >= unclosedDiagramOffset;
+                          return (
+                            <DiagramCard
+                              code={codeStr}
+                              isStreaming={isThisStreaming}
+                              hasUrdu={hasUrdu}
+                            />
+                          );
+                        }
                         if (match || codeStr.includes("\n")) {
-                          return <CodeBlock language={match?.[1] || ""} code={codeStr} />;
+                          return <CodeBlock language={lang} code={codeStr} />;
                         }
                         return (
                           <code
@@ -301,6 +556,48 @@ export function MessageList({
                           >
                             {children}
                           </code>
+                        );
+                      },
+                      p({ children }) {
+                        const parsed = renderMcqAwareLines(children, hasUrdu);
+                        return <p>{parsed.content}</p>;
+                      },
+                      li({ children }) {
+                        const parsed = renderMcqAwareLines(children, hasUrdu);
+                        return <li>{parsed.content}</li>;
+                      },
+                      blockquote({ children }) {
+                        const plain = extractReactText(children).trim();
+                        const keyMatch = plain.match(
+                          /^((?:MCQ|Mini\s*Test|Test)?\s*(?:Answer\s*Key|Answers|Jawabat|جوابات)(?:\s*\([^)]+\))?)\s*[:\-–]?/i
+                        );
+                        if (keyMatch) {
+                          return (
+                            <AnswerKeyCard
+                              title={keyMatch[1].trim()}
+                              hasUrdu={hasUrdu}
+                            >
+                              {children}
+                            </AnswerKeyCard>
+                          );
+                        }
+                        return <blockquote>{children}</blockquote>;
+                      },
+                      table({ children }) {
+                        return (
+                          <div className="omni-table-wrap">
+                            <table>{children}</table>
+                          </div>
+                        );
+                      },
+                      img({ src, alt, title }) {
+                        return (
+                          <StudyMarkdownImage
+                            src={src}
+                            alt={alt}
+                            title={title}
+                            onZoom={(payload) => setLightboxImage(payload)}
+                          />
                         );
                       },
                       a({ href, children }) {
@@ -317,9 +614,7 @@ export function MessageList({
                       },
                     }}
                   >
-                    {msg.content
-                      .replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "")
-                      .trim()}
+                    {cleanedContent}
                   </ReactMarkdown>
                 </div>
               )}

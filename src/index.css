@@ -168,14 +168,14 @@
   transform-origin: center;
 }
 
-/* Prose styling inside assistant markdown responses */
+/* Prose styling inside assistant markdown responses (Study Card & General) */
 .omni-prose {
-  font-size: 0.9375rem;
-  line-height: 1.65;
+  font-size: 0.96875rem;
+  line-height: 1.72;
   overflow-wrap: break-word;
 }
 .omni-prose p {
-  margin: 0.55rem 0;
+  margin: 0.65rem 0;
 }
 .omni-prose p:first-child {
   margin-top: 0;
@@ -187,47 +187,134 @@
 .omni-prose h2,
 .omni-prose h3,
 .omni-prose h4 {
-  font-weight: 600;
-  margin: 1rem 0 0.45rem;
+  font-weight: 650;
+  letter-spacing: -0.012em;
   line-height: 1.35;
+  text-wrap: balance;
 }
-.omni-prose h1 { font-size: 1.25rem; }
-.omni-prose h2 { font-size: 1.125rem; }
-.omni-prose h3 { font-size: 1rem; }
-.omni-prose ul,
+.omni-prose h1 {
+  font-size: 1.375rem;
+  margin: 0.25rem 0 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--omni-border);
+}
+.omni-prose h2 {
+  font-size: 1.25rem;
+  margin: 1.35rem 0 0.65rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--omni-border);
+}
+.omni-prose h2:first-child {
+  margin-top: 0;
+}
+.omni-prose h3 {
+  font-size: 1.05rem;
+  margin: 1.2rem 0 0.45rem;
+}
+.omni-prose h4 {
+  font-size: 0.96875rem;
+  margin: 0.95rem 0 0.35rem;
+}
+.omni-prose strong {
+  font-weight: 650;
+}
+.omni-prose ul {
+  margin: 0.6rem 0;
+  padding-inline-start: 1.35rem;
+  list-style-type: disc;
+}
+.omni-prose ul > li {
+  margin: 0.35rem 0;
+}
 .omni-prose ol {
-  margin: 0.5rem 0;
-  padding-left: 1.35rem;
+  margin: 0.75rem 0;
+  padding-inline-start: 0;
+  list-style: none;
+  counter-reset: omni-step;
 }
-.omni-prose ul { list-style-type: disc; }
-.omni-prose ol { list-style-type: decimal; }
-.omni-prose li {
-  margin: 0.25rem 0;
+.omni-prose ol > li {
+  position: relative;
+  counter-increment: omni-step;
+  padding-inline-start: 2.15rem;
+  margin: 0.65rem 0;
+}
+.omni-prose ol > li::before {
+  content: counter(omni-step);
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0.22rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.45rem;
+  border: 1px solid rgba(113, 113, 122, 0.28);
+  background: rgba(113, 113, 122, 0.08);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  text-align: center;
+}
+.omni-prose ol ol {
+  margin: 0.4rem 0;
+  padding-inline-start: 1.25rem;
+  list-style-type: lower-alpha;
+  counter-reset: none;
+}
+.omni-prose ol ol > li {
+  padding-inline-start: 0.25rem;
+  margin: 0.3rem 0;
+  counter-increment: none;
+}
+.omni-prose ol ol > li::before {
+  content: none;
 }
 .omni-prose blockquote {
-  margin: 0.75rem 0;
-  padding: 0.65rem 0.9rem;
-  border: 1px solid rgba(113, 113, 122, 0.2);
-  border-radius: 0.75rem;
-  background: rgba(113, 113, 122, 0.05);
+  margin: 0.85rem 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--omni-border);
+  border-radius: 0.9rem;
+  background: rgba(113, 113, 122, 0.055);
+}
+.omni-prose blockquote > :first-child {
+  margin-top: 0;
+}
+.omni-prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+.omni-prose .omni-table-wrap {
+  margin: 0.9rem 0;
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--omni-border);
+  border-radius: 0.9rem;
+  background: rgba(113, 113, 122, 0.02);
 }
 .omni-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 0.75rem 0;
+  margin: 0;
   font-size: 0.875rem;
-  display: block;
-  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
 }
 .omni-prose th,
 .omni-prose td {
-  border: 1px solid rgba(113, 113, 122, 0.2);
-  padding: 0.45rem 0.7rem;
-  text-align: left;
-  white-space: nowrap;
+  border-bottom: 1px solid rgba(113, 113, 122, 0.16);
+  border-inline-end: 1px solid rgba(113, 113, 122, 0.12);
+  padding: 0.6rem 0.85rem;
+  text-align: start;
+  vertical-align: top;
+  min-width: 105px;
+}
+.omni-prose th:last-child,
+.omni-prose td:last-child {
+  border-inline-end: 0;
+}
+.omni-prose tr:last-child td {
+  border-bottom: 0;
 }
 .omni-prose th {
-  background: rgba(113, 113, 122, 0.08);
+  background: rgba(113, 113, 122, 0.085);
   font-weight: 600;
 }
 .omni-prose a {
@@ -239,9 +326,9 @@
   color: #60a5fa;
 }
 .omni-prose hr {
-  margin: 1rem 0;
+  margin: 1.15rem 0;
   border: 0;
-  border-top: 1px solid rgba(113, 113, 122, 0.18);
+  border-top: 1px solid var(--omni-border);
 }
 
 /* Safe area padding for mobile bottom bar */

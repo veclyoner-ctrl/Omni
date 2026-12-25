@@ -289,6 +289,16 @@ function runTtsTests() {
     `TTS text must strip reaction emojis in English: ${jokeTts.text}`
   );
 
+  // Case E: Fenced diagram block speaks cleanly without raw arrows
+  const withDiagram =
+    "Biology Chapter 5 ko asaan alfaaz mein samjhein:\n```diagram\nTitle: Flow\nA -> B -> C\n```\nKya aap ko yeh samajh aaya?";
+  const diagramTts = prepareTextForSpeech(withDiagram, "auto");
+  assert.equal(diagramTts.lang, "ur-PK");
+  assert.ok(
+    diagramTts.text.includes("ڈایاگرام اسکرین پر دیا گیا ہے") && !diagramTts.text.includes("->"),
+    `Diagram block must not speak raw arrows: ${diagramTts.text}`
+  );
+
   console.log("ALL TTS TRANSLITERATION & VOICE TESTS PASSED!");
 }
 

@@ -781,7 +781,11 @@ export function stripMarkdownAndEmoji(text: string, isUrduContext = false): stri
   const codeMsg = isUrduContext
     ? " کوڈ اسکرین پر دیا گیا ہے۔ "
     : " Code snippet is shown on screen. ";
+  const diagramMsg = isUrduContext
+    ? " ڈایاگرام اسکرین پر دیا گیا ہے۔ "
+    : " Diagram is shown on screen. ";
   return text
+    .replace(/```diagram[\s\S]*?```/gi, diagramMsg)
     .replace(/```[\s\S]*?```/g, codeMsg)
     .replace(/`([^`]+)`/g, "$1")
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
