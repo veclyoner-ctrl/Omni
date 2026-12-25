@@ -1,6 +1,6 @@
 {
   "name": "Omni",
-  "description": "Omni — fast, intelligent AI assistant for chat, images, coding, MCQ quizzes, smart tools, voice, and more. Made by Mubshir.",
+  "description": "Omni — AI assistant.",
   "requestFramePermissions": ["microphone", "camera", "geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

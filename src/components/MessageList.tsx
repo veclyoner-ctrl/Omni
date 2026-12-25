@@ -273,7 +273,8 @@ export function MessageList({
               {/* Quiet English next-step line + Copy/Speak actions (NO source chips!) */}
               {!msg.statusText && (msg.content || msg.image || msg.mcq) && (
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                  {msg.showNextStepLine ? (
+                  {msg.showNextStepLine &&
+                  !msg.content.includes("More detail, or choose a next step:") ? (
                     <span className="text-xs text-zinc-400 dark:text-zinc-500">
                       More detail, or choose a next step:
                     </span>

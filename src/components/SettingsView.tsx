@@ -162,7 +162,7 @@ export function SettingsView({
                     About
                   </span>
                   <span className="text-sm text-zinc-500 dark:text-zinc-400">
-                    Omni · Made by Mubshir
+                    Omni
                   </span>
                 </div>
               </div>

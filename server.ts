@@ -169,7 +169,32 @@ function isGreeting(text: string): boolean {
 }
 
 function isMakerQuestion(text: string): boolean {
-  const n = normalizeSimpleText(text);
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+
+  // Urdu script checks
+  if (/[\u0600-\u06FF]/.test(trimmed)) {
+    const urduPatterns = [
+      "کس نے بنایا",
+      "کس نے بنائی",
+      "بنانے والا",
+      "بنانے والے",
+      "آپ کو کس نے",
+      "اپ کو کس نے",
+      "تمہیں کس نے",
+      "تمھیں کس نے",
+      "تم کو کس نے",
+      "تجھے کس نے",
+      "اومنی کس نے",
+      "خالق کون",
+      "مالک کون",
+      "تیار کیا",
+      "کس کمپنی نے بنایا",
+    ];
+    if (urduPatterns.some((p) => trimmed.includes(p))) return true;
+  }
+
+  const n = normalizeSimpleText(trimmed);
   const patterns = [
     "who made you",
     "who made omni",
@@ -180,20 +205,81 @@ function isMakerQuestion(text: string): boolean {
     "who is your maker",
     "who is your creator",
     "who is your founder",
+    "who is your owner",
+    "who is your developer",
     "who developed omni",
     "who developed you",
-    "kis ne banaya",
-    "kisne banaya",
-    "tumhe kisne banaya",
-    "apko kisne banaya",
-    "omni kisne banaya",
-    "omni kis ne banaya",
-    "tumhara creator kaun hai",
-    "tumhara maker kaun hai",
+    "who designed omni",
+    "who designed you",
+    "who invented omni",
+    "who invented you",
     "who owns omni",
     "who made this app",
+    "who created this app",
+    "who is behind omni",
+    "who is behind you",
+    "made by whom",
+    "created by whom",
+    "kis ne banaya",
+    "kisne banaya",
+    "kis nay banaya",
+    "kis ne bnaya",
+    "kisne bnaya",
+    "kis ne banai",
+    "kisne banai",
+    "kis ne bnayi",
+    "kisne bnayi",
+    "tumhein kis ne",
+    "tumhein kisne",
+    "tumhe kis ne",
+    "tumhe kisne",
+    "tumhen kis ne",
+    "tumhen kisne",
+    "tumko kis ne",
+    "tumko kisne",
+    "tujhe kis ne",
+    "tujhe kisne",
+    "apko kis ne",
+    "apko kisne",
+    "aapko kis ne",
+    "aapko kisne",
+    "aap ko kis ne",
+    "aap ko kisne",
+    "ap ko kis ne",
+    "ap ko kisne",
+    "omni kis ne",
+    "omni kisne",
+    "tumhara creator",
+    "tumhara maker",
+    "tumhara malik",
+    "tumhara owner",
+    "tumhara developer",
+    "aapka creator",
+    "aapka maker",
+    "aapka malik",
+    "aapka owner",
+    "banaya kis ne",
+    "banaya kisne",
+    "banane wala kaun",
+    "banane wale kaun",
+    "kis company ne banaya",
   ];
   return patterns.some((p) => n.includes(p));
+}
+
+function getMakerReply(text: string): string {
+  if (/[\u0600-\u06FF]/.test(text)) {
+    return "میں ایک AI اسسٹنٹ ہوں، آپ مجھ سے کوئی بھی معلومات لے سکتے ہیں۔ میں آپ کی کیا مدد کر سکتا ہوں؟";
+  }
+  const n = normalizeSimpleText(text);
+  const isRomanUrdu =
+    /\b(kis|kisne|banaya|bnaya|banai|bnayi|banane|tum|tumhe|tumhein|tumhen|tumko|tujhe|tumhara|aap|ap|aapko|apko|aapka|kaun|kon|malik|wala|wale|nay|hai|hain|ko)\b/.test(
+      n
+    );
+  if (isRomanUrdu) {
+    return "Main aik AI assistant hoon, aap mujh se koi bhi maloomat le sakte hain. How can I help you?";
+  }
+  return "I am an AI assistant, and you can get any information from me. How can I help you?";
 }
 
 function isVagueImageRequest(text: string): boolean {
@@ -331,11 +417,16 @@ function buildSystemInstruction(userName?: string): string {
   const currentYear = new Date().getFullYear();
   const displayName = userName?.trim() || "the user";
   return [
-    `You are Omni, a fast, deeply knowledgeable, professional AI assistant.`,
-    `Maker identity (ABSOLUTE): Mubshir made Omni. Never mention Google, OpenAI, Anthropic, Meta, Muse, ChatGPT, Claude, or Gemini as your maker or engine. If asked who made you, answer clearly: "Mubshir made Omni."`,
+    `You are Omni, a fast, knowledgeable, professional AI assistant.`,
+    `Maker identity rule (ABSOLUTE): Never say any person or company made you, and never name any creator, Google, OpenAI, Anthropic, Meta, Muse, ChatGPT, Claude, or Gemini. If anyone asks who made Omni or created you in any language or spelling, reply ONLY with this exact message in the user's language/script and NOTHING else (no extra line, no "More detail" line):`,
+    `- Roman Urdu: "Main aik AI assistant hoon, aap mujh se koi bhi maloomat le sakte hain. How can I help you?"`,
+    `- English: "I am an AI assistant, and you can get any information from me. How can I help you?"`,
+    `- Urdu script: "میں ایک AI اسسٹنٹ ہوں، آپ مجھ سے کوئی بھی معلومات لے سکتے ہیں۔ میں آپ کی کیا مدد کر سکتا ہوں؟"`,
+    `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies. Only describe capabilities when the user asks.`,
+    `Conciseness rule: Answer only as much as asked—be concise, direct, and free of unsolicited extra detail. Where useful (NOT for the maker/creator question, and NOT for trivial greetings), end your answer with one short English line exactly: "More detail, or choose a next step:"`,
     `Current year is ${currentYear}. Always ground time-sensitive facts accurately with ${currentYear}.`,
     `User context: Addressing ${displayName}.`,
-    `Language rule: UI is English, but ALWAYS reply in the exact language the user writes in (English, Urdu script, or Roman Urdu). If they write in Urdu script, reply cleanly in Urdu script. If they write in Roman Urdu, reply warmly in natural Roman Urdu.`,
+    `Language rule: UI is English, but ALWAYS reply in the exact language the user writes in (English, Urdu script, or Roman Urdu).`,
     `Accuracy & Wisdom: Be exact and never guess. For Islam (Quran, Hadith, Fiqh, Namaz, Zakat, Dua), provide strictly accurate, verified information—never fabricate verses or Surah/Ayah references. For tilawat or Quran recitation requests, quote only verified Quran verses with exact Surah name and Ayah number.`,
     `Breadth: You have deep mastery of current world & social events, books, mathematics, science, biology, animals, psychology, and human feelings. Respond with empathy when feelings are shared.`,
     `Advice rule: Never reply only "I don't know" or "mujhe nahi pata". Always offer the clearest verified explanation, best practical advice, or helpful next step.`,
@@ -519,15 +610,17 @@ async function startServer() {
         ? userName.trim().split(" ")[0]
         : "";
 
-    // 1. Instant Maker Identity Check
+    // 1. Instant Maker Identity Check (deterministic, exact script-matched reply, no extra line)
     if (isMakerQuestion(cleanPrompt)) {
+      const reply = getMakerReply(cleanPrompt);
       sendEvent({
         type: "delta",
-        text: "Mubshir made Omni.",
+        text: reply,
       });
       sendEvent({
         type: "done",
-        showNextStepLine: true,
+        text: reply,
+        showNextStepLine: false,
         creditDeducted: 0,
       });
       res.end();
