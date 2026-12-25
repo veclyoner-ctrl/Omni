@@ -572,24 +572,56 @@ function resolveModel(requested?: string): string {
   }
 }
 
-function detectLanguageDirective(latestPrompt?: string): string {
-  const text = (latestPrompt || "").trim();
-  if (!text) return "";
-  if (/[\u0600-\u06FF]/.test(text)) {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu/Arabic script. Reply strictly in that EXACT same script ONLY (do not use Roman Urdu or mix in English sentences, except the exact closing line when applicable).";
-  }
+function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "other" {
+  const text = (input || "").trim();
+  if (!text) return "english";
+  if (/[\u0600-\u06FF]/.test(text)) return "urdu";
   const hasRomanUrdu =
     /\b(hai|hain|hoon|hun|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhara|aap|aapka|aapko|kya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bata|karo|kro|krna|karna|nhi|nahi|mujhe|mujh|mujhay|mein|aur|lekin|magar|bohat|bahut|acha|accha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|salam|pani|paani|kitna|kitni|kitne|kaun|kahaan|kahan|kab|kuch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|chahiye|zaroor|assalam)\b/i.test(
       text
     );
-  if (hasRomanUrdu) {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Roman Urdu ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in Roman Urdu ONLY. Do NOT use Urdu script or mix in English sentences (except the exact closing line when applicable).";
-  }
+  if (hasRomanUrdu) return "roman-urdu";
   const hasEnglish =
     /\b(the|is|are|was|were|what|who|where|when|why|how|tell|give|make|write|explain|you|your|me|my|i|please|can|could|would|should|this|that|about|from|with|for|in|of|and|to)\b/i.test(
       text
     );
-  if (hasEnglish) {
+  if (hasEnglish) return "english";
+  return "other";
+}
+
+function getRateLimitReply(latestPrompt?: string): string {
+  const lang = detectLanguage(latestPrompt);
+  if (lang === "urdu") {
+    return "پیارے دوست، اس وقت مجھے بہت سے پیغامات موصول ہو رہے ہیں۔ برائے مہربانی تھوڑا سا انتظار کریں اور مجھ سے دوبارہ پوچھیں — مجھے آپ کی مدد کر کے خوشی ہوگی۔";
+  }
+  if (lang === "roman-urdu") {
+    return "Pyare dost, is waqt mujhe bohat saare paighamat mil rahe hain. Meharbani karke thoda sa intezar karein aur mujh se dobara poochhein — mujhe aap ki madad kar ke khushi hogi.";
+  }
+  return "Dear friend, I am receiving many messages right now. Please wait a short moment and ask me again — I will be happy to help you.";
+}
+
+function buildModelCandidates(requestedModel: string): string[] {
+  const all = [
+    requestedModel,
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-helium",
+    "gemini-4-hydrogen",
+  ];
+  return Array.from(new Set(all));
+}
+
+function detectLanguageDirective(latestPrompt?: string): string {
+  const text = (latestPrompt || "").trim();
+  if (!text) return "";
+  const lang = detectLanguage(text);
+  if (lang === "urdu") {
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu/Arabic script. Reply strictly in that EXACT same script ONLY (do not use Roman Urdu or mix in English sentences, except the exact closing line when applicable).";
+  }
+  if (lang === "roman-urdu") {
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Roman Urdu ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in Roman Urdu ONLY. Do NOT use Urdu script or mix in English sentences (except the exact closing line when applicable).";
+  }
+  if (lang === "english") {
     return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: English ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in English ONLY. Do NOT write any Roman Urdu or Urdu words.";
   }
   return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Reply strictly in the EXACT same language and script as the user's latest message. Do not mix languages.";
@@ -743,15 +775,32 @@ function isModelError(status: number, message: string): boolean {
   if (status === 404) return true;
   if (
     status === 400 &&
-    (m.includes("model") &&
-      (m.includes("not found") ||
-        m.includes("not supported") ||
-        m.includes("invalid") ||
-        m.includes("unknown")))
+    m.includes("model") &&
+    (m.includes("not found") ||
+      m.includes("not supported") ||
+      m.includes("invalid") ||
+      m.includes("unknown"))
   ) {
     return true;
   }
   return false;
+}
+
+function isRateLimitOrUnavailable(status: number, message: string): boolean {
+  if (status === 429 || status === 503) return true;
+  const m = message.toLowerCase();
+  return (
+    m.includes("resource_exhausted") ||
+    m.includes("rate limit") ||
+    m.includes("quota") ||
+    m.includes("overloaded") ||
+    m.includes("unavailable") ||
+    m.includes("too many requests")
+  );
+}
+
+function shouldFallbackModel(status: number, message: string): boolean {
+  return isModelError(status, message) || isRateLimitOrUnavailable(status, message);
 }
 
 function extractText(data: GeminiResponse, shouldTrim = true): string {
@@ -910,9 +959,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     );
 
     const requestedModel = resolveModel(body.model);
-    const modelCandidates = Array.from(
-      new Set([requestedModel, "gemini-3.5-flash-lite", "gemini-2.5-flash"])
-    );
+    const modelCandidates = buildModelCandidates(requestedModel);
 
     const useSearch =
       body.webSearch === true ||
@@ -970,9 +1017,11 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     };
 
     let lastError = "Unable to generate a response right now.";
+    let sawRateLimit = false;
 
     for (let i = 0; i < modelCandidates.length; i++) {
       const model = modelCandidates[i];
+      const hasNextCandidate = i < modelCandidates.length - 1;
       const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
 
       // Try true SSE streaming first for lowest latency
@@ -1002,6 +1051,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
           } else {
             lastError = errPreview.slice(0, 300);
             streamResp = null;
+            if (hasNextCandidate) continue;
           }
         }
       } catch (e) {
@@ -1085,6 +1135,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
                 });
               }
             } catch (streamErr) {
+              // Never retry after partial streaming to avoid duplicate text
               const msg =
                 fullText ||
                 `Omni hit a temporary issue (${
@@ -1118,8 +1169,16 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
         const errText = await streamResp.text().catch(() => `HTTP ${streamResp.status}`);
         lastError = errText.slice(0, 300);
 
-        if (isModelError(streamResp.status, lastError) && i < modelCandidates.length - 1) {
-          continue;
+        if (isRateLimitOrUnavailable(streamResp.status, lastError)) {
+          sawRateLimit = true;
+        }
+        if (shouldFallbackModel(streamResp.status, lastError)) {
+          if (hasNextCandidate) {
+            continue;
+          }
+          if (sawRateLimit) {
+            return errorNdjson(getRateLimitReply(cleanPrompt), request);
+          }
         }
         if (
           streamResp.status === 401 ||
@@ -1132,15 +1191,9 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
             request
           );
         }
-        if (streamResp.status === 429) {
-          return errorNdjson(
-            "Omni is busy right now due to rate limits. Please wait a moment and try again.",
-            request
-          );
-        }
       }
 
-      // Safe non-streaming fallback for this model
+      // Safe non-streaming fallback for this model (only reached on non-fallback errors or network hiccup)
       let attempt = await callGenerateContent(
         apiKey,
         model,
@@ -1168,12 +1221,20 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
         }
         lastError =
           "Omni received an empty response for that prompt. Please rephrase and try again.";
-        continue;
+        if (hasNextCandidate) continue;
       }
 
       lastError = attempt.errorText;
-      if (isModelError(attempt.status, attempt.errorText) && i < modelCandidates.length - 1) {
-        continue;
+      if (isRateLimitOrUnavailable(attempt.status, lastError)) {
+        sawRateLimit = true;
+      }
+      if (shouldFallbackModel(attempt.status, lastError)) {
+        if (hasNextCandidate) {
+          continue;
+        }
+        if (sawRateLimit) {
+          return errorNdjson(getRateLimitReply(cleanPrompt), request);
+        }
       }
       if (
         attempt.status === 401 ||
@@ -1186,12 +1247,10 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
           request
         );
       }
-      if (attempt.status === 429) {
-        return errorNdjson(
-          "Omni is busy right now due to rate limits. Please wait a moment and try again.",
-          request
-        );
-      }
+    }
+
+    if (sawRateLimit) {
+      return errorNdjson(getRateLimitReply(cleanPrompt), request);
     }
 
     return errorNdjson(

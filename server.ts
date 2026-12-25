@@ -664,24 +664,82 @@ function needsLiveSearch(text: string): boolean {
   return searchKeywords.some((k) => n.includes(k));
 }
 
-function detectLanguageDirective(latestPrompt?: string): string {
-  const text = (latestPrompt || "").trim();
-  if (!text) return "";
-  if (/[\u0600-\u06FF]/.test(text)) {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu/Arabic script. Reply strictly in that EXACT same script ONLY (do not use Roman Urdu or mix in English sentences, except the exact closing line when applicable).";
-  }
+function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "other" {
+  const text = (input || "").trim();
+  if (!text) return "english";
+  if (/[\u0600-\u06FF]/.test(text)) return "urdu";
   const hasRomanUrdu =
     /\b(hai|hain|hoon|hun|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhara|aap|aapka|aapko|kya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bata|karo|kro|krna|karna|nhi|nahi|mujhe|mujh|mujhay|mein|aur|lekin|magar|bohat|bahut|acha|accha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|salam|pani|paani|kitna|kitni|kitne|kaun|kahaan|kahan|kab|kuch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|chahiye|zaroor|assalam)\b/i.test(
       text
     );
-  if (hasRomanUrdu) {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Roman Urdu ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in Roman Urdu ONLY. Do NOT use Urdu script or mix in English sentences (except the exact closing line when applicable).";
-  }
+  if (hasRomanUrdu) return "roman-urdu";
   const hasEnglish =
     /\b(the|is|are|was|were|what|who|where|when|why|how|tell|give|make|write|explain|you|your|me|my|i|please|can|could|would|should|this|that|about|from|with|for|in|of|and|to)\b/i.test(
       text
     );
-  if (hasEnglish) {
+  if (hasEnglish) return "english";
+  return "other";
+}
+
+function getRateLimitReply(latestPrompt?: string): string {
+  const lang = detectLanguage(latestPrompt);
+  if (lang === "urdu") {
+    return "پیارے دوست، اس وقت مجھے بہت سے پیغامات موصول ہو رہے ہیں۔ برائے مہربانی تھوڑا سا انتظار کریں اور مجھ سے دوبارہ پوچھیں — مجھے آپ کی مدد کر کے خوشی ہوگی۔";
+  }
+  if (lang === "roman-urdu") {
+    return "Pyare dost, is waqt mujhe bohat saare paighamat mil rahe hain. Meharbani karke thoda sa intezar karein aur mujh se dobara poochhein — mujhe aap ki madad kar ke khushi hogi.";
+  }
+  return "Dear friend, I am receiving many messages right now. Please wait a short moment and ask me again — I will be happy to help you.";
+}
+
+function buildModelCandidates(primaryModel: string): string[] {
+  const all = [
+    primaryModel,
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-helium",
+    "gemini-4-hydrogen",
+  ];
+  return Array.from(new Set(all));
+}
+
+function isRateLimitOrUnavailableErr(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes("429") ||
+    msg.includes("503") ||
+    msg.includes("resource_exhausted") ||
+    msg.includes("rate limit") ||
+    msg.includes("quota") ||
+    msg.includes("overloaded") ||
+    msg.includes("unavailable") ||
+    msg.includes("too many requests")
+  );
+}
+
+function shouldFallbackModelErr(err: unknown): boolean {
+  if (isRateLimitOrUnavailableErr(err)) return true;
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes("404") ||
+    msg.includes("not_found") ||
+    msg.includes("not found") ||
+    (msg.includes("model") &&
+      (msg.includes("not supported") || msg.includes("invalid") || msg.includes("unknown")))
+  );
+}
+
+function detectLanguageDirective(latestPrompt?: string): string {
+  const text = (latestPrompt || "").trim();
+  if (!text) return "";
+  const lang = detectLanguage(text);
+  if (lang === "urdu") {
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu/Arabic script. Reply strictly in that EXACT same script ONLY (do not use Roman Urdu or mix in English sentences, except the exact closing line when applicable).";
+  }
+  if (lang === "roman-urdu") {
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Roman Urdu ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in Roman Urdu ONLY. Do NOT use Urdu script or mix in English sentences (except the exact closing line when applicable).";
+  }
+  if (lang === "english") {
     return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: English ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in English ONLY. Do NOT write any Roman Urdu or Urdu words.";
   }
   return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Reply strictly in the EXACT same language and script as the user's latest message. Do not mix languages.";
@@ -1174,50 +1232,75 @@ async function startServer() {
         return;
       }
 
-      // Stream text response (with live Google Search grounding when needed)
-      const streamConfig: Record<string, unknown> = {
-        model: useSearch ? "gemini-helium" : geminiModel,
-        input: inputPayload,
-        system_instruction: systemInstruction,
-        stream: true,
-        store: false,
-      };
-      if (thinkingLevel && !useSearch) {
-        streamConfig.generation_config = { thinking_level: thinkingLevel };
-      }
-      if (useSearch) {
-        streamConfig.tools = [{ type: "google_search" }];
-      }
-
-      const stream = await withRetry(() =>
-        ai.interactions.create(streamConfig as never)
-      );
+      // Stream text response with immediate multi-model fallback on 429/503/404 BEFORE any chunk is emitted
+      const primaryChatModel = useSearch ? "gemini-helium" : geminiModel;
+      const modelCandidates = buildModelCandidates(primaryChatModel);
 
       let emittedAny = false;
-      for await (const event of stream as unknown as AsyncIterable<Record<string, unknown>>) {
-        if (
-          event.event_type === "step.delta" &&
-          event.delta &&
-          typeof event.delta === "object"
-        ) {
-          const delta = event.delta as Record<string, unknown>;
-          if (delta.type === "text" && typeof delta.text === "string" && delta.text) {
-            emittedAny = true;
-            sendEvent({ type: "delta", text: delta.text });
-          }
-        }
-      }
+      let sawRateLimit = false;
+      let lastErr: unknown = null;
 
-      if (!emittedAny) {
-        // Silent retry without streaming if stream yielded no text chunks
-        const fallbackConfig = { ...streamConfig, stream: false };
-        const fallbackInteraction = await withRetry(() =>
-          ai.interactions.create(fallbackConfig as never)
-        );
-        const fallbackText = fallbackInteraction.output_text ?? "";
-        if (fallbackText) {
-          emittedAny = true;
-          sendEvent({ type: "delta", text: fallbackText });
+      for (let i = 0; i < modelCandidates.length; i++) {
+        const candidateModel = modelCandidates[i];
+        const hasNextCandidate = i < modelCandidates.length - 1;
+        const allowSearch = useSearch && candidateModel === "gemini-helium";
+
+        const streamConfig: Record<string, unknown> = {
+          model: candidateModel,
+          input: inputPayload,
+          system_instruction: systemInstruction,
+          stream: true,
+          store: false,
+        };
+        if (thinkingLevel && candidateModel === geminiModel && !allowSearch) {
+          streamConfig.generation_config = { thinking_level: thinkingLevel };
+        }
+        if (allowSearch) {
+          streamConfig.tools = [{ type: "google_search" }];
+        }
+
+        try {
+          const stream = await ai.interactions.create(streamConfig as never);
+          for await (const event of stream as unknown as AsyncIterable<Record<string, unknown>>) {
+            if (
+              event.event_type === "step.delta" &&
+              event.delta &&
+              typeof event.delta === "object"
+            ) {
+              const delta = event.delta as Record<string, unknown>;
+              if (delta.type === "text" && typeof delta.text === "string" && delta.text) {
+                emittedAny = true;
+                sendEvent({ type: "delta", text: delta.text });
+              }
+            }
+          }
+
+          if (emittedAny) {
+            break;
+          }
+
+          // Silent non-streaming retry on same candidate only if stream yielded zero chunks
+          const fallbackConfig = { ...streamConfig, stream: false };
+          const fallbackInteraction = await ai.interactions.create(fallbackConfig as never);
+          const fallbackText = fallbackInteraction.output_text ?? "";
+          if (fallbackText) {
+            emittedAny = true;
+            sendEvent({ type: "delta", text: fallbackText });
+            break;
+          }
+        } catch (candidateErr: unknown) {
+          lastErr = candidateErr;
+          if (emittedAny) {
+            // Never retry another model after partial streaming (avoid duplicate text)
+            break;
+          }
+          if (isRateLimitOrUnavailableErr(candidateErr)) {
+            sawRateLimit = true;
+          }
+          if (shouldFallbackModelErr(candidateErr) && hasNextCandidate) {
+            continue;
+          }
+          throw candidateErr;
         }
       }
 
@@ -1230,6 +1313,12 @@ async function startServer() {
           creditDeducted: cost,
           credits: newCredits,
         });
+      } else if (sawRateLimit) {
+        const busyMsg = getRateLimitReply(cleanPrompt);
+        sendEvent({ type: "delta", text: busyMsg });
+        sendEvent({ type: "done", text: busyMsg, showNextStepLine: false, creditDeducted: 0 });
+      } else if (lastErr) {
+        throw lastErr;
       } else {
         // Never deduct credits on failure; give calm, helpful response
         sendEvent({
@@ -1244,7 +1333,9 @@ async function startServer() {
       const errMsg = err instanceof Error ? err.message : String(err);
       let friendly =
         "Omni hit a brief connection bump and retried automatically. Please try again—no credits were deducted.";
-      if (errMsg.includes("API_KEY_INVALID") || errMsg.includes("PERMISSION_DENIED")) {
+      if (isRateLimitOrUnavailableErr(err)) {
+        friendly = getRateLimitReply(cleanPrompt);
+      } else if (errMsg.includes("API_KEY_INVALID") || errMsg.includes("PERMISSION_DENIED")) {
         friendly =
           "Omni couldn't reach the AI service right now. Please check your configuration in Settings > Secrets. No credits were deducted.";
       }
