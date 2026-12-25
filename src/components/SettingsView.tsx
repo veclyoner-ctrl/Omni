@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import {
   SlidersHorizontal,
+  Palette,
   Volume2,
+  Bell,
   Database,
   User,
   LogOut,
@@ -9,26 +11,77 @@ import {
   Trash2,
   Check,
   X,
+  Plus,
+  Play,
+  Square,
+  RotateCcw,
 } from "lucide-react";
-import type { AppSettings, OmniModelId, UserProfile, VoiceLang } from "../types";
-import { INITIAL_CREDITS, OMNI_MODELS } from "../types";
+import type {
+  AppSettings,
+  ColorTheme,
+  OmniModelId,
+  ReminderItem,
+  ReminderRecurrence,
+  ResponseLength,
+  UserProfile,
+  VoiceLang,
+  VoiceType,
+} from "../types";
+import {
+  COLOR_THEMES,
+  INITIAL_CREDITS,
+  LANGUAGE_OPTIONS,
+  OMNI_MODELS,
+} from "../types";
+import { speakOmniText, stopOmniSpeech } from "../utils/tts";
+import {
+  formatReminderTime,
+  getUserTimezone,
+  playReminderTone,
+  unlockReminderAudio,
+} from "../utils/reminders";
 
 interface SettingsViewProps {
   user: UserProfile | null;
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onResetSettings: () => void;
+  reminders: ReminderItem[];
+  onAddReminder: (item: ReminderItem) => void;
+  onToggleReminder: (id: string) => void;
+  onDeleteReminder: (id: string) => void;
+  onUpdateReminder: (id: string, patch: Partial<ReminderItem>) => void;
   onOpenAuth: () => void;
   onLogout: () => void;
   onClearHistory: () => void;
   onClose?: () => void;
 }
 
-type SettingsTab = "general" | "speech" | "data" | "account";
+type SettingsTab =
+  | "general"
+  | "appearance"
+  | "voice"
+  | "reminders"
+  | "data"
+  | "account";
+
+const VOICE_TYPE_OPTIONS: Array<{ id: VoiceType; label: string; desc: string }> = [
+  { id: "default", label: "Default", desc: "Natural balanced voice" },
+  { id: "child", label: "Child", desc: "Higher pitch, gently slower" },
+  { id: "woman", label: "Woman", desc: "Clear warm female voice" },
+  { id: "man", label: "Man", desc: "Lower calm male voice" },
+];
 
 export function SettingsView({
   user,
   settings,
   onUpdateSettings,
+  onResetSettings,
+  reminders,
+  onAddReminder,
+  onToggleReminder,
+  onDeleteReminder,
+  onUpdateReminder,
   onOpenAuth,
   onLogout,
   onClearHistory,
@@ -37,23 +90,133 @@ export function SettingsView({
   const [tab, setTab] = useState<SettingsTab>("general");
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [cleared, setCleared] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
+  const [testingVoice, setTestingVoice] = useState(false);
+  const [toneStatus, setToneStatus] = useState("");
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof window !== "undefined" && "Notification" in window
+      ? Notification.permission
+      : "unsupported"
+  );
+
+  // Quick-add reminder form state
+  const [newRemTitle, setNewRemTitle] = useState("");
+  const [newRemTime, setNewRemTime] = useState("21:00");
+  const [newRemRec, setNewRemRec] = useState<ReminderRecurrence>("daily");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editTime, setEditTime] = useState("");
 
   const credits = user?.credits ?? INITIAL_CREDITS;
 
   const tabs: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
     { id: "general", label: "General", icon: <SlidersHorizontal className="w-4 h-4" /> },
-    { id: "speech", label: "Speech", icon: <Volume2 className="w-4 h-4" /> },
-    { id: "data", label: "Data controls", icon: <Database className="w-4 h-4" /> },
+    { id: "appearance", label: "Appearance", icon: <Palette className="w-4 h-4" /> },
+    { id: "voice", label: "Voice", icon: <Volume2 className="w-4 h-4" /> },
+    { id: "reminders", label: "Reminders", icon: <Bell className="w-4 h-4" /> },
+    { id: "data", label: "Data", icon: <Database className="w-4 h-4" /> },
     { id: "account", label: "Account", icon: <User className="w-4 h-4" /> },
   ];
 
   const rowClass =
     "flex items-center justify-between gap-4 py-3.5 border-b border-zinc-200/70 dark:border-zinc-800/80 last:border-b-0";
   const selectClass =
-    "bg-transparent text-sm text-zinc-800 dark:text-zinc-200 py-1.5 pl-2 pr-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 focus:outline-none cursor-pointer text-right";
+    "bg-transparent text-sm text-zinc-800 dark:text-zinc-200 py-1.5 pl-2 pr-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 focus:outline-none cursor-pointer text-right max-w-[200px]";
+
+  const handleTestVoice = () => {
+    if (testingVoice) {
+      stopOmniSpeech();
+      setTestingVoice(false);
+      return;
+    }
+    const sample =
+      settings.voiceLang === "ur-PK"
+        ? "السلام علیکم! میں اومنی ہوں، میں آپ کی کیا مدد کر سکتا ہوں؟"
+        : settings.voiceLang === "en-PK"
+        ? "Assalam o Alaikum! Main Omni hoon, aap mujh se koi bhi maloomat le sakte hain."
+        : "Assalam o Alaikum! I am Omni. Main aap ki madad ke liye yahan hoon.";
+    setTestingVoice(true);
+    speakOmniText(sample, {
+      voiceLang: settings.voiceLang,
+      voiceType: settings.voiceType,
+      voiceRate: settings.voiceRate,
+      onEnd: () => setTestingVoice(false),
+      onError: () => setTestingVoice(false),
+    });
+  };
+
+  const handleCreateReminder = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newRemTitle.trim();
+    if (!title || !newRemTime) return;
+    unlockReminderAudio();
+    const [hh, mm] = newRemTime.split(":").map((n) => parseInt(n, 10));
+    const now = new Date();
+    const due = new Date(now.getTime());
+    due.setSeconds(0, 0);
+    due.setHours(Number.isFinite(hh) ? hh : 9, Number.isFinite(mm) ? mm : 0, 0, 0);
+    if (due.getTime() <= now.getTime()) {
+      due.setDate(due.getDate() + (newRemRec === "weekly" ? 7 : 1));
+    }
+    onAddReminder({
+      id:
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `rem_${Date.now()}`,
+      title,
+      dueAt: due.getTime(),
+      recurrence: newRemRec,
+      timeOfDay: newRemTime,
+      weekday: newRemRec === "weekly" ? due.getDay() : undefined,
+      timezone: getUserTimezone(),
+      enabled: true,
+      createdAt: Date.now(),
+    });
+    setNewRemTitle("");
+  };
+
+  const handleRequestNotifications = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setNotifPermission("unsupported");
+      return;
+    }
+    try {
+      const result = await Notification.requestPermission();
+      setNotifPermission(result);
+    } catch {
+      setNotifPermission("denied");
+    }
+  };
+
+  const handleTestTone = async () => {
+    const ok = await playReminderTone();
+    setToneStatus(ok ? "Tone played" : "Tap again to allow sound in browser");
+    setTimeout(() => setToneStatus(""), 2500);
+  };
+
+  const renderToggle = (checked: boolean, onToggle: () => void, label: string) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onToggle}
+      className={`w-10 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
+        checked
+          ? "omni-theme-accent"
+          : "bg-zinc-300 dark:bg-zinc-700"
+      }`}
+    >
+      <span
+        className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+          checked ? "translate-x-4" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
 
   return (
-    <div className="h-full overflow-y-auto bg-white dark:bg-[#212121]">
+    <div className="h-full overflow-y-auto omni-theme-bg">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 mb-2 border-b border-zinc-200/80 dark:border-zinc-800">
@@ -74,7 +237,6 @@ export function SettingsView({
 
         {/* Clean ChatGPT-style two-column settings layout */}
         <div className="flex flex-col sm:flex-row gap-6 pt-3">
-          {/* Left category list */}
           <nav
             className="flex sm:flex-col gap-1 sm:w-44 shrink-0 overflow-x-auto pb-2 sm:pb-0"
             aria-label="Settings categories"
@@ -94,36 +256,19 @@ export function SettingsView({
                 >
                   {item.icon}
                   <span>{item.label}</span>
+                  {item.id === "reminders" && reminders.filter((r) => r.enabled).length > 0 && (
+                    <span className="ml-auto text-[11px] tabular-nums px-1.5 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200">
+                      {reminders.filter((r) => r.enabled).length}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          {/* Right clean rows */}
           <div className="flex-1 min-w-0">
             {tab === "general" && (
               <div>
-                <div className={rowClass}>
-                  <span className="text-sm text-zinc-900 dark:text-zinc-100">
-                    Theme
-                  </span>
-                  <select
-                    value={settings.theme}
-                    onChange={(e) =>
-                      onUpdateSettings({ theme: e.target.value as "light" | "dark" })
-                    }
-                    aria-label="Theme"
-                    className={selectClass}
-                  >
-                    <option value="light" className="bg-white dark:bg-zinc-900">
-                      Light
-                    </option>
-                    <option value="dark" className="bg-white dark:bg-zinc-900">
-                      Dark
-                    </option>
-                  </select>
-                </div>
-
                 <div className={rowClass}>
                   <span className="text-sm text-zinc-900 dark:text-zinc-100">
                     Model
@@ -137,11 +282,7 @@ export function SettingsView({
                     className={selectClass}
                   >
                     {OMNI_MODELS.map((m) => (
-                      <option
-                        key={m.id}
-                        value={m.id}
-                        className="bg-white dark:bg-zinc-900"
-                      >
+                      <option key={m.id} value={m.id} className="bg-white dark:bg-zinc-900">
                         {m.name} ({m.subtitle})
                       </option>
                     ))}
@@ -149,12 +290,70 @@ export function SettingsView({
                 </div>
 
                 <div className={rowClass}>
+                  <div>
+                    <div className="text-sm text-zinc-900 dark:text-zinc-100">
+                      Language preference
+                    </div>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Auto-detect replies in your exact language
+                    </div>
+                  </div>
+                  <select
+                    value={settings.languagePreference || "auto"}
+                    onChange={(e) =>
+                      onUpdateSettings({ languagePreference: e.target.value })
+                    }
+                    aria-label="Language preference"
+                    className={selectClass}
+                  >
+                    {LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value} className="bg-white dark:bg-zinc-900">
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className={rowClass}>
+                  <div>
+                    <div className="text-sm text-zinc-900 dark:text-zinc-100">
+                      Child-friendly mode
+                    </div>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Simple, warm, short, age-appropriate replies
+                    </div>
+                  </div>
+                  {renderToggle(
+                    Boolean(settings.childMode),
+                    () => onUpdateSettings({ childMode: !settings.childMode }),
+                    "Toggle child-friendly mode"
+                  )}
+                </div>
+
+                <div className={rowClass}>
                   <span className="text-sm text-zinc-900 dark:text-zinc-100">
-                    Language
+                    Response style
                   </span>
-                  <span className="text-sm text-zinc-500 dark:text-zinc-400">
-                    Auto-detect (English / Urdu / Roman Urdu)
-                  </span>
+                  <select
+                    value={settings.responseLength || "balanced"}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        responseLength: e.target.value as ResponseLength,
+                      })
+                    }
+                    aria-label="Response style"
+                    className={selectClass}
+                  >
+                    <option value="concise" className="bg-white dark:bg-zinc-900">
+                      Concise
+                    </option>
+                    <option value="balanced" className="bg-white dark:bg-zinc-900">
+                      Balanced
+                    </option>
+                    <option value="detailed" className="bg-white dark:bg-zinc-900">
+                      Detailed
+                    </option>
+                  </select>
                 </div>
 
                 <div className={rowClass}>
@@ -168,7 +367,56 @@ export function SettingsView({
               </div>
             )}
 
-            {tab === "speech" && (
+            {tab === "appearance" && (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    Color theme
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    Applies instantly and stays saved on this device.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {COLOR_THEMES.map((t) => {
+                    const active = settings.theme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ theme: t.id as ColorTheme })}
+                        className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          active
+                            ? "border-blue-600 ring-2 ring-blue-500/20 bg-zinc-50 dark:bg-zinc-800/80"
+                            : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                        }`}
+                      >
+                        <span
+                          className="w-7 h-7 rounded-full border border-zinc-300/70 dark:border-zinc-600/70 flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: t.swatch }}
+                        >
+                          <span
+                            className="w-3 h-3 rounded-full"
+                            style={{ backgroundColor: t.accent }}
+                          />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                            {t.label}
+                          </span>
+                        </span>
+                        {active && (
+                          <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {tab === "voice" && (
               <div>
                 <div className={rowClass}>
                   <span className="text-sm text-zinc-900 dark:text-zinc-100">
@@ -183,49 +431,328 @@ export function SettingsView({
                     className={selectClass}
                   >
                     <option value="auto" className="bg-white dark:bg-zinc-900">
-                      Auto-detect
+                      Auto-detect (incl. Roman Urdu)
                     </option>
                     <option value="en-US" className="bg-white dark:bg-zinc-900">
                       English
                     </option>
                     <option value="ur-PK" className="bg-white dark:bg-zinc-900">
-                      Urdu
+                      Urdu (اردو)
                     </option>
                     <option value="en-PK" className="bg-white dark:bg-zinc-900">
                       Roman Urdu
                     </option>
+                    <option value="hi-IN" className="bg-white dark:bg-zinc-900">
+                      Hindi
+                    </option>
+                    <option value="ar-SA" className="bg-white dark:bg-zinc-900">
+                      Arabic
+                    </option>
+                    <option value="es-ES" className="bg-white dark:bg-zinc-900">
+                      Spanish
+                    </option>
+                    <option value="fr-FR" className="bg-white dark:bg-zinc-900">
+                      French
+                    </option>
+                    <option value="de-DE" className="bg-white dark:bg-zinc-900">
+                      German
+                    </option>
+                    <option value="tr-TR" className="bg-white dark:bg-zinc-900">
+                      Turkish
+                    </option>
                   </select>
+                </div>
+
+                <div className="py-3.5 border-b border-zinc-200/70 dark:border-zinc-800/80">
+                  <div className="text-sm text-zinc-900 dark:text-zinc-100 mb-2.5">
+                    Voice type
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {VOICE_TYPE_OPTIONS.map((v) => {
+                      const active = (settings.voiceType || "default") === v.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => onUpdateSettings({ voiceType: v.id })}
+                          className={`px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                            active
+                              ? "border-blue-600 bg-blue-50/70 dark:bg-blue-950/40"
+                              : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
+                          }`}
+                        >
+                          <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                            {v.label}
+                          </div>
+                          <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                            {v.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className={rowClass}>
                   <div>
                     <div className="text-sm text-zinc-900 dark:text-zinc-100">
-                      Voice replies
+                      Speech speed
                     </div>
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                      Speak answers aloud automatically
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                      {(settings.voiceRate ?? 1.0).toFixed(2)}x
                     </div>
                   </div>
+                  <input
+                    type="range"
+                    min={0.7}
+                    max={1.4}
+                    step={0.05}
+                    value={settings.voiceRate ?? 1.0}
+                    onChange={(e) =>
+                      onUpdateSettings({ voiceRate: parseFloat(e.target.value) })
+                    }
+                    aria-label="Speech speed"
+                    className="w-36 accent-blue-600 cursor-pointer"
+                  />
+                </div>
+
+                <div className={rowClass}>
+                  <div>
+                    <div className="text-sm text-zinc-900 dark:text-zinc-100">
+                      Auto-read replies
+                    </div>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Read Omni answers aloud (supports Roman Urdu & Urdu)
+                    </div>
+                  </div>
+                  {renderToggle(
+                    settings.voiceReplies,
+                    () => onUpdateSettings({ voiceReplies: !settings.voiceReplies }),
+                    "Toggle auto-read replies"
+                  )}
+                </div>
+
+                <div className="pt-4">
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={settings.voiceReplies}
-                    onClick={() =>
-                      onUpdateSettings({ voiceReplies: !settings.voiceReplies })
-                    }
-                    className={`w-10 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
-                      settings.voiceReplies
-                        ? "bg-zinc-900 dark:bg-zinc-100"
-                        : "bg-zinc-300 dark:bg-zinc-700"
-                    }`}
+                    onClick={handleTestVoice}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium omni-theme-accent text-white transition-colors cursor-pointer"
                   >
-                    <span
-                      className={`block w-5 h-5 rounded-full bg-white dark:bg-zinc-900 shadow-xs transition-transform ${
-                        settings.voiceReplies ? "translate-x-4" : "translate-x-0"
-                      }`}
-                    />
+                    {testingVoice ? (
+                      <>
+                        <Square className="w-3.5 h-3.5" />
+                        <span>Stop test</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Test voice</span>
+                      </>
+                    )}
                   </button>
+                  <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                    Roman Urdu replies automatically use Urdu voices when available, or phonetic pronunciation otherwise.
+                  </p>
                 </div>
+              </div>
+            )}
+
+            {tab === "reminders" && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-3.5 text-xs text-zinc-600 dark:text-zinc-400">
+                  Reminders work locally with no login required while the browser/app is open. Allow browser notifications for desktop/mobile alerts.
+                </div>
+
+                <form onSubmit={handleCreateReminder} className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={newRemTitle}
+                    onChange={(e) => setNewRemTitle(e.target.value)}
+                    placeholder="Reminder title (e.g. Study, Medicine)"
+                    className="flex-1 min-w-[160px] px-3 py-2 rounded-xl text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                  <input
+                    type="time"
+                    value={newRemTime}
+                    onChange={(e) => setNewRemTime(e.target.value)}
+                    aria-label="Reminder time"
+                    className="px-2.5 py-2 rounded-xl text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                  />
+                  <select
+                    value={newRemRec}
+                    onChange={(e) => setNewRemRec(e.target.value as ReminderRecurrence)}
+                    aria-label="Reminder repeat"
+                    className="px-2.5 py-2 rounded-xl text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="once">Once</option>
+                    <option value="daily">Daily</option>
+                    <option value="weekly">Weekly</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium omni-theme-accent text-white cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add</span>
+                  </button>
+                </form>
+
+                <div className={rowClass}>
+                  <div>
+                    <div className="text-sm text-zinc-900 dark:text-zinc-100">
+                      Alert tone
+                    </div>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      {toneStatus || "Play a gentle chime when a reminder triggers"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleTestTone}
+                      className="px-2.5 py-1 rounded-full text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      Test tone
+                    </button>
+                    {renderToggle(
+                      settings.reminderSound ?? true,
+                      () => onUpdateSettings({ reminderSound: !(settings.reminderSound ?? true) }),
+                      "Toggle reminder sound"
+                    )}
+                  </div>
+                </div>
+
+                <div className={rowClass}>
+                  <div>
+                    <div className="text-sm text-zinc-900 dark:text-zinc-100">
+                      Browser notifications
+                    </div>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Status: {notifPermission}
+                    </div>
+                  </div>
+                  {notifPermission !== "granted" && notifPermission !== "unsupported" && (
+                    <button
+                      type="button"
+                      onClick={handleRequestNotifications}
+                      className="px-3 py-1.5 rounded-full text-xs font-medium omni-theme-accent text-white cursor-pointer"
+                    >
+                      Allow
+                    </button>
+                  )}
+                </div>
+
+                {reminders.length === 0 ? (
+                  <p className="text-sm text-zinc-500 dark:text-zinc-400 py-4 text-center">
+                    No reminders yet. Add one above or ask Omni in chat (e.g. "roz raat 9 baje study ka reminder lagao").
+                  </p>
+                ) : (
+                  <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+                    {reminders.map((rem) => {
+                      const isEditing = editingId === rem.id;
+                      return (
+                        <div
+                          key={rem.id}
+                          className="p-3 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-zinc-900/40"
+                        >
+                          {isEditing ? (
+                            <div className="flex flex-1 flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                value={editTitle}
+                                onChange={(e) => setEditTitle(e.target.value)}
+                                className="flex-1 min-w-[140px] px-2.5 py-1 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                              />
+                              <input
+                                type="time"
+                                value={editTime}
+                                onChange={(e) => setEditTime(e.target.value)}
+                                className="px-2 py-1 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const [hh, mm] = editTime.split(":").map((n) => parseInt(n, 10));
+                                  const nextDue = new Date();
+                                  nextDue.setSeconds(0, 0);
+                                  nextDue.setHours(
+                                    Number.isFinite(hh) ? hh : 9,
+                                    Number.isFinite(mm) ? mm : 0,
+                                    0,
+                                    0
+                                  );
+                                  if (nextDue.getTime() <= Date.now()) {
+                                    nextDue.setDate(nextDue.getDate() + 1);
+                                  }
+                                  onUpdateReminder(rem.id, {
+                                    title: editTitle.trim() || rem.title,
+                                    timeOfDay: editTime || rem.timeOfDay,
+                                    dueAt: nextDue.getTime(),
+                                    enabled: true,
+                                  });
+                                  setEditingId(null);
+                                }}
+                                className="px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600 text-white cursor-pointer"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingId(null)}
+                                className="px-2 py-1 rounded-lg text-xs text-zinc-500 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className={`text-sm font-medium truncate ${
+                                    rem.enabled
+                                      ? "text-zinc-900 dark:text-zinc-100"
+                                      : "text-zinc-400 line-through"
+                                  }`}
+                                >
+                                  {rem.title}
+                                </div>
+                                <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                                  {formatReminderTime(rem)} · {rem.recurrence} · {rem.timezone}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingId(rem.id);
+                                    setEditTitle(rem.title);
+                                    setEditTime(rem.timeOfDay);
+                                  }}
+                                  className="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                >
+                                  Edit
+                                </button>
+                                {renderToggle(
+                                  rem.enabled,
+                                  () => onToggleReminder(rem.id),
+                                  `Toggle ${rem.title}`
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteReminder(rem.id)}
+                                  aria-label={`Delete ${rem.title}`}
+                                  className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -271,6 +798,38 @@ export function SettingsView({
                     )}
                   </button>
                 </div>
+
+                <div className={rowClass}>
+                  <div>
+                    <div className="text-sm text-zinc-900 dark:text-zinc-100">
+                      Reset settings
+                    </div>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Restore default theme, language, and voice options
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResetSettings();
+                      setResetDone(true);
+                      setTimeout(() => setResetDone(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 cursor-pointer"
+                  >
+                    {resetDone ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Reset</span>
+                      </>
+                    ) : (
+                      <>
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Reset</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -289,10 +848,10 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={onOpenAuth}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 shrink-0 cursor-pointer"
                     >
                       <LogIn className="w-3.5 h-3.5" />
-                      <span>Login</span>
+                      <span>Continue with Google</span>
                     </button>
                   )}
                 </div>

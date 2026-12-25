@@ -2,10 +2,80 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
-  :root {
+  :root,
+  :root[data-theme="light"] {
     --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --font-urdu: "Noto Nastaliq Urdu", "Plus Jakarta Sans", sans-serif;
+
+    /* Default Light theme tokens */
+    --omni-bg: #ffffff;
+    --omni-sidebar: #f9f9f9;
+    --omni-surface: #ffffff;
+    --omni-border: rgba(228, 228, 231, 0.85);
+    --omni-accent: #2563eb;
+    --omni-accent-hover: #1d4ed8;
+    --omni-text: #18181b;
+  }
+
+  :root[data-theme="dark"] {
+    --omni-bg: #212121;
+    --omni-sidebar: #171717;
+    --omni-surface: #2f2f2f;
+    --omni-border: rgba(63, 63, 70, 0.75);
+    --omni-accent: #2563eb;
+    --omni-accent-hover: #1d4ed8;
+    --omni-text: #f4f4f5;
+  }
+
+  :root[data-theme="ocean"] {
+    --omni-bg: #0b192c;
+    --omni-sidebar: #081221;
+    --omni-surface: #122642;
+    --omni-border: rgba(56, 189, 248, 0.22);
+    --omni-accent: #0284c7;
+    --omni-accent-hover: #0369a1;
+    --omni-text: #e0f2fe;
+  }
+
+  :root[data-theme="emerald"] {
+    --omni-bg: #091e19;
+    --omni-sidebar: #061511;
+    --omni-surface: #0f2f27;
+    --omni-border: rgba(52, 211, 153, 0.22);
+    --omni-accent: #059669;
+    --omni-accent-hover: #047857;
+    --omni-text: #ecfdf5;
+  }
+
+  :root[data-theme="purple"] {
+    --omni-bg: #1a102b;
+    --omni-sidebar: #120b1f;
+    --omni-surface: #26183f;
+    --omni-border: rgba(192, 132, 252, 0.24);
+    --omni-accent: #7c3aed;
+    --omni-accent-hover: #6d28d9;
+    --omni-text: #f3e8ff;
+  }
+
+  :root[data-theme="sunset"] {
+    --omni-bg: #fff7ed;
+    --omni-sidebar: #ffedd5;
+    --omni-surface: #ffffff;
+    --omni-border: rgba(234, 88, 12, 0.2);
+    --omni-accent: #ea580c;
+    --omni-accent-hover: #c2410c;
+    --omni-text: #431407;
+  }
+
+  :root[data-theme="rose"] {
+    --omni-bg: #fff1f2;
+    --omni-sidebar: #ffe4e6;
+    --omni-surface: #ffffff;
+    --omni-border: rgba(225, 29, 72, 0.18);
+    --omni-accent: #e11d48;
+    --omni-accent-hover: #be123c;
+    --omni-text: #4c0519;
   }
 
   html,
@@ -13,6 +83,8 @@
   #root {
     height: 100%;
     font-family: var(--font-sans);
+    background-color: var(--omni-bg);
+    color: var(--omni-text);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -32,6 +104,24 @@
   ::-webkit-scrollbar-thumb:hover {
     background: rgba(113, 113, 122, 0.4);
   }
+}
+
+.omni-theme-bg {
+  background-color: var(--omni-bg);
+}
+.omni-theme-sidebar {
+  background-color: var(--omni-sidebar);
+  border-color: var(--omni-border);
+}
+.omni-theme-surface {
+  background-color: var(--omni-surface);
+  border-color: var(--omni-border);
+}
+.omni-theme-accent {
+  background-color: var(--omni-accent);
+}
+.omni-theme-accent:hover {
+  background-color: var(--omni-accent-hover);
 }
 
 .font-mono {

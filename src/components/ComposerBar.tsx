@@ -34,6 +34,8 @@ interface ComposerBarProps {
   onAddAttachments: (atts: Attachment[]) => void;
   onRemoveAttachment: (id: string) => void;
   placeholder?: string;
+  isLoggedIn: boolean;
+  onRequireAuth: (reason: string) => void;
 }
 
 interface SpeechRecognitionInstance {
@@ -63,6 +65,8 @@ export function ComposerBar({
   onAddAttachments,
   onRemoveAttachment,
   placeholder = "Ask Omni",
+  isLoggedIn,
+  onRequireAuth,
 }: ComposerBarProps) {
   const [plusOpen, setPlusOpen] = useState(false);
   const [thinkOpen, setThinkOpen] = useState(false);
@@ -306,7 +310,14 @@ export function ComposerBar({
             <div className="absolute bottom-12 left-0 w-52 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl py-1.5 z-40 animate-omni-in">
               <button
                 type="button"
-                onClick={() => galleryInputRef.current?.click()}
+                onClick={() => {
+                  if (!isLoggedIn) {
+                    setPlusOpen(false);
+                    onRequireAuth("Sign in with Google to upload or edit photos.");
+                    return;
+                  }
+                  galleryInputRef.current?.click();
+                }}
                 className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <ImageIcon className="w-4 h-4 text-zinc-500" />
@@ -314,7 +325,14 @@ export function ComposerBar({
               </button>
               <button
                 type="button"
-                onClick={() => cameraInputRef.current?.click()}
+                onClick={() => {
+                  if (!isLoggedIn) {
+                    setPlusOpen(false);
+                    onRequireAuth("Sign in with Google to take or edit photos.");
+                    return;
+                  }
+                  cameraInputRef.current?.click();
+                }}
                 className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <Camera className="w-4 h-4 text-zinc-500" />
@@ -322,7 +340,14 @@ export function ComposerBar({
               </button>
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => {
+                  if (!isLoggedIn) {
+                    setPlusOpen(false);
+                    onRequireAuth("Sign in with Google to upload files.");
+                    return;
+                  }
+                  fileInputRef.current?.click();
+                }}
                 className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <Paperclip className="w-4 h-4 text-zinc-500" />
@@ -333,6 +358,10 @@ export function ComposerBar({
                 type="button"
                 onClick={() => {
                   setPlusOpen(false);
+                  if (!isLoggedIn) {
+                    onRequireAuth("Sign in with Google to create or edit images.");
+                    return;
+                  }
                   onOpenImages();
                 }}
                 className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
@@ -344,6 +373,10 @@ export function ComposerBar({
                 type="button"
                 onClick={() => {
                   setPlusOpen(false);
+                  if (!isLoggedIn) {
+                    onRequireAuth("Sign in with Google to use Smart Tools.");
+                    return;
+                  }
                   onOpenTools();
                 }}
                 className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"

@@ -1,9 +1,11 @@
 import React, { useRef, useState } from "react";
-import { Download, Bookmark, Check, Upload, X, LogIn } from "lucide-react";
+import { Download, Bookmark, Check, Upload, X } from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
+import { GoogleGIcon } from "./OmniLogo";
 
 interface ImagesViewProps {
   user: UserProfile | null;
+  idToken: string | null;
   onRequireAuth: (reason: string) => void;
   onSaveToLibrary: (item: LibraryItem) => void;
   onCreditsUpdated: (credits: number) => void;
@@ -36,6 +38,7 @@ interface ResultImage {
 
 export function ImagesView({
   user,
+  idToken,
   onRequireAuth,
   onSaveToLibrary,
   onCreditsUpdated,
@@ -62,7 +65,7 @@ export function ImagesView({
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) {
+    if (!user || !idToken) {
       onRequireAuth("Sign in with Google to create or edit images.");
       return;
     }
@@ -84,7 +87,7 @@ export function ImagesView({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-omni-user": user.email,
+          Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
           prompt: prompt.trim(),
@@ -94,6 +97,10 @@ export function ImagesView({
         }),
       });
       const data = await resp.json();
+      if (resp.status === 401 || data?.loginRequired) {
+        onRequireAuth(data?.error || data?.message || "Please sign in with Google to create or edit images.");
+        return;
+      }
       if (!resp.ok || !data.dataUrl) {
         setNotice(data.error || "Could not create the image right now. No credits were deducted.");
       } else {
@@ -154,10 +161,10 @@ export function ImagesView({
             <button
               type="button"
               onClick={() => onRequireAuth("Sign in with Google to create or edit images.")}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <LogIn className="w-4 h-4" />
-              <span>Login</span>
+              <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
+              <span>Continue with Google</span>
             </button>
           )}
         </div>
@@ -238,7 +245,13 @@ export function ImagesView({
               ) : (
                 <button
                   type="button"
-                  onClick={() => fileRef.current?.click()}
+                  onClick={() => {
+                    if (!user || !idToken) {
+                      onRequireAuth("Sign in with Google to upload or edit photos.");
+                      return;
+                    }
+                    fileRef.current?.click();
+                  }}
                   className="w-full py-10 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-700 flex flex-col items-center justify-center gap-2 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900/60 transition-colors cursor-pointer"
                 >
                   <Upload className="w-5 h-5" />

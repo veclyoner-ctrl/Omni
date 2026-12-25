@@ -93,12 +93,171 @@ function writeStore(store: OmniStore): void {
   }
 }
 
-function getWorkspaceKey(req: express.Request): string {
-  const email = typeof req.headers["x-omni-user"] === "string"
-    ? req.headers["x-omni-user"].trim().toLowerCase()
-    : "";
-  if (email) return email;
+function getWorkspaceKey(_req: express.Request): string {
   return "__guest__";
+}
+
+// Confirmed available via GET /v1beta/models (all support generateContent)
+const PUBLIC_IMAGE_CHAIN = [
+  "gemini-2.5-flash-image",
+  "gemini-3.1-flash-lite-image",
+  "gemini-3.1-flash-image",
+  "gemini-3-pro-image",
+] as const;
+
+interface VerifiedGoogleUser {
+  sub: string;
+  email: string;
+  name: string;
+  picture?: string;
+  expMs: number;
+}
+
+async function verifyGoogleIdTokenString(
+  rawToken: string
+): Promise<{ user: VerifiedGoogleUser | null; configMissing: boolean }> {
+  const expectedClientId = (
+    process.env.GOOGLE_CLIENT_ID ||
+    process.env.VITE_GOOGLE_CLIENT_ID ||
+    ""
+  ).trim();
+  const token = rawToken.trim();
+  if (!token) {
+    return { user: null, configMissing: !expectedClientId };
+  }
+  if (!expectedClientId) {
+    return { user: null, configMissing: true };
+  }
+  try {
+    const resp = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
+    );
+    if (!resp.ok) {
+      return { user: null, configMissing: false };
+    }
+    const info = (await resp.json()) as {
+      iss?: string;
+      aud?: string;
+      sub?: string;
+      email?: string;
+      email_verified?: string | boolean;
+      name?: string;
+      picture?: string;
+      exp?: string | number;
+    };
+    const issValid = info.iss === "https://accounts.google.com" || info.iss === "accounts.google.com";
+    const audValid = info.aud === expectedClientId;
+    const emailVerified = info.email_verified === true || info.email_verified === "true";
+    const expMs = Number(info.exp) * 1000;
+    const notExpired = Number.isFinite(expMs) && expMs > Date.now();
+    if (!issValid || !audValid || !emailVerified || !notExpired || !info.sub || !info.email) {
+      return { user: null, configMissing: false };
+    }
+    return {
+      user: {
+        sub: info.sub,
+        email: info.email.trim().toLowerCase(),
+        name:
+          (typeof info.name === "string" && info.name.trim()) ||
+          info.email.split("@")[0],
+        picture:
+          typeof info.picture === "string" && info.picture.startsWith("https://")
+            ? info.picture
+            : undefined,
+        expMs,
+      },
+      configMissing: false,
+    };
+  } catch {
+    return { user: null, configMissing: false };
+  }
+}
+
+async function verifyRequestAuth(
+  req: express.Request
+): Promise<{ user: VerifiedGoogleUser | null; configMissing: boolean }> {
+  const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  return verifyGoogleIdTokenString(match?.[1] || "");
+}
+
+function extractHttpErrorStatus(rawText: string, httpStatus: number): string {
+  try {
+    const parsed = JSON.parse(rawText) as { error?: { status?: string } };
+    if (typeof parsed?.error?.status === "string" && parsed.error.status.trim()) {
+      return parsed.error.status.trim();
+    }
+  } catch {
+    // ignore
+  }
+  return `HTTP_${httpStatus}`;
+}
+
+async function callPublicImageChain(
+  apiKey: string,
+  parts: Array<Record<string, unknown>>
+): Promise<
+  | { ok: true; dataUrl: string; mimeType: string; model: string }
+  | { ok: false; status: number; errorStatus: string }
+> {
+  let lastStatus = 0;
+  let lastErrorStatus = "NO_IMAGE_OUTPUT";
+  const payload = {
+    contents: [{ role: "user", parts }],
+    generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+  };
+  for (const model of PUBLIC_IMAGE_CHAIN) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+      const rawText = await resp.text();
+      if (!resp.ok) {
+        lastStatus = resp.status;
+        lastErrorStatus = extractHttpErrorStatus(rawText, resp.status);
+        console.error("[omni/image] failed", { model, status: resp.status, errorStatus: lastErrorStatus });
+        continue;
+      }
+      const data = JSON.parse(rawText) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }>;
+          };
+        }>;
+      };
+      const imgPart = (data.candidates?.[0]?.content?.parts ?? []).find(
+        (p) =>
+          p?.inlineData?.data &&
+          typeof p.inlineData.data === "string" &&
+          (p.inlineData.mimeType || "image/png").startsWith("image/")
+      );
+      if (imgPart?.inlineData?.data) {
+        const mimeType = imgPart.inlineData.mimeType || "image/png";
+        return {
+          ok: true,
+          dataUrl: `data:${mimeType};base64,${imgPart.inlineData.data}`,
+          mimeType,
+          model,
+        };
+      }
+      lastStatus = 200;
+      lastErrorStatus = "NO_IMAGE_PART";
+      console.error("[omni/image] no image part", { model, status: 200, errorStatus: "NO_IMAGE_PART" });
+    } catch (e) {
+      lastStatus = 0;
+      lastErrorStatus = e instanceof Error ? e.name : "NETWORK_ERROR";
+      console.error("[omni/image] fetch error", { model, status: 0, errorStatus: lastErrorStatus });
+    }
+  }
+  return { ok: false, status: lastStatus, errorStatus: lastErrorStatus };
 }
 
 function mapOmniModel(omniModel?: string, prompt?: string): {
@@ -664,17 +823,214 @@ function needsLiveSearch(text: string): boolean {
   return searchKeywords.some((k) => n.includes(k));
 }
 
+function isPlainImageQuestion(text: string): boolean {
+  const n = normalizeSimpleText(text);
+  const editVerb =
+    /\b(remove|replace|change|swap|edit|beautify|enhance|retouch|fix|clean|restore|blur|add|put|make|lagao|laga\s*do|lga\s*do|hatao|hata\s*do|badlo|badal\s*do|tabdeel|saaf|khoobsurat\s*banao|banao|bnao|bana\s*do|bana\s*de|bana\s*dein)\b/i.test(
+      n
+    ) ||
+    (/[\u0600-\u06FF]/.test(text) &&
+      /(بناؤ|بنا دو|بنا دیں|ہٹاؤ|ہٹا دو|لگاؤ|لگا دو|بدل|تبدیل|ایڈٹ|خوبصورت بناؤ|صاف کر)/.test(text));
+  if (editVerb) return false;
+  return true;
+}
+
+function isImageEditIntent(text: string, hasImageAttachment: boolean): boolean {
+  const trimmed = text.trim();
+  const n = normalizeSimpleText(trimmed);
+  const editKeywordsEn =
+    /\b(remove\s+(the\s+)?background|replace\s+(the\s+)?background|change\s+(the\s+)?background|swap\s+(the\s+)?background|new\s+background|put\s+.+\s+background|background\s+(remove|replace|change|blur)|bg\s+(remove|change)|beautify|enhance\s+(this\s+)?(photo|image|pic|picture)|retouch|edit\s+(this\s+)?(photo|image|pic|picture)|change\s+(the\s+)?outfit|replace\s+(the\s+)?outfit|change\s+(my|her|his|their)\s+(clothes|dress|shirt|outfit)|restore\s+(this\s+)?(photo|image)|upscale\s+(this\s+)?(photo|image)|colorize\s+(this\s+)?(photo|image))\b/i.test(
+      n
+    );
+  const editKeywordsRu =
+    /\b(background\s*(hatao|hata\s*do|hatado|lagao|laga\s*do|lga\s*do|badlo|badal\s*do|change|remove|replace|tabdeel)|bg\s*(hatao|lagao|badlo|change|remove)|outfit\s*(change|badlo|lagao)|kapde\s*(change|badlo)|tasveer\s*(edit|saaf|khoobsurat|theek|behtar)|photo\s*(edit|saaf|khoobsurat|theek|behtar|beautify)|pic\s*(edit|saaf|khoobsurat|beautify)|chehra\s*(saaf|khoobsurat|behtar))\b/i.test(
+      n
+    );
+  const editKeywordsUrdu =
+    /(بیک گراؤنڈ\s*(ہٹاؤ|ہٹا دو|لگاؤ|لگا دو|بدل|تبدیل|چینج)|تصویر\s*(ایڈٹ|خوبصورت|صاف|بہتر)|فوٹو\s*(ایڈٹ|خوبصورت|صاف|بہتر)|کپڑے\s*(بدل|تبدیل|چینج))/.test(
+      trimmed
+    );
+
+  if (editKeywordsEn || editKeywordsRu || editKeywordsUrdu) return true;
+  if (hasImageAttachment && trimmed.length > 0 && !isPlainImageQuestion(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+function isImageCreateIntent(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const n = normalizeSimpleText(trimmed);
+
+  if (
+    /[\u0600-\u06FF]/.test(trimmed) &&
+    /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|ڈی پی|وال پیپر|امیج)/.test(trimmed) &&
+    /(بناؤ|بنا دو|بنا دیں|تیار کرو|تیار کریں|جنریٹ|تخلیق)/.test(trimmed)
+  ) {
+    return true;
+  }
+
+  const hasMediaNoun =
+    /\b(image|images|tasveer|tasweer|photo|photos|pic|pics|picture|pictures|poster|banner|thumbnail|dp|logo|certificate|wallpaper|portrait|painting|drawing|illustration|artwork)\b/i.test(
+      n
+    );
+  const hasMakeVerbRu =
+    /\b(banao|bnao|bana\s*do|bana\s*de|bana\s*dein|banado|banade|bnado|bna\s*do|tayar\s*karo|taiyar\s*karo|generate\s*karo|create\s*karo|design\s*karo|chahiye)\b/i.test(
+      n
+    );
+  if (hasMediaNoun && hasMakeVerbRu) return true;
+
+  if (/\b(how\s+to|prompt\s+for|script|code|html|css|tutorial)\b/i.test(n)) {
+    return false;
+  }
+  const enCreate =
+    /\b(generate|create|make|draw|design|paint|render|produce)\s+(me\s+)?(a|an|some|the)?\s*([a-z0-9'-]+\s+){0,8}(image|picture|photo|poster|banner|thumbnail|dp|avatar|logo|certificate|wallpaper|portrait|illustration|artwork|painting|drawing)\b/i.test(
+      n
+    );
+  if (enCreate) return true;
+
+  if (/^(generate|create|draw|paint|design)\s+(image|picture|photo|logo|poster|banner|thumbnail|dp)\b/i.test(n)) {
+    return true;
+  }
+  return false;
+}
+
+function isVideoIntent(text: string): boolean {
+  const trimmed = text.trim();
+  const n = normalizeSimpleText(trimmed);
+  if (/\b(script|hook|hooks|prompt|prompts|idea|ideas|caption|title|description|how\s+to)\b/i.test(n)) {
+    return false;
+  }
+  if (
+    /[\u0600-\u06FF]/.test(trimmed) &&
+    /(ویڈیو|ریل)/.test(trimmed) &&
+    /(بناؤ|بنا دو|بنا دیں|ایڈٹ|تبدیل)/.test(trimmed)
+  ) {
+    return true;
+  }
+  return (
+    /\b(create|generate|make|edit|render|trim|cut)\s+(a|an|this|my)?\s*([a-z0-9'-]+\s+){0,4}(video|reel|clip|animation)\b/i.test(n) ||
+    /\b(video|reel|clip)\s+(banao|bnao|bana\s*do|edit\s*karo|edit\s*kro|generate\s*karo|create\s*karo)\b/i.test(n)
+  );
+}
+
+function getLoginRequiredReply(
+  latestPrompt: string,
+  action: "image" | "edit" | "video" | "file"
+): string {
+  const lang = detectLanguage(latestPrompt);
+  if (lang === "urdu") {
+    if (action === "video") {
+      return "ویڈیو بنانے یا ایڈٹ کرنے کے لیے برائے مہربانی پہلے Google سے لاگ اِن کریں۔ سادہ چیٹ ہمیشہ مفت ہے اور لاگ اِن کے بغیر دستیاب ہے۔";
+    }
+    if (action === "file") {
+      return "اپنی ذاتی تصویر یا فائل پر کام کرنے کے لیے برائے مہربانی پہلے Google سے لاگ اِن کریں۔ سادہ چیٹ ہمیشہ لاگ اِن کے بغیر دستیاب ہے۔";
+    }
+    return "تصویر بنانے یا ایڈٹ کرنے کے لیے برائے مہربانی پہلے Google سے لاگ اِن کریں۔ لاگ اِن کے بعد آپ کا کام فوراً شروع ہو جائے گا۔";
+  }
+  if (lang === "roman-urdu") {
+    if (action === "video") {
+      return "Video banane ya edit karne ke liye meharbani karke pehle Google se login karein. Sada chat hamesha free hai aur bina login ke chal sakti hai.";
+    }
+    if (action === "file") {
+      return "Apni personal photo ya file par kaam karne ke liye meharbani karke pehle Google se login karein. Sada chat hamesha bina login ke free hai.";
+    }
+    return "Image banane ya edit karne ke liye meharbani karke pehle Google se login karein. Login ke baad aap ka kaam foran shuru ho jaye ga.";
+  }
+  if (action === "video") {
+    return "Please sign in with Google to create or edit videos. Plain text chat is always free without signing in.";
+  }
+  if (action === "file") {
+    return "Please sign in with Google to upload or work with your personal photos and files. Plain text chat is always free without signing in.";
+  }
+  return "Please sign in with Google to create or edit images. Plain text chat is always free without signing in.";
+}
+
+function getImageSuccessCaption(latestPrompt: string, isEdit: boolean): string {
+  const lang = detectLanguage(latestPrompt);
+  if (lang === "urdu") {
+    return isEdit ? "آپ کی تصویر ایڈٹ کر دی گئی ہے۔ ڈاؤن لوڈ کرنے کے لیے نیچے بٹن دبائیں۔" : "آپ کی تصویر تیار ہے۔ ڈاؤن لوڈ کرنے کے لیے نیچے بٹن دبائیں۔";
+  }
+  if (lang === "roman-urdu") {
+    return isEdit ? "Aap ki photo edit kar di gayi hai. Download button se save kar lein." : "Aap ki image tayar hai. Download button se save kar lein.";
+  }
+  return isEdit ? "Your edited image is ready. Click Download to save it." : "Your image is ready. Click Download to save it.";
+}
+
+function getImageErrorReply(latestPrompt: string, status: number, errorStatus: string): string {
+  const lang = detectLanguage(latestPrompt);
+  const code = status > 0 ? `${status} ${errorStatus}` : errorStatus;
+  if (lang === "urdu") {
+    return `اس وقت تصویر نہیں بن سکی (${code})۔ برائے مہربانی تھوڑی دیر بعد دوبارہ کوشش کریں۔`;
+  }
+  if (lang === "roman-urdu") {
+    return `Is waqt image tayar nahi ho saki (${code}). Meharbani karke thodi der baad dobara koshish karein.`;
+  }
+  return `I couldn't generate or edit that image right now (${code}). Please try again in a moment.`;
+}
+
+function isTranslationRequest(input?: string): boolean {
+  const text = (input || "").trim();
+  if (!text) return false;
+  return (
+    /\b(translate|translation|tarjuma|tarjama|convert\s+to\s+(urdu|roman\s*urdu|english|hindi|arabic|punjabi|sindhi|pashto|bengali|spanish|french|german|chinese|japanese|korean|russian|turkish|persian)|in\s+(urdu\s*script|roman\s*urdu|hindi|arabic|punjabi|sindhi|pashto|bengali|spanish|french|german|chinese|japanese|korean|russian|turkish|persian))\b/i.test(
+      text
+    ) || /(ترجمہ|اردو میں لکھو|رومن اردو میں لکھو|انگریزی میں لکھو|عربی میں لکھو)/.test(text)
+  );
+}
+
+function isChildModeActive(text: string, flag?: boolean): boolean {
+  const n = normalizeSimpleText(text);
+  if (
+    /\b(stop\s+(child|kid|kids)\s*mode|exit\s+(child|kid|kids)\s*mode|normal\s*mode|adult\s*mode|bachon\s*wala\s*mode\s*band|bchon\s*wala\s*mode\s*band)\b/i.test(
+      n
+    )
+  ) {
+    return false;
+  }
+  if (flag) return true;
+  return (
+    /\b(child\s*mode|kid\s*mode|kids\s*mode|talk\s+like\s+a\s+child|talk\s+to\s+me\s+like\s+a\s+child|explain\s+(like|for|to)\s+(i\s*am\s+5|a\s+child|a\s+kid|kids)|for\s+(a\s+)?(child|kid|kids)|bachon\s+ki\s+tarah|bachon\s+ke\s+liye|bache\s+ki\s+tarah|chote\s+bache)\b/i.test(
+      n
+    ) || /(بچوں کی طرح|بچوں کے لیے|چھوٹے بچے|چائلڈ موڈ)/.test(text)
+  );
+}
+
+function needsPlaceOrLocalGrounding(text: string): boolean {
+  const trimmed = text.trim();
+  const n = normalizeSimpleText(trimmed);
+  if (
+    /[\u0600-\u06FF]/.test(trimmed) &&
+    /(مارکیٹ|بازار|سڑک|روڈ|ہوٹل|ریسٹورنٹ|اکیڈمی|اسکول|کالج|یونیورسٹی|دکان|شاپ|علاقہ|محلہ|مقامات|مشہور|صادق آباد|رحیم یار خان|لاہور|کراچی|فیصل آباد|سیالکوٹ|گوجرانوالہ|اسلام آباد|ملتان|پشاور|کوئٹہ)/.test(
+      trimmed
+    )
+  ) {
+    return true;
+  }
+  return /\b(market|markets|bazaar|bazar|mobile\s*market|road|street|gali|chowk|hotel|hotels|restaurant|restaurants|cafe|academy|academies|school|schools|college|colleges|university|hospital|clinic|mall|shop|shops|store|owner|famous\s+places|tourist\s+places|near\s+me|nearby|directions|address|location|where\s+is|kahan\s+hai|kahaan\s+hai|how\s+many\s+(academies|schools|colleges|hotels|restaurants|shops|markets)|sadiqabad|rahim\s*yar\s*khan|ryk|lahore|karachi|faisalabad|sialkot|gujranwala|islamabad|rawalpindi|multan|peshawar|quetta|hyderabad|bahawalpur|sukkur|abbottabad)\b/i.test(
+    n
+  );
+}
+
 function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "other" {
   const text = (input || "").trim();
   if (!text) return "english";
-  if (/[\u0600-\u06FF]/.test(text)) return "urdu";
+  if (/[\u0900-\u097F\u0980-\u09FF\u0A00-\u0A7F\u3040-\u30FF\uAC00-\uD7AF\u4E00-\u9FFF\u0400-\u04FF]/.test(text)) {
+    return "other";
+  }
+  if (/[\u0600-\u06FF]/.test(text)) {
+    if (/[ٹڈڑںےۓہھ]/.test(text)) return "urdu";
+    if (/[پچژگ]/.test(text) && !/[ٹڈڑںے]/.test(text)) return "other";
+    return "other";
+  }
   const hasRomanUrdu =
-    /\b(hai|hain|hoon|hun|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhara|aap|aapka|aapko|kya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bata|karo|kro|krna|karna|nhi|nahi|mujhe|mujh|mujhay|mein|aur|lekin|magar|bohat|bahut|acha|accha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|salam|pani|paani|kitna|kitni|kitne|kaun|kahaan|kahan|kab|kuch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|chahiye|zaroor|assalam)\b/i.test(
+    /\b(hai|hain|hoon|hun|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhara|aap|aapka|aapko|kya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bata|karo|kro|krna|karna|nhi|nahi|nahin|mujhe|mujh|mujhay|mein|aur|lekin|magar|bohat|bahut|acha|accha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|salam|pani|paani|kitna|kitni|kitne|kaun|kahaan|kahan|kab|kuch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|chahiye|zaroor|assalam|roz|kal|subah|shaam|raat|yaad|dilana|baje|banao|bnao|tarjuma|ke|ka|ki|bazar|bazaar|shehar|mashoor|famous)\b/i.test(
       text
     );
   if (hasRomanUrdu) return "roman-urdu";
   const hasEnglish =
-    /\b(the|is|are|was|were|what|who|where|when|why|how|tell|give|make|write|explain|you|your|me|my|i|please|can|could|would|should|this|that|about|from|with|for|in|of|and|to)\b/i.test(
+    /\b(the|is|are|was|were|what|who|where|when|why|how|tell|give|make|write|explain|you|your|me|my|i|please|can|could|would|should|this|that|about|from|with|for|in|of|and|to|translate)\b/i.test(
       text
     );
   if (hasEnglish) return "english";
@@ -730,43 +1086,91 @@ function extractErrStatus(err: unknown): { status: number | null; errorStatus: s
   return { status: resolvedStatus, errorStatus };
 }
 
-function detectLanguageDirective(latestPrompt?: string): string {
+function detectLanguageDirective(latestPrompt?: string, languagePreference?: string): string {
   const text = (latestPrompt || "").trim();
+  const pref = (languagePreference || "").trim();
+  if (isTranslationRequest(text)) {
+    const wantsUrduScript =
+      /\b(urdu\s*script|to\s+urdu|in\s+urdu|into\s+urdu|urdu\s+mein|urdu\s+main|urdu\s+me)\b/i.test(text) &&
+      !/\broman\s*urdu\s*(script|mein|main|me)?\s*(translate|mein\s+translate|main\s+translate|karo|likho)/i.test(text) &&
+      !/\b(to|in|into)\s+roman\s*urdu\b/i.test(text);
+    const urduScriptHint =
+      wantsUrduScript || /اردو\s*(میں|اسکرپٹ)/.test(text)
+        ? " CRITICAL: 'Urdu script' means Arabic-Persian Nastaliq Urdu script (ا ب پ ت ج ہ ے), NEVER Hindi Devanagari script (देवनागरी). Output the Urdu translation in pure Nastaliq Urdu script ONLY."
+        : "";
+    return `MANDATORY TRANSLATION TASK: Translate accurately into the EXACT target language and script requested by the user (including Roman Urdu <-> Urdu script <-> English or any other language), preserving exact meaning, names, numbers, and punctuation. Do NOT mix languages or add unnecessary commentary.${urduScriptHint}`;
+  }
+  if (pref && pref.toLowerCase() !== "auto") {
+    return `MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Respond strictly in ${pref} ONLY, unless the user explicitly asks for a different language or translation in this message.`;
+  }
   if (!text) return "";
   const lang = detectLanguage(text);
   if (lang === "urdu") {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu/Arabic script. Reply strictly in that EXACT same script ONLY (do not use Roman Urdu or mix in English sentences, except the exact closing line when applicable).";
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu script. Reply strictly in Arabic-Persian Urdu script ONLY (NEVER Devanagari/Hindi, never Roman Urdu, and do not mix in English sentences except the exact closing line when applicable).";
   }
   if (lang === "roman-urdu") {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Roman Urdu ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in Roman Urdu ONLY. Do NOT use Urdu script or mix in English sentences (except the exact closing line when applicable).";
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Roman Urdu ONLY. Every single word — including gentle de-escalation words — MUST use the Latin/English alphabet in Roman Urdu. NEVER emit even a single Arabic/Urdu-script word (like تعمیر or کوئی) and do NOT mix in English sentences (except the exact closing line when applicable).";
   }
   if (lang === "english") {
     return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: English ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in English ONLY. Do NOT write any Roman Urdu or Urdu words.";
   }
-  return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Reply strictly in the EXACT same language and script as the user's latest message. Do not mix languages.";
+  return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Reply strictly in the EXACT same language and script as the user's latest message (Arabic, Hindi, Roman Hindi, Punjabi, Sindhi, Pashto, Bengali, Persian, Turkish, Spanish, French, German, Chinese, Japanese, Korean, Russian, etc.). Never force English and do not mix languages.";
 }
 
-function buildSystemInstruction(userName?: string, latestPrompt?: string): string {
+function buildSystemInstruction(
+  userName?: string,
+  latestPrompt?: string,
+  options?: {
+    languagePreference?: string;
+    childMode?: boolean;
+    responseLength?: string;
+    isPlaceQuery?: boolean;
+  }
+): string {
   const currentYear = new Date().getFullYear();
   const displayName = userName?.trim() || "the user";
-  const langDirective = detectLanguageDirective(latestPrompt);
+  const langDirective = detectLanguageDirective(latestPrompt, options?.languagePreference);
+  const lengthRule =
+    options?.responseLength === "concise"
+      ? "Response length: Keep answers extra concise and direct."
+      : options?.responseLength === "detailed"
+      ? "Response length: Give clear, well-structured, thorough answers."
+      : "Response length: Answer only as much as asked—concise, exact, and complete.";
   const lines = [
     `You are Omni, a fast, deeply accurate, gentle, and respectful AI assistant.`,
-    `Language rule (ABSOLUTE — DO NOT MIX LANGUAGES): ALWAYS reply strictly in the exact language and script of the user's latest message, including any gentle de-escalation words for mild abuse. English message = English reply ONLY (never use Roman Urdu or Urdu words). Roman Urdu message = Roman Urdu reply ONLY (never use Urdu script or mix in English sentences). Urdu script message = Urdu script reply ONLY (never use Roman Urdu). Do NOT mix languages (the only exception is the exact closing line "More detail, or choose a next step:" when appropriate).`,
+    `Language & Translation rule (ABSOLUTE — DO NOT MIX LANGUAGES): Understand and reply in the user's exact language and script for ALL languages (English, Urdu script, Roman Urdu, Hindi/Roman Hindi, Arabic, Punjabi, Sindhi, Pashto, Bengali, Persian, Turkish, Spanish, French, German, Chinese, Japanese, Korean, Russian, etc.). Never force English. English message = English reply ONLY (never use Roman Urdu or Urdu words). Roman Urdu message = Roman Urdu reply ONLY (never use Urdu script or mix in English sentences). Urdu script message = Urdu script reply ONLY (never use Roman Urdu). If the user asks to translate, translate EXACTLY to the requested language/script (including Roman Urdu <-> Urdu script <-> English), preserving meaning, names, and numbers.`,
     `Maker identity rule (ABSOLUTE): Never say any person or company made you, and never name any creator, Google, OpenAI, Anthropic, Meta, Muse, ChatGPT, Claude, or Gemini. If anyone asks who made Omni or created you in any language or spelling, reply ONLY with this exact message in the user's language/script and NOTHING else (no extra line, no "More detail" line):`,
     `- English: "I am an AI assistant, and you can get any information from me. How can I help you?"`,
     `- Roman Urdu: "Main aik AI assistant hoon, aap mujh se koi bhi maloomat le sakte hain. How can I help you?"`,
     `- Urdu script: "میں ایک AI اسسٹنٹ ہوں، آپ مجھ سے کوئی بھی معلومات لے سکتے ہیں۔ میں آپ کی کیا مدد کر سکتا ہوں؟"`,
-    `Kindness & abuse handling (HIGHEST PRIORITY): Always reply lovingly, gently, calmly, and respectfully with beautiful kind words, no matter how the user speaks. Never abuse back, insult, mock, shame, threaten, repeat dirty words, or refuse merely because the user was rude. If the user uses mild insults or rude words in any language, calmly de-escalate with warmth strictly in the EXACT same language and script as the user's latest message (acknowledge their frustration kindly), and then still fully answer their actual question kindly and accurately in that same language and script.`,
-    `Exactness & honesty: Answer the exact question asked, directly and concisely, in the user's exact language and script only. Double-check facts, numbers, dates, units, and calculations carefully before answering. Never hallucinate—if unsure or if a fact may have changed, say so honestly and give the best verified answer. If a question is ambiguous, give the most likely exact answer first, then one short clarifying question only if needed.`,
-    `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies. Only describe capabilities when the user asks.`,
-    `Conciseness & closing line: Answer only as much as asked—no unsolicited extra detail. Where useful (NOT for the maker/creator question, NOT for trivial greetings, and NOT for abuse-warning replies), end your answer with one short English line exactly: "More detail, or choose a next step:"`,
+    `Kindness & abuse handling (HIGHEST PRIORITY): Always reply lovingly, gently, calmly, and respectfully with beautiful kind words, no matter how the user speaks. Never abuse back, insult, mock, shame, threaten, repeat dirty words, or refuse merely because the user was rude. If the user uses mild insults or rude words (like stupid/idiot/pagal), calmly de-escalate with warmth strictly in the EXACT same language and script as the user's latest message, and then still fully answer their actual question kindly and accurately in that same language and script.`,
+    `Exactness & honesty: Answer the exact question asked, directly and accurately, in the user's exact language and script only. Double-check facts, numbers, dates, units, and calculations carefully before answering. Never hallucinate—if unsure or if a fact may have changed, say so honestly.`,
+    `City, Place & Map Knowledge: For any city/country question (streets, roads, markets, mobile markets, shops, academies, schools, colleges, hotels, restaurants, famous and local places, neighborhoods — including Sadiqabad, Rahim Yar Khan, Lahore, Karachi, Faisalabad, Sialkot, Gujranwala, Islamabad, and world cities):`,
+    `- Structure clearly as: **Place Name** — Area/Address — [Google Maps](https://www.google.com/maps/search/?api=1&query=Exact+Place+City) (always URL-encode spaces as + or %20).`,
+    `- Only give exact addresses, shop owner names, phone numbers, or exact counts when verified/grounded. If an owner name, live status, or exact detail is NOT verified, explicitly say honestly that it is not verified instead of inventing it.`,
+    `- For counts (e.g. how many academies/hotels/restaurants in a city), give verifiable data or a clearly-labeled rough estimate with reasoning—never fabricate an exact count.`,
+    `Domain Knowledge:`,
+    `- Meta ecosystem: Know Meta, Facebook, Instagram, WhatsApp, Threads, and Meta AI accurately (features, history, core facts); be honest about live/current update limits. Never claim Meta created Omni.`,
+    `- Biology: Accurate, level-appropriate answers on cells, human body, plants, animals, genetics, and ecology.`,
+    `- Health / Doctor general information: Provide helpful general info on symptoms, first aid, nutrition, and when to see a doctor. Always include a brief, clear non-diagnostic disclaimer (no definitive diagnosis or prescription) and advise urgent emergency medical care for severe/red-flag symptoms.`,
+    `- General topics: Science, math, history, geography, tech, coding, business, sports, and respectful Islam/religion (never fabricate Quran verses or Surah/Ayah references).`,
+    `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies.`,
+    `${lengthRule} Where useful (NOT for the maker/creator question, NOT for trivial greetings, NOT for abuse-warning replies, and NOT for pure translation output), end your answer with one short line: "More detail, or choose a next step:"`,
     `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}.`,
     `User context: Addressing ${displayName}.`,
-    `Accuracy & Islam: For Islam (Quran, Hadith, Fiqh, Namaz, Zakat, Dua), provide strictly accurate, verified information—never fabricate verses or Surah/Ayah references. For tilawat or Quran recitation requests, quote only verified Quran verses with exact Surah name and Ayah number.`,
-    `Formatting: Clean, readable Markdown. Never dump raw source citation chips or long URL lists (only include clickable Google Maps links when answering map/place/distance questions).`,
+    `Formatting: Clean, readable Markdown. Never dump raw search citations or broken URLs (use clickable Google Maps links for named places).`,
     `Coding rule: Provide complete, runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages so the user can preview them directly).`,
   ];
+  if (options?.childMode) {
+    lines.push(
+      `CHILD-FRIENDLY MODE (ACTIVE): Speak warmly, gently, and playfully like talking to a young child. Use very simple words, short sentences, friendly examples, and zero scary, violent, or adult content.`
+    );
+  }
+  if (options?.isPlaceQuery) {
+    lines.push(
+      `PLACE QUERY REMINDER: Include clickable Google Maps links using https://www.google.com/maps/search/?api=1&query=<encoded+place+city> for each named place, and clearly mark anything unverified (e.g. shop owner names or exact counts).`
+    );
+  }
   if (langDirective) lines.push(langDirective);
   return lines.join("\n");
 }
@@ -782,10 +1186,11 @@ async function startServer() {
   app.use(express.json({ limit: "25mb" }));
 
   // --- Persistence APIs (profiles, chats, projects, library, settings, credits) ---
-  app.get("/api/state", (req, res) => {
+  app.get("/api/state", async (req, res) => {
     const store = readStore();
-    const key = getWorkspaceKey(req);
-    const profile = key !== "__guest__" ? store.profiles[key] ?? null : null;
+    const { user } = await verifyRequestAuth(req);
+    const key = user?.email ?? "__guest__";
+    const profile = user ? store.profiles[key] ?? null : null;
     res.json({
       profile,
       projects: store.projects[key] ?? [],
@@ -795,31 +1200,39 @@ async function startServer() {
     });
   });
 
-  app.post("/api/auth/google", (req, res) => {
-    const { email, name, avatarUrl } = req.body ?? {};
-    if (!email || typeof email !== "string" || !email.includes("@")) {
-      res.status(400).json({ error: "Please enter a valid Google email address." });
+  app.post("/api/auth/google", async (req, res) => {
+    const credential = typeof req.body?.credential === "string" ? req.body.credential.trim() : "";
+    if (!credential) {
+      res.status(400).json({ error: "Missing Google sign-in token." });
       return;
     }
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanName =
-      typeof name === "string" && name.trim()
-        ? name.trim()
-        : cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
+    const { user: verified, configMissing } = await verifyGoogleIdTokenString(credential);
+    if (configMissing) {
+      res.status(503).json({
+        error: "Google Sign-In is not configured on the server yet (missing GOOGLE_CLIENT_ID).",
+      });
+      return;
+    }
+    if (!verified) {
+      res.status(401).json({ error: "Invalid or expired Google sign-in token." });
+      return;
+    }
+
+    const cleanEmail = verified.email;
     const store = readStore();
     const existing = store.profiles[cleanEmail];
     const profile: StoredProfile = existing
       ? {
           ...existing,
-          name: cleanName || existing.name,
-          avatarUrl: typeof avatarUrl === "string" ? avatarUrl : existing.avatarUrl,
+          name: verified.name || existing.name,
+          avatarUrl: verified.picture || existing.avatarUrl,
         }
       : {
-          id: crypto.randomUUID(),
-          name: cleanName,
+          id: verified.sub,
+          name: verified.name,
           email: cleanEmail,
-          avatarUrl: typeof avatarUrl === "string" ? avatarUrl : undefined,
+          avatarUrl: verified.picture,
           credits: 10000,
           createdAt: Date.now(),
         };
@@ -828,6 +1241,7 @@ async function startServer() {
 
     res.json({
       profile,
+      expiresAt: verified.expMs,
       projects: store.projects[cleanEmail] ?? [],
       chats: store.chats[cleanEmail] ?? [],
       library: store.library[cleanEmail] ?? [],
@@ -835,9 +1249,10 @@ async function startServer() {
     });
   });
 
-  app.put("/api/state/chats", (req, res) => {
+  app.put("/api/state/chats", async (req, res) => {
     const store = readStore();
-    const key = getWorkspaceKey(req);
+    const { user } = await verifyRequestAuth(req);
+    const key = user?.email ?? "__guest__";
     if (Array.isArray(req.body?.chats)) {
       store.chats[key] = req.body.chats.slice(0, 120);
       writeStore(store);
@@ -845,29 +1260,38 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.put("/api/state/projects", (req, res) => {
+  app.put("/api/state/projects", async (req, res) => {
     const store = readStore();
-    const key = getWorkspaceKey(req);
+    const { user } = await verifyRequestAuth(req);
+    if (!user) {
+      res.status(401).json({ error: "Please sign in with Google." });
+      return;
+    }
     if (Array.isArray(req.body?.projects)) {
-      store.projects[key] = req.body.projects.slice(0, 60);
+      store.projects[user.email] = req.body.projects.slice(0, 60);
       writeStore(store);
     }
     res.json({ ok: true });
   });
 
-  app.put("/api/state/library", (req, res) => {
+  app.put("/api/state/library", async (req, res) => {
     const store = readStore();
-    const key = getWorkspaceKey(req);
+    const { user } = await verifyRequestAuth(req);
+    if (!user) {
+      res.status(401).json({ error: "Please sign in with Google." });
+      return;
+    }
     if (Array.isArray(req.body?.library)) {
-      store.library[key] = req.body.library.slice(0, 80);
+      store.library[user.email] = req.body.library.slice(0, 80);
       writeStore(store);
     }
     res.json({ ok: true });
   });
 
-  app.put("/api/state/settings", (req, res) => {
+  app.put("/api/state/settings", async (req, res) => {
     const store = readStore();
-    const key = getWorkspaceKey(req);
+    const { user } = await verifyRequestAuth(req);
+    const key = user?.email ?? "__guest__";
     if (req.body?.settings && typeof req.body.settings === "object") {
       store.settings[key] = req.body.settings;
       writeStore(store);
@@ -931,14 +1355,18 @@ async function startServer() {
     const userKey = getWorkspaceKey(req);
     const {
       prompt = "",
+      message = "",
       history = [],
       attachments = [],
       model: omniModel = "omni-0.5",
       userName = "",
       location = null,
+      languagePreference = "auto",
+      childMode: childModeFlag = false,
+      responseLength = "balanced",
     } = req.body ?? {};
 
-    const cleanPrompt = String(prompt || "").trim();
+    const cleanPrompt = String(prompt || message || "").trim();
     const firstName =
       typeof userName === "string" && userName.trim()
         ? userName.trim().split(" ")[0]
@@ -996,27 +1424,135 @@ async function startServer() {
       return;
     }
 
-    // 3. Intent understanding: Vague "image banao" asks what kind
-    if (attachments.length === 0 && isVagueImageRequest(cleanPrompt)) {
+    // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
+    const safeAttachments = Array.isArray(attachments) ? attachments : [];
+    const hasImageAttachment = safeAttachments.some(
+      (att: Record<string, unknown>) =>
+        att?.type === "image" ||
+        (typeof att?.mimeType === "string" && att.mimeType.startsWith("image/")) ||
+        (typeof att?.dataUrl === "string" && att.dataUrl.startsWith("data:image/"))
+    );
+    const hasPersonalAttachment = safeAttachments.length > 0;
+    const vagueImage = !hasPersonalAttachment && isVagueImageRequest(cleanPrompt);
+    const imageEdit = isImageEditIntent(cleanPrompt, hasImageAttachment);
+    const imageCreate = !imageEdit && (vagueImage || isImageCreateIntent(cleanPrompt));
+    const videoAction = isVideoIntent(cleanPrompt);
+
+    let verifiedUser: VerifiedGoogleUser | null = null;
+    if (hasPersonalAttachment || imageEdit || imageCreate || videoAction) {
+      const actionType: "image" | "edit" | "video" | "file" = videoAction
+        ? "video"
+        : imageEdit
+        ? "edit"
+        : imageCreate
+        ? "image"
+        : "file";
+      const authResult = await verifyRequestAuth(req);
+      verifiedUser = authResult.user;
+      if (!verifiedUser) {
+        const msg = authResult.configMissing
+          ? "Google Sign-In needs GOOGLE_CLIENT_ID configured on the server before image, video, or file features can be used. Plain text chat stays free."
+          : getLoginRequiredReply(cleanPrompt, actionType);
+        sendEvent({
+          type: "login_required",
+          action: actionType,
+          message: msg,
+          text: msg,
+        });
+        sendEvent({
+          type: "done",
+          text: msg,
+          showNextStepLine: false,
+          creditDeducted: 0,
+        });
+        res.end();
+        return;
+      }
+    }
+
+    // 4. Intent understanding: truly vague image request (no subject) asks what kind
+    if (vagueImage) {
       const reply =
         cleanPrompt.toLowerCase().includes("banao") || cleanPrompt.toLowerCase().includes("tasveer")
           ? "Zaroor! Kis tarah ki image banani hai?\n\n- **Banner / Thumbnail** (YouTube, website, ya social media)\n- **Poster / Flyer** (event, business, ya offer)\n- **DP / Profile Picture** (stylish portrait ya logo)\n- **Product Photo** (studio background)\n- **Certificate** (award ya course)\n\nBas topic, text (agar likhna ho), colors, aur style bata dein — main turant bana dunga."
           : "Sure! What kind of image would you like me to create?\n\n- **Banner or Thumbnail** (YouTube, website, or social media)\n- **Poster or Flyer** (event, business, or promotion)\n- **DP / Profile Picture** (portrait or minimal brand icon)\n- **Product Photo** (clean studio shot)\n- **Certificate** (award or completion)\n\nTell me the subject, style, colors, and any text you want included.";
       sendEvent({ type: "delta", text: reply });
-      sendEvent({ type: "done", showNextStepLine: true, creditDeducted: 0 });
+      sendEvent({ type: "done", text: reply, showNextStepLine: true, creditDeducted: 0 });
       res.end();
       return;
     }
 
-    // 4. Signal immediate auto-trigger for explicit image prompt
-    if (attachments.length === 0 && isExplicitImagePrompt(cleanPrompt)) {
-      sendEvent({ type: "trigger_image", prompt: cleanPrompt });
-      sendEvent({ type: "done", showNextStepLine: false, creditDeducted: 0 });
+    // 5. Real Gemini image generation & editing (authenticated requests only)
+    if (imageCreate || imageEdit) {
+      const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+      if (!geminiKey) {
+        sendEvent({
+          type: "delta",
+          text: getImageErrorReply(cleanPrompt, 500, "MISSING_API_KEY"),
+        });
+        sendEvent({ type: "done", showNextStepLine: false, creditDeducted: 0 });
+        res.end();
+        return;
+      }
+
+      const imageParts: Array<Record<string, unknown>> = [];
+      for (const att of safeAttachments.slice(0, 4)) {
+        if (typeof att?.dataUrl === "string") {
+          const parsed = parseDataUrl(att.dataUrl);
+          if (parsed && parsed.mimeType.startsWith("image/")) {
+            imageParts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
+          }
+        }
+      }
+
+      const isEditWithSource = imageEdit && imageParts.length > 0;
+      sendEvent({
+        type: "status",
+        text: isEditWithSource ? "Editing image..." : "Creating image...",
+      });
+
+      const instructionText = isEditWithSource
+        ? `Edit the attached photo accurately and photorealistically according to the user's request. CRITICAL: Preserve the person's exact face, facial features, identity, expression, hair, skin tone (enhance naturally only if requested), and body pose unless the user explicitly asks to change them. Blend lighting, shadows, and edges seamlessly with the new background or edits.\nUser request: ${cleanPrompt}`
+        : `Generate a high-quality, photorealistic, clean image matching the user's exact request. User request: ${cleanPrompt}`;
+
+      const result = await callPublicImageChain(geminiKey, [
+        ...imageParts,
+        { text: instructionText },
+      ]);
+
+      if (result.ok) {
+        const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
+        sendEvent({
+          type: "image",
+          dataUrl: result.dataUrl,
+          mimeType: result.mimeType,
+          alt: cleanPrompt,
+          edited: isEditWithSource,
+          model: result.model,
+        });
+        sendEvent({
+          type: "done",
+          text: caption,
+          showNextStepLine: true,
+          creditDeducted: 0,
+        });
+      } else {
+        const errMsg = getImageErrorReply(cleanPrompt, result.status, result.errorStatus);
+        sendEvent({ type: "delta", text: errMsg });
+        sendEvent({ type: "done", text: errMsg, showNextStepLine: false, creditDeducted: 0 });
+      }
       res.end();
       return;
     }
 
-    const systemInstruction = buildSystemInstruction(userName, cleanPrompt);
+    const isPlaceQuery = needsPlaceOrLocalGrounding(cleanPrompt);
+    const childMode = isChildModeActive(cleanPrompt, Boolean(childModeFlag));
+    const systemInstruction = buildSystemInstruction(userName, cleanPrompt, {
+      languagePreference: typeof languagePreference === "string" ? languagePreference : "auto",
+      childMode,
+      responseLength: typeof responseLength === "string" ? responseLength : "balanced",
+      isPlaceQuery,
+    });
     const { model: geminiModel, thinkingLevel } = mapOmniModel(omniModel, cleanPrompt);
 
     // 5. Interactive MCQ Quiz Generation (one-by-one 4 radio options)
@@ -1154,83 +1690,87 @@ async function startServer() {
 
     try {
       if (useMaps) {
-        const mapsTool: Record<string, unknown> = { type: "google_maps" };
-        if (
-          location &&
-          typeof location.latitude === "number" &&
-          typeof location.longitude === "number"
-        ) {
-          mapsTool.latitude = location.latitude;
-          mapsTool.longitude = location.longitude;
-        }
-        const mapsInteraction = await withRetry(() =>
-          ai.interactions.create({
-            model: "gemini-helium",
-            input: inputPayload as never,
-            system_instruction: systemInstruction,
-            tools: [mapsTool as never],
-            store: false,
-          })
-        );
-        const text = mapsInteraction.output_text ?? "";
-        const placesByUrl = new Map<string, { name: string; url: string; snippet?: string }>();
-        for (const step of (mapsInteraction.steps ?? []) as Array<Record<string, unknown>>) {
-          if (step.type === "google_maps_result" && Array.isArray(step.result)) {
-            for (const r of step.result as Array<Record<string, unknown>>) {
-              if (Array.isArray(r.places)) {
-                for (const p of r.places as Array<Record<string, unknown>>) {
-                  if (typeof p.url === "string" && p.url) {
-                    placesByUrl.set(p.url, {
-                      name: typeof p.name === "string" ? p.name : "Open in Google Maps",
-                      url: p.url,
-                      snippet:
-                        Array.isArray(p.review_snippets) && typeof p.review_snippets[0] === "string"
-                          ? p.review_snippets[0]
-                          : undefined,
-                    });
+        try {
+          const mapsTool: Record<string, unknown> = { type: "google_maps" };
+          if (
+            location &&
+            typeof location.latitude === "number" &&
+            typeof location.longitude === "number"
+          ) {
+            mapsTool.latitude = location.latitude;
+            mapsTool.longitude = location.longitude;
+          }
+          const mapsInteraction = await withRetry(() =>
+            ai.interactions.create({
+              model: "gemini-helium",
+              input: inputPayload as never,
+              system_instruction: systemInstruction,
+              tools: [mapsTool as never],
+              store: false,
+            })
+          );
+          const text = mapsInteraction.output_text ?? "";
+          const placesByUrl = new Map<string, { name: string; url: string; snippet?: string }>();
+          for (const step of (mapsInteraction.steps ?? []) as Array<Record<string, unknown>>) {
+            if (step.type === "google_maps_result" && Array.isArray(step.result)) {
+              for (const r of step.result as Array<Record<string, unknown>>) {
+                if (Array.isArray(r.places)) {
+                  for (const p of r.places as Array<Record<string, unknown>>) {
+                    if (typeof p.url === "string" && p.url) {
+                      placesByUrl.set(p.url, {
+                        name: typeof p.name === "string" ? p.name : "Open in Google Maps",
+                        url: p.url,
+                        snippet:
+                          Array.isArray(p.review_snippets) && typeof p.review_snippets[0] === "string"
+                            ? p.review_snippets[0]
+                            : undefined,
+                      });
+                    }
                   }
                 }
               }
-            }
-          } else if (step.type === "model_output" && Array.isArray(step.content)) {
-            for (const block of step.content as Array<Record<string, unknown>>) {
-              if (block.type === "text" && Array.isArray(block.annotations)) {
-                for (const ann of block.annotations as Array<Record<string, unknown>>) {
-                  if (
-                    (ann.type === "place_citation" || ann.type === "url_citation") &&
-                    typeof ann.url === "string" &&
-                    ann.url &&
-                    !placesByUrl.has(ann.url)
-                  ) {
-                    placesByUrl.set(ann.url, {
-                      name:
-                        typeof ann.name === "string"
-                          ? ann.name
-                          : typeof ann.title === "string"
-                          ? ann.title
-                          : "Google Maps",
-                      url: ann.url,
-                    });
+            } else if (step.type === "model_output" && Array.isArray(step.content)) {
+              for (const block of step.content as Array<Record<string, unknown>>) {
+                if (block.type === "text" && Array.isArray(block.annotations)) {
+                  for (const ann of block.annotations as Array<Record<string, unknown>>) {
+                    if (
+                      (ann.type === "place_citation" || ann.type === "url_citation") &&
+                      typeof ann.url === "string" &&
+                      ann.url &&
+                      !placesByUrl.has(ann.url)
+                    ) {
+                      placesByUrl.set(ann.url, {
+                        name:
+                          typeof ann.name === "string"
+                            ? ann.name
+                            : typeof ann.title === "string"
+                            ? ann.title
+                            : "Google Maps",
+                        url: ann.url,
+                      });
+                    }
                   }
                 }
               }
             }
           }
+          const places = Array.from(placesByUrl.values()).slice(0, 6);
+          const newCredits = deductCredits(userKey, 5);
+          sendEvent({ type: "delta", text });
+          if (places.length > 0) {
+            sendEvent({ type: "places", places });
+          }
+          sendEvent({
+            type: "done",
+            showNextStepLine: true,
+            creditDeducted: 5,
+            credits: newCredits,
+          });
+          res.end();
+          return;
+        } catch (mapsErr) {
+          console.error("[omni/chat] maps grounding fallback to normal:", extractErrStatus(mapsErr));
         }
-        const places = Array.from(placesByUrl.values()).slice(0, 6);
-        const newCredits = deductCredits(userKey, 5);
-        sendEvent({ type: "delta", text });
-        if (places.length > 0) {
-          sendEvent({ type: "places", places });
-        }
-        sendEvent({
-          type: "done",
-          showNextStepLine: true,
-          creditDeducted: 5,
-          credits: newCredits,
-        });
-        res.end();
-        return;
       }
 
       // Stream text response with immediate multi-model fallback on 429/503/404 BEFORE any chunk is emitted
@@ -1353,9 +1893,24 @@ async function startServer() {
     }
   });
 
-  // --- Image Generation & Editing Route ---
+  // --- Image Generation & Editing Route (Google ID token verified) ---
   app.post("/api/image", async (req, res) => {
-    const userKey = getWorkspaceKey(req);
+    const { user: verifiedUser } = await verifyRequestAuth(req);
+    if (!verifiedUser) {
+      res.status(401).json({
+        error: "Please sign in with Google to create or edit images.",
+        loginRequired: true,
+        creditDeducted: 0,
+      });
+      return;
+    }
+
+    const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+    if (!geminiKey) {
+      res.status(500).json({ error: "Omni is missing its GEMINI_API_KEY configuration.", creditDeducted: 0 });
+      return;
+    }
+
     const {
       prompt = "",
       aspectRatio = "1:1",
@@ -1374,77 +1929,40 @@ async function startServer() {
 
     let finalPrompt = cleanPrompt;
     if (editMode === "background") {
-      finalPrompt = `Keep the main subject perfectly intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
+      finalPrompt = `Keep the person/subject's exact identity, face, hair, and pose intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
     } else if (editMode === "outfit") {
-      finalPrompt = `Keep the person's face, expression, pose, and background consistent, and change the outfit to: ${cleanPrompt}`;
+      finalPrompt = `Keep the person's face, expression, identity, pose, and background consistent, and change the outfit to: ${cleanPrompt}`;
     } else if (editMode === "beautify") {
-      finalPrompt = `Subtly beautify and professionally enhance this photo with balanced lighting, crisp clarity, natural skin tones, and editorial color grading. Extra instruction: ${cleanPrompt}`;
+      finalPrompt = `Subtly beautify and professionally enhance this photo while preserving the person's exact face and identity, with balanced lighting, crisp clarity, and natural skin tones. Extra instruction: ${cleanPrompt}`;
     }
 
-    try {
-      let inputPayload: unknown = finalPrompt;
-      if (typeof sourceImageDataUrl === "string" && sourceImageDataUrl.startsWith("data:")) {
-        const parsed = parseDataUrl(sourceImageDataUrl);
-        if (parsed) {
-          inputPayload = [
-            {
-              type: "image",
-              mime_type: parsed.mimeType,
-              data: parsed.data,
-            },
-            {
-              type: "text",
-              text: finalPrompt,
-            },
-          ];
-        }
+    const parts: Array<Record<string, unknown>> = [];
+    if (typeof sourceImageDataUrl === "string" && sourceImageDataUrl.startsWith("data:")) {
+      const parsed = parseDataUrl(sourceImageDataUrl);
+      if (parsed) {
+        parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
       }
+    }
+    parts.push({ text: finalPrompt });
 
-      const interaction = await withRetry(
-        () =>
-          ai.interactions.create({
-            model: "gemini-3.1-flash-lite-image",
-            input: inputPayload as never,
-            response_format: {
-              type: "image",
-              aspect_ratio: safeRatio as never,
-            },
-            store: false,
-          }),
-        2
-      );
-
-      const outImg = interaction.output_image;
-      if (!outImg?.data) {
-        res.status(502).json({
-          error: "Could not generate an image for that prompt. Try rephrasing it slightly. No credits were deducted.",
-          creditDeducted: 0,
-        });
-        return;
-      }
-
-      const mimeType = outImg.mime_type || "image/png";
-      const dataUrl = `data:${mimeType};base64,${outImg.data}`;
-      const newCredits = deductCredits(userKey, 25);
-
-      res.json({
-        dataUrl,
-        mimeType,
-        prompt: cleanPrompt,
-        aspectRatio: safeRatio,
-        edited: Boolean(sourceImageDataUrl),
-        creditDeducted: 25,
-        credits: newCredits,
+    const result = await callPublicImageChain(geminiKey, parts);
+    if (!result.ok) {
+      res.status(502).json({
+        error: `Could not generate or edit the image right now (${result.status > 0 ? `${result.status} ` : ""}${result.errorStatus}). No credits were deducted.`,
+        creditDeducted: 0,
       });
-    } catch (err: unknown) {
-      console.error("Image generation error:", err);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      let friendly = "Image generation is temporarily busy. No credits were deducted—please try again.";
-      if (errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("429")) {
-        friendly = "Image creation requires an active billing-enabled API key in Settings > Secrets. No credits were deducted.";
-      }
-      res.status(502).json({ error: friendly, creditDeducted: 0 });
+      return;
     }
+
+    res.json({
+      dataUrl: result.dataUrl,
+      mimeType: result.mimeType,
+      prompt: cleanPrompt,
+      aspectRatio: safeRatio,
+      edited: Boolean(sourceImageDataUrl),
+      creditDeducted: 0,
+      model: result.model,
+    });
   });
 
   // --- Audio Transcription (Urdu / Roman Urdu / English) ---

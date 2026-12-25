@@ -1,44 +1,150 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { GoogleGIcon, OmniLogo } from "./OmniLogo";
+
+interface GoogleCredentialResponse {
+  credential?: string;
+}
+
+interface GoogleIdentityAccountsId {
+  initialize: (config: {
+    client_id: string;
+    callback: (response: GoogleCredentialResponse) => void;
+    auto_select?: boolean;
+    cancel_on_tap_outside?: boolean;
+    context?: "signin" | "signup" | "use";
+  }) => void;
+  renderButton: (
+    parent: HTMLElement,
+    options: {
+      theme?: "outline" | "filled_blue" | "filled_black";
+      size?: "large" | "medium" | "small";
+      text?: "signin_with" | "signup_with" | "continue_with" | "signin";
+      shape?: "rectangular" | "pill" | "circle" | "square";
+      logo_alignment?: "left" | "center";
+      width?: number | string;
+    }
+  ) => void;
+  disableAutoSelect?: () => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: GoogleIdentityAccountsId;
+      };
+    };
+  }
+}
 
 interface AuthModalProps {
   open: boolean;
   reason?: string;
   onClose: () => void;
-  onSuccess: (email: string, name: string) => Promise<void>;
+  onSuccess: (credential: string) => Promise<void>;
 }
 
+const GOOGLE_CLIENT_ID = (
+  import.meta.env.VITE_GOOGLE_CLIENT_ID || ""
+).trim();
+
 export function AuthModal({ open, reason, onClose, onSuccess }: AuthModalProps) {
-  const [step, setStep] = useState<"button" | "account">("button");
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
+  const buttonContainerRef = useRef<HTMLDivElement>(null);
+  const [gsiReady, setGsiReady] = useState(false);
+  const [scriptFailed, setScriptFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const onSuccessRef = useRef(onSuccess);
+  const onCloseRef = useRef(onClose);
 
-  if (!open) return null;
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+    onCloseRef.current = onClose;
+  }, [onSuccess, onClose]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes("@")) {
-      setError("Please enter a valid Google email address.");
+  useEffect(() => {
+    if (!open) {
+      setError("");
+      setLoading(false);
       return;
     }
-    setError("");
-    setLoading(true);
-    try {
-      await onSuccess(cleanEmail, name.trim());
-      setStep("button");
-      setEmail("");
-      setName("");
-      onClose();
-    } catch {
-      setError("Could not sign in right now. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
+    if (!GOOGLE_CLIENT_ID) return;
+
+    let cancelled = false;
+    let attempts = 0;
+
+    const tryInit = () => {
+      if (cancelled) return true;
+      const gsi = window.google?.accounts?.id;
+      const container = buttonContainerRef.current;
+      if (!gsi || !container) return false;
+
+      try {
+        gsi.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: async (response: GoogleCredentialResponse) => {
+            if (!response.credential) {
+              setError("Google did not return a sign-in credential. Please try again.");
+              return;
+            }
+            setError("");
+            setLoading(true);
+            try {
+              await onSuccessRef.current(response.credential);
+              onCloseRef.current();
+            } catch (err) {
+              const message =
+                err instanceof Error && err.message
+                  ? err.message
+                  : "Could not verify Google sign-in right now. Please try again.";
+              setError(message);
+            } finally {
+              setLoading(false);
+            }
+          },
+          auto_select: false,
+          cancel_on_tap_outside: true,
+          context: "signin",
+        });
+
+        container.innerHTML = "";
+        gsi.renderButton(container, {
+          theme: "filled_blue",
+          size: "large",
+          text: "continue_with",
+          shape: "pill",
+          logo_alignment: "left",
+          width: Math.min(320, Math.max(240, container.clientWidth || 300)),
+        });
+        setGsiReady(true);
+        setScriptFailed(false);
+        return true;
+      } catch {
+        setScriptFailed(true);
+        return true;
+      }
+    };
+
+    if (tryInit()) return;
+
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      if (tryInit()) {
+        window.clearInterval(timer);
+      } else if (attempts >= 40) {
+        window.clearInterval(timer);
+        if (!cancelled) setScriptFailed(true);
+      }
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [open]);
+
+  if (!open) return null;
 
   return (
     <div
@@ -73,78 +179,68 @@ export function AuthModal({ open, reason, onClose, onSuccess }: AuthModalProps) 
           id="omni-auth-title"
           className="text-xl font-semibold text-zinc-900 dark:text-zinc-100"
         >
-          Sign in to Omni
+          Continue to Omni
         </h2>
         <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-          {reason || "Keep your chats, images, library, and 10,000 free credits synced."}
+          {reason || "Sign in with Google to create or edit images, upload files, and use tools."}
         </p>
 
-        {step === "button" ? (
-          <div className="mt-6 space-y-3">
-            <button
-              type="button"
-              onClick={() => setStep("account")}
-              className="w-full flex items-center justify-center gap-3 px-4 py-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm font-medium text-zinc-900 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/70 transition-colors cursor-pointer"
-            >
-              <GoogleGIcon className="w-5 h-5" />
-              <span>Continue with Google</span>
-            </button>
-            <p className="text-xs text-center text-zinc-500 dark:text-zinc-400">
-              Omni never asks for your Gmail password.
-            </p>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
-            <div>
-              <label
-                htmlFor="omni-google-email"
-                className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
+        <div className="mt-6 space-y-3">
+          {!GOOGLE_CLIENT_ID ? (
+            <>
+              <button
+                type="button"
+                disabled
+                className="w-full flex items-center justify-center gap-2.5 px-4 py-3 rounded-full bg-blue-600/60 text-white text-sm font-medium cursor-not-allowed"
               >
-                Google email
-              </label>
-              <input
-                id="omni-google-email"
-                type="email"
-                required
-                autoFocus
-                placeholder="you@gmail.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="omni-google-name"
-                className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
-              >
-                Display name (optional)
-              </label>
-              <input
-                id="omni-google-name"
-                type="text"
-                placeholder="Your name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-              />
-            </div>
-            {error && (
-              <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
-            )}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5" />
-              <span>{loading ? "Connecting..." : "Continue"}</span>
-            </button>
-            <p className="text-xs text-center text-zinc-500 dark:text-zinc-400">
-              No password required. Email only identifies your Omni profile.
+                <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
+                <span>Continue with Google</span>
+              </button>
+              <p className="text-xs text-center text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3 py-2">
+                Google Sign-In is not configured yet. Set VITE_GOOGLE_CLIENT_ID (and GOOGLE_CLIENT_ID on the server) to enable real Google login.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col items-center justify-center min-h-[44px]">
+                <div
+                  ref={buttonContainerRef}
+                  className="flex justify-center w-full"
+                />
+                {!gsiReady && !scriptFailed && (
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-full bg-blue-600 text-white text-sm font-medium opacity-80"
+                  >
+                    <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
+                    <span>Loading Google Sign-In...</span>
+                  </button>
+                )}
+                {scriptFailed && (
+                  <p className="text-xs text-center text-red-600 dark:text-red-400 mt-2">
+                    Could not load Google Sign-In. Please check your connection or disable script blockers and try again.
+                  </p>
+                )}
+              </div>
+              {loading && (
+                <p className="text-xs text-center text-blue-600 dark:text-blue-400">
+                  Verifying your Google account...
+                </p>
+              )}
+            </>
+          )}
+
+          {error && (
+            <p className="text-xs text-center text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2">
+              {error}
             </p>
-          </form>
-        )}
+          )}
+
+          <p className="text-xs text-center text-zinc-500 dark:text-zinc-400">
+            Plain text chat stays free without login. Omni never asks for your password.
+          </p>
+        </div>
       </div>
     </div>
   );

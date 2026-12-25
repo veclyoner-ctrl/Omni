@@ -7,6 +7,8 @@ import {
   LogIn,
   LogOut,
   Check,
+  Bell,
+  X,
 } from "lucide-react";
 import type {
   AppSettings,
@@ -16,10 +18,11 @@ import type {
   ChatThread,
   LibraryItem,
   ProjectItem,
+  ReminderItem,
   ShareSnapshot,
   UserProfile,
 } from "./types";
-import { DEFAULT_SETTINGS, INITIAL_CREDITS } from "./types";
+import { COLOR_THEMES, DEFAULT_SETTINGS, INITIAL_CREDITS } from "./types";
 import { Sidebar } from "./components/Sidebar";
 import { ComposerBar } from "./components/ComposerBar";
 import { MessageList } from "./components/MessageList";
@@ -30,10 +33,35 @@ import { SmartToolsView } from "./components/SmartToolsView";
 import { SettingsView } from "./components/SettingsView";
 import { AuthModal } from "./components/AuthModal";
 import { VoiceCallModal } from "./components/VoiceCallModal";
-import { OmniLogo } from "./components/OmniLogo";
+import { GoogleGIcon, OmniLogo } from "./components/OmniLogo";
+import { speakOmniText } from "./utils/tts";
+import {
+  advanceReminderDueAt,
+  buildReminderConfirmation,
+  formatReminderTime,
+  isListRemindersRequest,
+  loadReminders,
+  parseReminderRequest,
+  playReminderTone,
+  saveReminders,
+  unlockReminderAudio,
+} from "./utils/reminders";
+
+interface StoredSession {
+  profile: UserProfile;
+  idToken: string;
+  expiresAt: number;
+}
+
+interface PendingRequest {
+  text?: string;
+  attachments?: Attachment[];
+  view?: AppView;
+}
 
 const STORAGE_KEYS = {
   user: "omni_user_v1",
+  session: "omni_session_v1",
   chats: "omni_chats_v1",
   projects: "omni_projects_v1",
   library: "omni_library_v1",
@@ -75,9 +103,33 @@ function TwoLineMenuIcon({ className = "w-5 h-5" }: { className?: string }) {
   );
 }
 
+function loadValidSession(): StoredSession | null {
+  try {
+    const s = loadJson<StoredSession | null>(STORAGE_KEYS.session, null);
+    if (!s || !s.profile || !s.idToken || typeof s.expiresAt !== "number") {
+      return null;
+    }
+    if (s.expiresAt <= Date.now()) {
+      localStorage.removeItem(STORAGE_KEYS.session);
+      localStorage.removeItem(STORAGE_KEYS.user);
+      return null;
+    }
+    return s;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
-  const [user, setUser] = useState<UserProfile | null>(() =>
-    loadJson<UserProfile | null>(STORAGE_KEYS.user, null)
+  const initialSession = loadValidSession();
+  const [user, setUser] = useState<UserProfile | null>(
+    () => initialSession?.profile ?? null
+  );
+  const [idToken, setIdToken] = useState<string | null>(
+    () => initialSession?.idToken ?? null
+  );
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<number>(
+    () => initialSession?.expiresAt ?? 0
   );
   const [settings, setSettings] = useState<AppSettings>(() => ({
     ...DEFAULT_SETTINGS,
@@ -113,18 +165,87 @@ export default function App() {
   const [authReason, setAuthReason] = useState<string | undefined>(undefined);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
+  const pendingRequestRef = useRef<PendingRequest | null>(null);
 
   const [sharedSnapshot, setSharedSnapshot] = useState<ShareSnapshot | null>(null);
+  const [reminders, setReminders] = useState<ReminderItem[]>(() => loadReminders());
+  const [activeReminderAlert, setActiveReminderAlert] = useState<{
+    item: ReminderItem;
+    soundBlocked: boolean;
+  } | null>(null);
 
-  // Sync dark mode class on <html>
+  // Sync color theme CSS variables and dark class on <html>
   useEffect(() => {
     const root = document.documentElement;
-    if (settings.theme === "dark") {
+    const themeMeta = COLOR_THEMES.find((t) => t.id === settings.theme) ?? COLOR_THEMES[0];
+    root.setAttribute("data-theme", themeMeta.id);
+    if (themeMeta.isDark) {
       root.classList.add("dark");
     } else {
       root.classList.remove("dark");
     }
   }, [settings.theme]);
+
+  // Unlock WebAudio on first user interaction for reminder chimes
+  useEffect(() => {
+    const onFirstTap = () => {
+      unlockReminderAudio();
+      window.removeEventListener("pointerdown", onFirstTap);
+    };
+    window.addEventListener("pointerdown", onFirstTap, { once: true });
+    return () => window.removeEventListener("pointerdown", onFirstTap);
+  }, []);
+
+  // Poll due reminders every 15s while browser/app is open
+  useEffect(() => {
+    const checkReminders = () => {
+      const now = Date.now();
+      setReminders((prev) => {
+        let changed = false;
+        let triggered: ReminderItem | null = null;
+        const next = prev.map((r) => {
+          if (!r.enabled || r.dueAt > now) return r;
+          // Prevent double-firing within 60s
+          if (r.lastTriggeredAt && now - r.lastTriggeredAt < 60_000) return r;
+          changed = true;
+          triggered = r;
+          return advanceReminderDueAt(r, now);
+        });
+        if (changed) {
+          saveReminders(next);
+          if (triggered) {
+            const alertItem: ReminderItem = triggered;
+            if (settings.reminderSound ?? true) {
+              void playReminderTone().then((played) => {
+                setActiveReminderAlert({ item: alertItem, soundBlocked: !played });
+              });
+            } else {
+              setActiveReminderAlert({ item: alertItem, soundBlocked: false });
+            }
+            if (
+              typeof window !== "undefined" &&
+              "Notification" in window &&
+              Notification.permission === "granted"
+            ) {
+              try {
+                new Notification("Omni Reminder", {
+                  body: alertItem.title,
+                  tag: alertItem.id,
+                });
+              } catch {
+                // ignore notification constructor errors on restricted browsers
+              }
+            }
+          }
+          return next;
+        }
+        return prev;
+      });
+    };
+    checkReminders();
+    const timer = window.setInterval(checkReminders, 15_000);
+    return () => window.clearInterval(timer);
+  }, [settings.reminderSound]);
 
   // Check URL for ?share=<id>
   useEffect(() => {
@@ -143,18 +264,67 @@ export default function App() {
     }
   }, []);
 
-  // Hydrate server-persisted workspace state on mount / user switch
+  const clearSession = () => {
+    setUser(null);
+    setIdToken(null);
+    setSessionExpiresAt(0);
+    localStorage.removeItem(STORAGE_KEYS.session);
+    localStorage.removeItem(STORAGE_KEYS.user);
+  };
+
+  const getValidIdToken = (): string | null => {
+    if (!idToken || !sessionExpiresAt) return null;
+    if (sessionExpiresAt <= Date.now()) {
+      clearSession();
+      return null;
+    }
+    return idToken;
+  };
+
+  const buildAuthHeaders = (includeJson = false): Record<string, string> => {
+    const headers: Record<string, string> = {};
+    if (includeJson) headers["Content-Type"] = "application/json";
+    const token = getValidIdToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+  };
+
+  const persistSession = (profile: UserProfile, token: string, expiresAt: number) => {
+    setUser(profile);
+    setIdToken(token);
+    setSessionExpiresAt(expiresAt);
+    saveJson(STORAGE_KEYS.session, { profile, idToken: token, expiresAt });
+    saveJson(STORAGE_KEYS.user, profile);
+  };
+
+  // Auto-expire session cleanly when Google ID token expires
   useEffect(() => {
-    const headers: Record<string, string> = user?.email
-      ? { "x-omni-user": user.email }
+    if (!sessionExpiresAt) return;
+    const msLeft = sessionExpiresAt - Date.now();
+    if (msLeft <= 0) {
+      clearSession();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      clearSession();
+      showToast("Session expired. Please sign in again.");
+    }, Math.min(msLeft, 2147483647));
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionExpiresAt]);
+
+  // Hydrate server-persisted workspace state on mount / verified user switch
+  useEffect(() => {
+    const token = getValidIdToken();
+    const headers: Record<string, string> = token
+      ? { Authorization: `Bearer ${token}` }
       : {};
     fetch("/api/state", { headers })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data) return;
-        if (data.profile) {
-          setUser(data.profile);
-          saveJson(STORAGE_KEYS.user, data.profile);
+        if (data.profile && token && sessionExpiresAt > Date.now()) {
+          persistSession(data.profile, token, sessionExpiresAt);
         }
         if (Array.isArray(data.chats) && data.chats.length > 0) {
           setChats(data.chats);
@@ -176,7 +346,7 @@ export default function App() {
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.email]);
+  }, [user?.id, idToken]);
 
   // Close three-dot menu on outside click
   useEffect(() => {
@@ -199,10 +369,7 @@ export default function App() {
     saveJson(STORAGE_KEYS.chats, next);
     fetch("/api/state/chats", {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...(user?.email ? { "x-omni-user": user.email } : {}),
-      },
+      headers: buildAuthHeaders(true),
       body: JSON.stringify({ chats: next }),
     }).catch(() => {});
   };
@@ -212,10 +379,7 @@ export default function App() {
     saveJson(STORAGE_KEYS.projects, next);
     fetch("/api/state/projects", {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...(user?.email ? { "x-omni-user": user.email } : {}),
-      },
+      headers: buildAuthHeaders(true),
       body: JSON.stringify({ projects: next }),
     }).catch(() => {});
   };
@@ -225,10 +389,7 @@ export default function App() {
     saveJson(STORAGE_KEYS.library, next);
     fetch("/api/state/library", {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...(user?.email ? { "x-omni-user": user.email } : {}),
-      },
+      headers: buildAuthHeaders(true),
       body: JSON.stringify({ library: next }),
     }).catch(() => {});
   };
@@ -239,59 +400,99 @@ export default function App() {
       saveJson(STORAGE_KEYS.settings, next);
       fetch("/api/state/settings", {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(user?.email ? { "x-omni-user": user.email } : {}),
-        },
+        headers: buildAuthHeaders(true),
         body: JSON.stringify({ settings: next }),
       }).catch(() => {});
       return next;
     });
   };
 
-  const handleGoogleLogin = async (email: string, name: string) => {
+  const handleGoogleLogin = async (credential: string) => {
     const resp = await fetch("/api/auth/google", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, name }),
+      body: JSON.stringify({ credential }),
     });
-    if (!resp.ok) throw new Error("Sign in failed");
-    const data = await resp.json();
-    const profile: UserProfile = data.profile ?? {
-      id: crypto.randomUUID(),
-      name: name || email.split("@")[0],
-      email,
-      credits: INITIAL_CREDITS,
-      createdAt: Date.now(),
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.profile) {
+      throw new Error(
+        data?.error || "Could not verify your Google account. Please try again."
+      );
+    }
+    const expiresAt =
+      typeof data.expiresAt === "number" && data.expiresAt > Date.now()
+        ? data.expiresAt
+        : Date.now() + 55 * 60 * 1000;
+    const profile: UserProfile = {
+      ...data.profile,
+      credits:
+        typeof data.profile.credits === "number"
+          ? data.profile.credits
+          : INITIAL_CREDITS,
     };
-    setUser(profile);
-    saveJson(STORAGE_KEYS.user, profile);
-    if (Array.isArray(data.chats)) {
+    persistSession(profile, credential, expiresAt);
+    if (Array.isArray(data.chats) && data.chats.length > 0) {
       setChats(data.chats);
       saveJson(STORAGE_KEYS.chats, data.chats);
     }
-    if (Array.isArray(data.projects)) {
+    if (Array.isArray(data.projects) && data.projects.length > 0) {
       setProjects(data.projects);
       saveJson(STORAGE_KEYS.projects, data.projects);
     }
-    if (Array.isArray(data.library)) {
+    if (Array.isArray(data.library) && data.library.length > 0) {
       setLibrary(data.library);
       saveJson(STORAGE_KEYS.library, data.library);
     }
     showToast(`Welcome, ${profile.name}`);
+
+    // Auto-resume any pending gated request or navigation right after sign-in
+    const pending = pendingRequestRef.current;
+    pendingRequestRef.current = null;
+    if (pending) {
+      if (pending.view) {
+        setActiveView(pending.view);
+      } else if (pending.text || (pending.attachments && pending.attachments.length > 0)) {
+        window.setTimeout(() => {
+          void handleSend(pending.text || "", pending.attachments || [], credential);
+        }, 50);
+      }
+    }
   };
 
   const handleLogout = () => {
-    setUser(null);
-    localStorage.removeItem(STORAGE_KEYS.user);
+    clearSession();
+    pendingRequestRef.current = null;
+    try {
+      window.google?.accounts?.id?.disableAutoSelect?.();
+    } catch {
+      // ignore
+    }
     setActiveChatId(null);
     setActiveView("chat");
     showToast("Logged out");
   };
 
-  const handleRequireAuth = (reason: string) => {
+  const handleRequireAuth = (reason: string, pendingView?: AppView) => {
+    if (pendingView) {
+      pendingRequestRef.current = { view: pendingView };
+    }
     setAuthReason(reason);
     setAuthOpen(true);
+  };
+
+  const handleNavigate = (view: AppView) => {
+    const gated: AppView[] = ["images", "library", "plugins", "tools"];
+    if (gated.includes(view) && (!user || !getValidIdToken())) {
+      const labelMap: Record<string, string> = {
+        images: "create or edit images",
+        library: "access your Library",
+        plugins: "use Plugins",
+        tools: "use Smart Tools",
+      };
+      handleRequireAuth(`Sign in with Google to ${labelMap[view] || "continue"}.`, view);
+      return;
+    }
+    setActiveView(view);
   };
 
   const handleNewChat = () => {
@@ -327,28 +528,37 @@ export default function App() {
     });
   };
 
+  const persistReminders = (next: ReminderItem[]) => {
+    setReminders(next);
+    saveReminders(next);
+  };
+
   const speakIfEnabled = (text: string) => {
     if (!settings.voiceReplies || !text.trim() || !("speechSynthesis" in window)) return;
-    const clean = text.replace(/```[\s\S]*?```/g, " ").replace(/[*_#`>]/g, " ");
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(clean.slice(0, 700));
-    u.lang = settings.voiceLang === "ur-PK" ? "ur-PK" : "en-US";
-    window.speechSynthesis.speak(u);
+    speakOmniText(text, {
+      voiceLang: settings.voiceLang,
+      voiceType: settings.voiceType || "default",
+      voiceRate: settings.voiceRate ?? 1.0,
+    });
   };
 
   const triggerInlineImage = async (
     chatId: string,
     assistantId: string,
-    imgPrompt: string
+    imgPrompt: string,
+    overrideToken?: string | null
   ) => {
-    if (!user) {
+    const token = overrideToken ?? getValidIdToken();
+    if (!user || !token) {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
-        content: "Sign in with Google to create or edit images. Chat stays free anytime.",
+        content: "Please sign in with Google to create or edit images. Plain text chat stays free anytime.",
+        loginRequired: true,
+        loginAction: "image",
         showNextStepLine: false,
       }));
-      handleRequireAuth("Sign in with Google to create images.");
+      handleRequireAuth("Sign in with Google to create or edit images.");
       return;
     }
 
@@ -362,7 +572,7 @@ export default function App() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-omni-user": user.email,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           prompt: imgPrompt,
@@ -370,6 +580,18 @@ export default function App() {
         }),
       });
       const data = await resp.json();
+      if (resp.status === 401 || data?.loginRequired) {
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: data?.error || data?.message || "Please sign in with Google to create or edit images.",
+          loginRequired: true,
+          loginAction: "image",
+          showNextStepLine: false,
+        }));
+        handleRequireAuth("Sign in with Google to create or edit images.");
+        return;
+      }
       if (!resp.ok || !data.dataUrl) {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
@@ -379,10 +601,9 @@ export default function App() {
         }));
         return;
       }
-      if (typeof data.credits === "number") {
+      if (typeof data.credits === "number" && sessionExpiresAt > Date.now()) {
         const updatedUser = { ...user, credits: data.credits };
-        setUser(updatedUser);
-        saveJson(STORAGE_KEYS.user, updatedUser);
+        persistSession(updatedUser, token, sessionExpiresAt);
       }
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
@@ -406,7 +627,11 @@ export default function App() {
     }
   };
 
-  const handleSend = async (overrideText?: string, overrideAtts?: Attachment[]) => {
+  const handleSend = async (
+    overrideText?: string,
+    overrideAtts?: Attachment[],
+    overrideToken?: string | null
+  ) => {
     const text = (overrideText ?? input).trim();
     const sentAtts = overrideAtts ?? attachments;
     if ((!text && sentAtts.length === 0) || isStreaming) return;
@@ -476,6 +701,65 @@ export default function App() {
     setChats(updatedChats);
     saveJson(STORAGE_KEYS.chats, updatedChats);
 
+    // Sync child-friendly mode toggle when explicitly requested in chat
+    const lowerText = text.toLowerCase();
+    let effectiveChildMode = Boolean(settings.childMode);
+    if (
+      /\b(stop\s+(child|kid|kids)\s*mode|exit\s+(child|kid|kids)\s*mode|normal\s*mode|bachon\s*wala\s*mode\s*band)\b/i.test(
+        lowerText
+      )
+    ) {
+      effectiveChildMode = false;
+      if (settings.childMode) updateSettings({ childMode: false });
+    } else if (
+      /\b(child\s*mode|kid\s*mode|kids\s*mode|talk\s+like\s+a\s+child|bachon\s+ki\s+tarah)\b/i.test(
+        lowerText
+      ) ||
+      /(بچوں کی طرح|چائلڈ موڈ)/.test(text)
+    ) {
+      effectiveChildMode = true;
+      if (!settings.childMode) updateSettings({ childMode: true });
+    }
+
+    // Local reminder creation / list (NO login required, instant response)
+    if (sentAtts.length === 0 && isListRemindersRequest(text)) {
+      const listMsg =
+        reminders.length === 0
+          ? "You don't have any reminders yet. Say something like: \"roz raat 9 baje study ka reminder lagao\" or \"remind me daily at 8pm to study\"."
+          : `Your reminders:\n\n${reminders
+              .map(
+                (r) =>
+                  `- **${r.title}** — ${formatReminderTime(r)} (${r.recurrence}, ${r.enabled ? "active" : "paused"})`
+              )
+              .join("\n")}\n\nNote: Manage them anytime in Settings → Reminders.`;
+      updateAssistantMessage(chatId, assistantId, (m) => ({
+        ...m,
+        statusText: undefined,
+        content: listMsg,
+        showNextStepLine: false,
+      }));
+      speakIfEnabled(listMsg);
+      return;
+    }
+
+    if (sentAtts.length === 0) {
+      const parsedReminder = parseReminderRequest(text);
+      if (parsedReminder) {
+        unlockReminderAudio();
+        persistReminders([parsedReminder, ...reminders]);
+        const confirmText = buildReminderConfirmation(parsedReminder, text);
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: confirmText,
+          showNextStepLine: false,
+        }));
+        speakIfEnabled(confirmText);
+        showToast("Reminder saved");
+        return;
+      }
+    }
+
     setIsStreaming(true);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -496,12 +780,13 @@ export default function App() {
       });
     }
 
+    const activeToken = overrideToken ?? getValidIdToken();
     try {
       const resp = await fetch("/api/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(user?.email ? { "x-omni-user": user.email } : {}),
+          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
         },
         signal: controller.signal,
         body: JSON.stringify({
@@ -510,6 +795,9 @@ export default function App() {
           attachments: sentAtts,
           model: settings.model,
           userName: user?.name || "",
+          languagePreference: settings.languagePreference || "auto",
+          childMode: effectiveChildMode,
+          responseLength: settings.responseLength || "balanced",
           location,
         }),
       });
@@ -518,6 +806,7 @@ export default function App() {
       const decoder = new TextDecoder();
       let buffer = "";
       let accumulated = "";
+      let receivedImage = false;
 
       if (reader) {
         while (true) {
@@ -543,6 +832,38 @@ export default function App() {
                   statusText: undefined,
                   content: snapshot,
                 }));
+              } else if (ev.type === "image" && ev.dataUrl) {
+                receivedImage = true;
+                updateAssistantMessage(chatId, assistantId, (m) => ({
+                  ...m,
+                  statusText: undefined,
+                  image: {
+                    dataUrl: ev.dataUrl,
+                    mimeType: ev.mimeType || "image/png",
+                    prompt: ev.alt || text || "Omni image",
+                    edited: Boolean(ev.edited),
+                    savedToLibrary: false,
+                  },
+                }));
+              } else if (ev.type === "login_required") {
+                const msgText =
+                  ev.message ||
+                  ev.text ||
+                  "Please sign in with Google to use this feature. Plain text chat stays free anytime.";
+                pendingRequestRef.current = { text, attachments: sentAtts };
+                if (activeToken && getValidIdToken() === activeToken && !overrideToken) {
+                  clearSession();
+                }
+                updateAssistantMessage(chatId, assistantId, (m) => ({
+                  ...m,
+                  statusText: undefined,
+                  content: msgText,
+                  loginRequired: true,
+                  loginAction: ev.action,
+                  showNextStepLine: false,
+                }));
+                setAuthReason(msgText);
+                setAuthOpen(true);
               } else if (ev.type === "mcq" && ev.mcq) {
                 updateAssistantMessage(chatId, assistantId, (m) => ({
                   ...m,
@@ -556,16 +877,20 @@ export default function App() {
                   places: ev.places,
                 }));
               } else if (ev.type === "trigger_image" && ev.prompt) {
-                await triggerInlineImage(chatId, assistantId, ev.prompt);
+                pendingRequestRef.current = { text, attachments: sentAtts };
+                await triggerInlineImage(chatId, assistantId, ev.prompt, activeToken);
               } else if (ev.type === "done") {
-                if (typeof ev.credits === "number" && user) {
+                if (typeof ev.credits === "number" && user && activeToken && sessionExpiresAt > Date.now()) {
                   const nextUser = { ...user, credits: ev.credits };
-                  setUser(nextUser);
-                  saveJson(STORAGE_KEYS.user, nextUser);
+                  persistSession(nextUser, activeToken, sessionExpiresAt);
                 }
                 updateAssistantMessage(chatId, assistantId, (m) => ({
                   ...m,
                   statusText: undefined,
+                  content:
+                    receivedImage && !accumulated && typeof ev.text === "string"
+                      ? ev.text
+                      : m.content,
                   showNextStepLine: Boolean(ev.showNextStepLine),
                 }));
               }
@@ -584,10 +909,7 @@ export default function App() {
       setChats((latest) => {
         fetch("/api/state/chats", {
           method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            ...(user?.email ? { "x-omni-user": user.email } : {}),
-          },
+          headers: buildAuthHeaders(true),
           body: JSON.stringify({ chats: latest }),
         }).catch(() => {});
         return latest;
@@ -702,11 +1024,11 @@ export default function App() {
   const isEmptyHome = activeView === "chat" && (!activeChat || activeChat.messages.length === 0);
 
   return (
-    <div className="h-[100dvh] w-full flex overflow-hidden bg-white dark:bg-[#212121] text-zinc-900 dark:text-zinc-100">
+    <div className="h-[100dvh] w-full flex overflow-hidden omni-theme-bg text-zinc-900 dark:text-zinc-100">
       {/* Left Sidebar (Desktop persistent + Mobile drawer) */}
       <Sidebar
         activeView={activeView}
-        onNavigate={setActiveView}
+        onNavigate={handleNavigate}
         onNewChat={handleNewChat}
         chats={chats}
         activeChatId={activeChatId}
@@ -726,6 +1048,7 @@ export default function App() {
           setAuthOpen(true);
         }}
         onOpenSettings={() => setActiveView("settings")}
+        onLogoutRequest={() => setLogoutConfirmOpen(true)}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
         collapsed={sidebarCollapsed}
@@ -865,19 +1188,21 @@ export default function App() {
                     onChangeModel={(m) => updateSettings({ model: m })}
                     voiceLang={settings.voiceLang}
                     onOpenVoiceCall={() => setVoiceCallOpen(true)}
-                    onOpenImages={() => setActiveView("images")}
-                    onOpenTools={() => setActiveView("tools")}
+                    onOpenImages={() => handleNavigate("images")}
+                    onOpenTools={() => handleNavigate("tools")}
                     attachments={attachments}
                     onAddAttachments={(a) => setAttachments((p) => [...p, ...a].slice(0, 4))}
                     onRemoveAttachment={(id) =>
                       setAttachments((p) => p.filter((x) => x.id !== id))
                     }
+                    isLoggedIn={Boolean(user && idToken)}
+                    onRequireAuth={(reason) => handleRequireAuth(reason)}
                   />
                 </div>
               </div>
 
               {/* Mobile bottom Ask Omni bar */}
-              <div className="md:hidden px-3 pt-2 pb-safe bg-white dark:bg-[#212121]">
+              <div className="md:hidden px-3 pt-2 pb-safe omni-theme-bg">
                 <ComposerBar
                   value={input}
                   onChange={setInput}
@@ -888,13 +1213,15 @@ export default function App() {
                   onChangeModel={(m) => updateSettings({ model: m })}
                   voiceLang={settings.voiceLang}
                   onOpenVoiceCall={() => setVoiceCallOpen(true)}
-                  onOpenImages={() => setActiveView("images")}
-                  onOpenTools={() => setActiveView("tools")}
+                  onOpenImages={() => handleNavigate("images")}
+                  onOpenTools={() => handleNavigate("tools")}
                   attachments={attachments}
                   onAddAttachments={(a) => setAttachments((p) => [...p, ...a].slice(0, 4))}
                   onRemoveAttachment={(id) =>
                     setAttachments((p) => p.filter((x) => x.id !== id))
                   }
+                  isLoggedIn={Boolean(user && idToken)}
+                  onRequireAuth={(reason) => handleRequireAuth(reason)}
                 />
               </div>
             </>
@@ -906,9 +1233,13 @@ export default function App() {
                 <MessageList
                   messages={activeChat.messages}
                   onSaveImageToLibrary={handleSaveImageFromChat}
+                  onOpenAuth={(reason) => handleRequireAuth(reason || "Sign in with Google to continue.")}
+                  voiceLang={settings.voiceLang}
+                  voiceType={settings.voiceType || "default"}
+                  voiceRate={settings.voiceRate ?? 1.0}
                 />
               </div>
-              <div className="shrink-0 px-3 sm:px-4 pt-2 pb-safe bg-white dark:bg-[#212121]">
+              <div className="shrink-0 px-3 sm:px-4 pt-2 pb-safe omni-theme-bg">
                 <ComposerBar
                   value={input}
                   onChange={setInput}
@@ -919,13 +1250,15 @@ export default function App() {
                   onChangeModel={(m) => updateSettings({ model: m })}
                   voiceLang={settings.voiceLang}
                   onOpenVoiceCall={() => setVoiceCallOpen(true)}
-                  onOpenImages={() => setActiveView("images")}
-                  onOpenTools={() => setActiveView("tools")}
+                  onOpenImages={() => handleNavigate("images")}
+                  onOpenTools={() => handleNavigate("tools")}
                   attachments={attachments}
                   onAddAttachments={(a) => setAttachments((p) => [...p, ...a].slice(0, 4))}
                   onRemoveAttachment={(id) =>
                     setAttachments((p) => p.filter((x) => x.id !== id))
                   }
+                  isLoggedIn={Boolean(user && idToken)}
+                  onRequireAuth={(reason) => handleRequireAuth(reason)}
                 />
               </div>
             </>
@@ -934,16 +1267,15 @@ export default function App() {
           {activeView === "images" && (
             <ImagesView
               user={user}
-              onRequireAuth={handleRequireAuth}
+              idToken={idToken}
+              onRequireAuth={(reason) => handleRequireAuth(reason, "images")}
               onSaveToLibrary={(item) => {
                 persistLibrary([item, ...library]);
                 showToast("Saved to Library");
               }}
               onCreditsUpdated={(credits) => {
-                if (user) {
-                  const next = { ...user, credits };
-                  setUser(next);
-                  saveJson(STORAGE_KEYS.user, next);
+                if (user && idToken && sessionExpiresAt > Date.now()) {
+                  persistSession({ ...user, credits }, idToken, sessionExpiresAt);
                 }
               }}
             />
@@ -954,31 +1286,89 @@ export default function App() {
               user={user}
               items={library}
               onDelete={(id) => persistLibrary(library.filter((i) => i.id !== id))}
-              onRequireAuth={handleRequireAuth}
+              onRequireAuth={(reason) => handleRequireAuth(reason, "library")}
             />
           )}
 
-          {activeView === "plugins" && (
-            <PluginsView
-              enabledPlugins={settings.enabledPlugins}
-              onTogglePlugin={handleTogglePlugin}
-            />
-          )}
+          {activeView === "plugins" &&
+            (user && idToken ? (
+              <PluginsView
+                enabledPlugins={settings.enabledPlugins}
+                onTogglePlugin={handleTogglePlugin}
+              />
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center px-6 text-center">
+                <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
+                  Plugins
+                </h1>
+                <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 max-w-sm">
+                  Sign in with Google to enable and manage plugins.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleRequireAuth("Sign in with Google to use Plugins.", "plugins")}
+                  className="mt-5 inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                >
+                  <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
+                  <span>Continue with Google</span>
+                </button>
+              </div>
+            ))}
 
-          {activeView === "tools" && (
-            <SmartToolsView
-              onAskOmni={(prompt) => {
-                setActiveView("chat");
-                handleSend(prompt, []);
-              }}
-            />
-          )}
+          {activeView === "tools" &&
+            (user && idToken ? (
+              <SmartToolsView
+                onAskOmni={(prompt) => {
+                  setActiveView("chat");
+                  handleSend(prompt, []);
+                }}
+              />
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center px-6 text-center">
+                <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
+                  Smart Tools
+                </h1>
+                <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 max-w-sm">
+                  Sign in with Google to access Smart Tools.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleRequireAuth("Sign in with Google to use Smart Tools.", "tools")}
+                  className="mt-5 inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                >
+                  <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
+                  <span>Continue with Google</span>
+                </button>
+              </div>
+            ))}
 
           {activeView === "settings" && (
             <SettingsView
               user={user}
               settings={settings}
               onUpdateSettings={updateSettings}
+              onResetSettings={() => {
+                setSettings(DEFAULT_SETTINGS);
+                saveJson(STORAGE_KEYS.settings, DEFAULT_SETTINGS);
+              }}
+              reminders={reminders}
+              onAddReminder={(item) => {
+                persistReminders([item, ...reminders]);
+                showToast("Reminder added");
+              }}
+              onToggleReminder={(id) =>
+                persistReminders(
+                  reminders.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r))
+                )
+              }
+              onDeleteReminder={(id) =>
+                persistReminders(reminders.filter((r) => r.id !== id))
+              }
+              onUpdateReminder={(id, patch) =>
+                persistReminders(
+                  reminders.map((r) => (r.id === id ? { ...r, ...patch } : r))
+                )
+              }
               onOpenAuth={() => {
                 setAuthReason(undefined);
                 setAuthOpen(true);
@@ -1013,6 +1403,9 @@ export default function App() {
                 <MessageList
                   messages={sharedSnapshot.messages}
                   onSaveImageToLibrary={() => {}}
+                  voiceLang={settings.voiceLang}
+                  voiceType={settings.voiceType || "default"}
+                  voiceRate={settings.voiceRate ?? 1.0}
                   readOnly
                 />
               </div>
@@ -1034,9 +1427,60 @@ export default function App() {
         onClose={() => setVoiceCallOpen(false)}
         model={settings.model}
         voiceLang={settings.voiceLang}
+        voiceType={settings.voiceType || "default"}
+        voiceRate={settings.voiceRate ?? 1.0}
         userName={user?.name}
-        userEmail={user?.email}
       />
+
+      {/* In-app Reminder Alert Banner */}
+      {activeReminderAlert && (
+        <div
+          className="fixed top-4 right-4 left-4 sm:left-auto sm:w-80 z-50 rounded-2xl bg-white dark:bg-zinc-900 border border-blue-200 dark:border-blue-800 shadow-2xl p-4 animate-omni-in"
+          role="alert"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-full omni-theme-accent text-white flex items-center justify-center shrink-0">
+              <Bell className="w-4 h-4" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                Reminder
+              </div>
+              <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5 break-words">
+                {activeReminderAlert.item.title}
+              </div>
+              <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                {activeReminderAlert.item.timeOfDay} · {activeReminderAlert.item.recurrence}
+              </div>
+              {activeReminderAlert.soundBlocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void playReminderTone().then((played) => {
+                      if (played) {
+                        setActiveReminderAlert((cur) =>
+                          cur ? { ...cur, soundBlocked: false } : null
+                        );
+                      }
+                    });
+                  }}
+                  className="mt-2 text-xs text-blue-600 dark:text-blue-400 underline cursor-pointer"
+                >
+                  Tap to play sound
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveReminderAlert(null)}
+              aria-label="Dismiss reminder"
+              className="p-1 rounded-lg text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Red Logout Yes/No confirmation (accessible from three-dot menu too) */}
       {logoutConfirmOpen && (

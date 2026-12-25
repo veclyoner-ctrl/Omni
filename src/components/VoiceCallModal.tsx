@@ -1,13 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Video, VideoOff, PhoneOff, RotateCcw } from "lucide-react";
-import type { OmniModelId, VoiceLang } from "../types";
+import type { OmniModelId, VoiceLang, VoiceType } from "../types";
 import { OmniLogo } from "./OmniLogo";
+import { speakOmniText, stopOmniSpeech } from "../utils/tts";
 
 interface VoiceCallModalProps {
   open: boolean;
   onClose: () => void;
   model: OmniModelId;
   voiceLang: VoiceLang;
+  voiceType?: VoiceType;
+  voiceRate?: number;
   userName?: string;
   userEmail?: string;
 }
@@ -28,8 +31,9 @@ export function VoiceCallModal({
   onClose,
   model,
   voiceLang,
+  voiceType = "default",
+  voiceRate = 1.0,
   userName,
-  userEmail,
 }: VoiceCallModalProps) {
   const [muted, setMuted] = useState(false);
   const [videoOn, setVideoOn] = useState(false);
@@ -90,22 +94,23 @@ export function VoiceCallModal({
 
   const speakText = (text: string) => {
     if (!activeRef.current) return;
-    const clean = text.replace(/[*_`#>-]/g, " ").slice(0, 600);
     if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(clean);
-      utter.lang = voiceLang === "ur-PK" ? "ur-PK" : "en-US";
-      utter.onend = () => {
-        if (activeRef.current && !muted) {
-          setStatus("Listening");
-          startListening();
-        }
-      };
-      utter.onerror = () => {
-        if (activeRef.current) setStatus("Ready");
-      };
+      stopOmniSpeech();
       setStatus("Speaking");
-      window.speechSynthesis.speak(utter);
+      speakOmniText(text.slice(0, 600), {
+        voiceLang,
+        voiceType,
+        voiceRate,
+        onEnd: () => {
+          if (activeRef.current && !muted) {
+            setStatus("Listening");
+            startListening();
+          }
+        },
+        onError: () => {
+          if (activeRef.current) setStatus("Ready");
+        },
+      });
     } else {
       setStatus("Ready");
     }
@@ -119,7 +124,6 @@ export function VoiceCallModal({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(userEmail ? { "x-omni-user": userEmail } : {}),
         },
         body: JSON.stringify({
           prompt: text.trim(),

@@ -9,7 +9,54 @@ export type AppView =
   | "settings"
   | "share";
 
-export type VoiceLang = "auto" | "en-US" | "ur-PK" | "en-PK";
+export type ColorTheme =
+  | "light"
+  | "dark"
+  | "ocean"
+  | "emerald"
+  | "purple"
+  | "sunset"
+  | "rose";
+
+export type VoiceLang =
+  | "auto"
+  | "en-US"
+  | "ur-PK"
+  | "en-PK"
+  | "hi-IN"
+  | "ar-SA"
+  | "pa-PK"
+  | "sd-PK"
+  | "ps-AF"
+  | "bn-BD"
+  | "es-ES"
+  | "fr-FR"
+  | "de-DE"
+  | "zh-CN"
+  | "ja-JP"
+  | "ko-KR"
+  | "ru-RU"
+  | "tr-TR"
+  | "fa-IR";
+
+export type VoiceType = "default" | "child" | "woman" | "man";
+
+export type ResponseLength = "concise" | "balanced" | "detailed";
+
+export type ReminderRecurrence = "once" | "daily" | "weekly";
+
+export interface ReminderItem {
+  id: string;
+  title: string;
+  dueAt: number; // next trigger timestamp in ms
+  recurrence: ReminderRecurrence;
+  timeOfDay: string; // HH:MM (24h local)
+  weekday?: number; // 0 = Sun .. 6 = Sat (for weekly)
+  timezone: string;
+  enabled: boolean;
+  lastTriggeredAt?: number;
+  createdAt: number;
+}
 
 export interface UserProfile {
   id: string;
@@ -69,6 +116,8 @@ export interface ChatMessage {
   places?: MapPlaceLink[];
   showNextStepLine?: boolean;
   statusText?: string;
+  loginRequired?: boolean;
+  loginAction?: "image" | "edit" | "video" | "file";
 }
 
 export interface ChatThread {
@@ -98,10 +147,16 @@ export interface LibraryItem {
 }
 
 export interface AppSettings {
-  theme: "light" | "dark";
+  theme: ColorTheme;
   model: OmniModelId;
+  languagePreference: string;
+  childMode: boolean;
+  responseLength: ResponseLength;
   voiceLang: VoiceLang;
+  voiceType: VoiceType;
+  voiceRate: number;
   voiceReplies: boolean;
+  reminderSound: boolean;
   enabledPlugins: string[];
 }
 
@@ -140,11 +195,56 @@ export const OMNI_MODELS: OmniModelOption[] = [
   },
 ];
 
+export const COLOR_THEMES: Array<{
+  id: ColorTheme;
+  label: string;
+  isDark: boolean;
+  swatch: string;
+  accent: string;
+}> = [
+  { id: "light", label: "Light", isDark: false, swatch: "#FFFFFF", accent: "#2563EB" },
+  { id: "dark", label: "Midnight", isDark: true, swatch: "#212121", accent: "#60A5FA" },
+  { id: "ocean", label: "Ocean Blue", isDark: true, swatch: "#0B192C", accent: "#38BDF8" },
+  { id: "emerald", label: "Emerald Green", isDark: true, swatch: "#091E19", accent: "#34D399" },
+  { id: "purple", label: "Royal Purple", isDark: true, swatch: "#1A102B", accent: "#C084FC" },
+  { id: "sunset", label: "Sunset Orange", isDark: false, swatch: "#FFF7ED", accent: "#EA580C" },
+  { id: "rose", label: "Rose Pink", isDark: false, swatch: "#FFF1F2", accent: "#E11D48" },
+];
+
+export const LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "auto", label: "Auto-detect (All languages)" },
+  { value: "English", label: "English" },
+  { value: "Urdu (اردو)", label: "Urdu (اردو)" },
+  { value: "Roman Urdu", label: "Roman Urdu" },
+  { value: "Hindi (हिन्दी)", label: "Hindi (हिन्दी)" },
+  { value: "Roman Hindi", label: "Roman Hindi" },
+  { value: "Arabic (العربية)", label: "Arabic (العربية)" },
+  { value: "Punjabi (ਪੰਜਾਬੀ / پنجابی)", label: "Punjabi" },
+  { value: "Sindhi (سنڌي)", label: "Sindhi" },
+  { value: "Pashto (پښتو)", label: "Pashto" },
+  { value: "Bengali (বাংলা)", label: "Bengali" },
+  { value: "Persian (فارسی)", label: "Persian (فارسی)" },
+  { value: "Turkish (Türkçe)", label: "Turkish" },
+  { value: "Spanish (Español)", label: "Spanish" },
+  { value: "French (Français)", label: "French" },
+  { value: "German (Deutsch)", label: "German" },
+  { value: "Chinese (中文)", label: "Chinese" },
+  { value: "Japanese (日本語)", label: "Japanese" },
+  { value: "Korean (한국어)", label: "Korean" },
+  { value: "Russian (Русский)", label: "Russian" },
+];
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "light",
   model: "omni-0.5",
+  languagePreference: "auto",
+  childMode: false,
+  responseLength: "balanced",
   voiceLang: "auto",
+  voiceType: "default",
+  voiceRate: 1.0,
   voiceReplies: false,
+  reminderSound: true,
   enabledPlugins: [],
 };
 

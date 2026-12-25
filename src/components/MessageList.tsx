@@ -10,15 +10,21 @@ import {
   MapPin,
   ExternalLink,
   FileText,
+  X,
 } from "lucide-react";
-import type { ChatMessage } from "../types";
+import type { ChatMessage, VoiceLang, VoiceType } from "../types";
 import { CodeBlock } from "./CodeBlock";
 import { McqQuizCard } from "./McqQuizCard";
-import { OmniLogo } from "./OmniLogo";
+import { GoogleGIcon, OmniLogo } from "./OmniLogo";
+import { speakOmniText, stopOmniSpeech } from "../utils/tts";
 
 interface MessageListProps {
   messages: ChatMessage[];
   onSaveImageToLibrary: (msg: ChatMessage) => void;
+  onOpenAuth?: (reason?: string) => void;
+  voiceLang?: VoiceLang;
+  voiceType?: VoiceType;
+  voiceRate?: number;
   readOnly?: boolean;
 }
 
@@ -45,22 +51,33 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function SpeakButton({ text }: { text: string }) {
+function SpeakButton({
+  text,
+  voiceLang = "auto",
+  voiceType = "default",
+  voiceRate = 1.0,
+}: {
+  text: string;
+  voiceLang?: VoiceLang;
+  voiceType?: VoiceType;
+  voiceRate?: number;
+}) {
   const [speaking, setSpeaking] = useState(false);
   const handle = () => {
     if (!("speechSynthesis" in window)) return;
     if (speaking) {
-      window.speechSynthesis.cancel();
+      stopOmniSpeech();
       setSpeaking(false);
       return;
     }
-    window.speechSynthesis.cancel();
-    const clean = text.replace(/```[\s\S]*?```/g, " code block ").replace(/[*_#`>]/g, " ");
-    const u = new SpeechSynthesisUtterance(clean.slice(0, 1200));
-    u.onend = () => setSpeaking(false);
-    u.onerror = () => setSpeaking(false);
     setSpeaking(true);
-    window.speechSynthesis.speak(u);
+    speakOmniText(text, {
+      voiceLang,
+      voiceType,
+      voiceRate,
+      onEnd: () => setSpeaking(false),
+      onError: () => setSpeaking(false),
+    });
   };
   return (
     <button
@@ -90,9 +107,17 @@ function downloadDataUrl(dataUrl: string, filename: string) {
 export function MessageList({
   messages,
   onSaveImageToLibrary,
+  onOpenAuth,
+  voiceLang = "auto",
+  voiceType = "default",
+  voiceRate = 1.0,
   readOnly = false,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [lightboxImage, setLightboxImage] = useState<{
+    dataUrl: string;
+    prompt: string;
+  } | null>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -195,17 +220,27 @@ export function MessageList({
                 </div>
               )}
 
-              {/* Generated / Edited image (Download + explicit Save to Library; NO auto-save) */}
+              {/* Generated / Edited image (click for full-size lightbox, Download + optional Save; NO auto-save) */}
               {msg.image && (
                 <div className="mt-2.5 max-w-md">
-                  <div className="rounded-2xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxImage({
+                        dataUrl: msg.image!.dataUrl,
+                        prompt: msg.image!.prompt,
+                      })
+                    }
+                    aria-label="View full size image"
+                    className="block w-full rounded-2xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                  >
                     <img
                       src={msg.image.dataUrl}
                       alt={msg.image.prompt}
                       referrerPolicy="no-referrer"
                       className="w-full h-auto object-cover"
                     />
-                  </div>
+                  </button>
                   <div className="mt-2 flex items-center gap-2">
                     <button
                       type="button"
@@ -241,6 +276,20 @@ export function MessageList({
                       </button>
                     )}
                   </div>
+                </div>
+              )}
+
+              {/* Prominent blue Continue with Google button when server gates an action */}
+              {msg.loginRequired && !readOnly && onOpenAuth && (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth(msg.content || "Sign in with Google to continue.")}
+                    className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors shadow-xs cursor-pointer"
+                  >
+                    <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
+                    <span>Continue with Google</span>
+                  </button>
                 </div>
               )}
 
@@ -284,7 +333,12 @@ export function MessageList({
                   {msg.content && (
                     <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                       <CopyButton text={msg.content} />
-                      <SpeakButton text={msg.content} />
+                      <SpeakButton
+                        text={msg.content}
+                        voiceLang={voiceLang}
+                        voiceType={voiceType}
+                        voiceRate={voiceRate}
+                      />
                     </div>
                   )}
                 </div>
@@ -294,6 +348,50 @@ export function MessageList({
         );
       })}
       <div ref={bottomRef} />
+
+      {/* Full-size image lightbox */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full size image"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="relative max-w-4xl max-h-[90vh] flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              aria-label="Close image preview"
+              className="absolute -top-2 -right-2 sm:top-2 sm:right-2 z-10 p-2 rounded-full bg-black/70 text-white hover:bg-black transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={lightboxImage.dataUrl}
+              alt={lightboxImage.prompt}
+              referrerPolicy="no-referrer"
+              className="max-w-full max-h-[80vh] rounded-2xl object-contain bg-zinc-950"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                downloadDataUrl(
+                  lightboxImage.dataUrl,
+                  `omni-image-${Date.now()}.png`
+                )
+              }
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-zinc-900 text-sm font-medium hover:bg-zinc-100 transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
