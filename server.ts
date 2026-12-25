@@ -1135,6 +1135,12 @@ function needsPlaceOrLocalGrounding(text: string): boolean {
   );
 }
 
+const ROMAN_URDU_STRONG_RE =
+  /\b(hai|hain|hoon|hun|hy|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhen|tumhara|tumko|tujhe|aap|aapka|aapko|apko|apka|kya|kiya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bta|batayein|bataein|karo|kro|krna|karna|krni|karni|krny|karny|kru|krun|kroon|karoon|karun|karega|krega|karein|kren|krte|karte|nhi|nahi|nahin|nahee|mujhe|mujh|mujhay|mje|mjhe|mjhy|mene|mainey|maine|hum|humein|hamain|mein|lekin|magar|bohat|bahut|boht|bht|acha|accha|achha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|meharbani|salam|assalam|pani|paani|kitna|kitni|kitne|kaun|kon|konsa|konsi|konsay|kaunsa|kaunsi|kahaan|kahan|kidhar|kab|kuch|kch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|skta|skti|skte|chahiye|chaheye|chahye|zaroor|zaroori|roz|kal|subah|shaam|raat|yaad|dilana|baje|banao|bnao|bnaya|banaya|tarjuma|tarjama|bazar|bazaar|shehar|mashoor|sahi|ghalat|galat|waghaira|wagera|pehle|phle|baad|abhi|jab|tab|agr|agar|phir|phr|sirf|srf|isliye|kyunke|kyunki|qk|waqt|wakt|paisa|paise|kaam|samajh|smjh|madad|puchna|poochna|pucho|suno|dekho|likho|parho|bhejo|lagao|lgao|hatao|htao|badlo|waqe|waqai|bilkul|asaan|asan|mushkil|matlab|mtlb|jaldi|jldi|aao|jao|dedo)\b/gi;
+
+const ROMAN_URDU_SOFT_RE =
+  /\b(pr|sy|h|me|ap|main|ko|ka|ki|ke|ne|se|bhi|hi|toh|the)\b/gi;
+
 function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "other" {
   const text = (input || "").trim();
   if (!text) return "english";
@@ -1146,11 +1152,16 @@ function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "ot
     if (/[پچژگ]/.test(text) && !/[ٹڈڑںے]/.test(text)) return "other";
     return "other";
   }
-  const hasRomanUrdu =
-    /\b(hai|hain|hoon|hun|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhara|aap|aapka|aapko|kya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bata|karo|kro|krna|karna|nhi|nahi|nahin|mujhe|mujh|mujhay|mein|aur|lekin|magar|bohat|bahut|acha|accha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|salam|pani|paani|kitna|kitni|kitne|kaun|kahaan|kahan|kab|kuch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|chahiye|zaroor|assalam|roz|kal|subah|shaam|raat|yaad|dilana|baje|banao|bnao|tarjuma|ke|ka|ki|bazar|bazaar|shehar|mashoor|famous)\b/i.test(
-      text
-    );
-  if (hasRomanUrdu) return "roman-urdu";
+  const strongMatches = text.match(ROMAN_URDU_STRONG_RE) || [];
+  const softMatches = text.match(ROMAN_URDU_SOFT_RE) || [];
+  if (strongMatches.length >= 2) return "roman-urdu";
+  if (strongMatches.length === 1 && (softMatches.length >= 1 || text.split(/\s+/).length <= 8)) {
+    return "roman-urdu";
+  }
+  if (strongMatches.length === 0 && softMatches.length >= 3) {
+    const hasEnglishGrammar = /\b(the|is|are|was|were|what|who|where|when|why|how|please|could|would|should|with|from|this|that)\b/i.test(text);
+    if (!hasEnglishGrammar) return "roman-urdu";
+  }
   const hasEnglish =
     /\b(the|is|are|was|were|what|who|where|when|why|how|tell|give|make|write|explain|you|your|me|my|i|please|can|could|would|should|this|that|about|from|with|for|in|of|and|to|translate)\b/i.test(
       text
@@ -1159,47 +1170,75 @@ function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "ot
   return "other";
 }
 
-function getRateLimitReply(latestPrompt?: string): string {
+function getFinalExhaustedReply(latestPrompt?: string): string {
   const lang = detectLanguage(latestPrompt);
   if (lang === "urdu") {
-    return "پیارے دوست، اس وقت مجھے بہت سے پیغامات موصول ہو رہے ہیں۔ برائے مہربانی تھوڑا سا انتظار کریں اور مجھ سے دوبارہ پوچھیں — مجھے آپ کی مدد کر کے خوشی ہوگی۔";
+    return "معذرت، ابھی جواب موصول نہیں ہو سکا۔ برائے مہربانی اپنا سوال دوبارہ بھیجیں۔";
   }
   if (lang === "roman-urdu") {
-    return "Pyare dost, is waqt mujhe bohat saare paighamat mil rahe hain. Meharbani karke thoda sa intezar karein aur mujh se dobara poochhein — mujhe aap ki madad kar ke khushi hogi.";
+    return "Maazrat, jawab abhi nahi aa saka. Apna sawal dobara bhej dein.";
   }
-  return "Dear friend, I am receiving many messages right now. Please wait a short moment and ask me again — I will be happy to help you.";
+  return "Sorry, I couldn't get a response right now. Please send your question again.";
+}
+
+function computeRetryDelayMs(attemptIndex: number): number {
+  const base = 220 * Math.pow(1.8, Math.max(0, attemptIndex));
+  const jitter = Math.floor(Math.random() * 140);
+  return Math.min(2500, Math.round(base + jitter));
+}
+
+function stripContinuationOverlap(alreadyEmitted: string, continuation: string): string {
+  if (!continuation) return "";
+  if (!alreadyEmitted) return continuation;
+  if (continuation.startsWith(alreadyEmitted)) {
+    return continuation.slice(alreadyEmitted.length);
+  }
+  const tailWindow = alreadyEmitted.slice(-260);
+  const maxOverlap = Math.min(tailWindow.length, continuation.length);
+  for (let len = maxOverlap; len >= 6; len--) {
+    if (continuation.startsWith(tailWindow.slice(-len))) {
+      return continuation.slice(len);
+    }
+  }
+  const trimmedCont = continuation.replace(/^\s+/, "");
+  if (trimmedCont.length < continuation.length) {
+    const maxTrimOverlap = Math.min(tailWindow.length, trimmedCont.length);
+    for (let len = maxTrimOverlap; len >= 8; len--) {
+      if (trimmedCont.startsWith(tailWindow.slice(-len))) {
+        return trimmedCont.slice(len);
+      }
+    }
+  }
+  return continuation;
 }
 
 function buildModelCandidates(primaryModel: string): string[] {
   const all = [
     primaryModel,
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
     "gemini-helium",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
     "gemini-4-hydrogen",
   ];
   return Array.from(new Set(all));
 }
 
-function isRateLimitOrUnavailableErr(err: unknown): boolean {
-  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  return (
-    msg.includes("429") ||
-    msg.includes("503") ||
-    msg.includes("resource_exhausted") ||
-    msg.includes("rate limit") ||
-    msg.includes("quota") ||
-    msg.includes("overloaded") ||
-    msg.includes("unavailable") ||
-    msg.includes("too many requests")
-  );
+function buildAttemptSchedule(candidates: string[], minAttempts = 4): string[] {
+  const schedule = [...candidates];
+  let idx = 0;
+  while (schedule.length < minAttempts && candidates.length > 0) {
+    schedule.push(candidates[idx % candidates.length]);
+    idx++;
+  }
+  return schedule;
 }
 
 function extractErrStatus(err: unknown): { status: number | null; errorStatus: string } {
   const rec = err && typeof err === "object" ? (err as Record<string, unknown>) : null;
   const status = typeof rec?.status === "number" ? rec.status : null;
   const msg = err instanceof Error ? err.message : String(err);
-  const statusMatch = msg.match(/\b(400|401|403|404|429|500|502|503|504)\b/);
+  const statusMatch = msg.match(/\b(400|401|403|404|408|409|425|429|500|502|503|504)\b/);
   const resolvedStatus = status ?? (statusMatch ? Number(statusMatch[1]) : null);
   const codeMatch = msg.match(
     /\b(INVALID_ARGUMENT|UNAUTHENTICATED|PERMISSION_DENIED|NOT_FOUND|RESOURCE_EXHAUSTED|INTERNAL|UNAVAILABLE|DEADLINE_EXCEEDED|API_KEY_INVALID)\b/
@@ -1228,10 +1267,10 @@ function detectLanguageDirective(latestPrompt?: string, languagePreference?: str
   if (!text) return "";
   const lang = detectLanguage(text);
   if (lang === "urdu") {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu script. Reply strictly in Arabic-Persian Urdu script ONLY (NEVER Devanagari/Hindi, never Roman Urdu, and do not mix in English sentences except the exact closing line when applicable).";
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu script. Reply strictly in Arabic-Persian Urdu script ONLY (NEVER Devanagari/Hindi, NEVER Roman Urdu, and do NOT mix English headings or sentences).";
   }
   if (lang === "roman-urdu") {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Roman Urdu ONLY. Every single word — including gentle de-escalation words — MUST use the Latin/English alphabet in Roman Urdu. NEVER emit even a single Arabic/Urdu-script word (like تعمیر or کوئی) and do NOT mix in English sentences (except the exact closing line when applicable).";
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Write the ENTIRE reply strictly in Roman Urdu (Latin/English alphabet) ONLY — including ALL section headings, numbered titles, bullet labels, explanations, and time expressions (e.g., 'Behtareen Waqt', 'Shaam 6 se 9 baje'). NEVER use English headings or English sentences, NEVER add English translations in brackets, NEVER write even a single Arabic/Urdu-script word (like تعمیر or کوئی), and NEVER add any closing helper line. Only essential proper nouns/app names (e.g., YouTube, YouTube Studio, Analytics, Shorts, Google Maps) may stay as names.";
   }
   if (lang === "english") {
     return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: English ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in English ONLY. Do NOT write any Roman Urdu or Urdu words.";
@@ -1664,6 +1703,7 @@ async function startServer() {
     };
 
     const userKey = getWorkspaceKey(req);
+    let credited = false;
     const {
       prompt = "",
       message = "",
@@ -1676,9 +1716,11 @@ async function startServer() {
       childMode: childModeFlag = false,
       responseLength = "balanced",
       memoryContext = "",
+      continuationPrefix = "",
     } = req.body ?? {};
 
     const cleanPrompt = String(prompt || message || "").trim();
+    const cleanContinuationPrefix = typeof continuationPrefix === "string" ? continuationPrefix : "";
     const firstName =
       typeof userName === "string" && userName.trim()
         ? userName.trim().split(" ")[0]
@@ -2110,15 +2152,20 @@ async function startServer() {
             }
           }
           const places = Array.from(placesByUrl.values()).slice(0, 6);
-          const newCredits = deductCredits(userKey, 5);
+          let newCredits: number | null = null;
+          if (text && !credited) {
+            credited = true;
+            newCredits = deductCredits(userKey, 5);
+          }
           sendEvent({ type: "delta", text });
           if (places.length > 0) {
             sendEvent({ type: "places", places });
           }
           sendEvent({
             type: "done",
+            text,
             showNextStepLine: false,
-            creditDeducted: 5,
+            creditDeducted: credited ? 5 : 0,
             credits: newCredits,
           });
           res.end();
@@ -2128,22 +2175,41 @@ async function startServer() {
         }
       }
 
-      // Stream text response with immediate multi-model fallback on 429/503/404 BEFORE any chunk is emitted
-      const primaryChatModel = useSearch ? "gemini-helium" : geminiModel;
+      // Stream text response with silent exponential backoff + jitter + model fallback (>=4 attempts) & partial continuation
+      const primaryChatModel = useSearch && !cleanContinuationPrefix ? "gemini-helium" : geminiModel;
       const modelCandidates = buildModelCandidates(primaryChatModel);
+      const attemptSchedule = buildAttemptSchedule(modelCandidates, 4);
 
-      let emittedAny = false;
-      let sawRateLimit = false;
-      let lastErr: unknown = null;
+      let emittedText = "";
+      let completedCleanly = false;
+      let searchEnabled = useSearch && !cleanContinuationPrefix;
 
-      for (let i = 0; i < modelCandidates.length; i++) {
-        const candidateModel = modelCandidates[i];
-        const hasNextCandidate = i < modelCandidates.length - 1;
-        const allowSearch = useSearch && candidateModel === "gemini-helium";
+      const buildEffectiveInput = (prefix: string) => {
+        if (!prefix) return inputPayload;
+        const tail = prefix.slice(-3000);
+        if (typeof inputPayload === "string") {
+          return `${inputPayload}\n\n[Already written partial reply — DO NOT repeat this]:\n${tail}\n\nContinue strictly from the exact point where your partial reply stopped, in the exact same language and script, outputting ONLY the missing continuation.`;
+        }
+        return [
+          ...inputPayload,
+          {
+            type: "text",
+            text: `\n[Already written partial reply — DO NOT repeat this]:\n${tail}\n\nContinue strictly from the exact point where your partial reply stopped, outputting ONLY the missing continuation.`,
+          },
+        ];
+      };
 
+      for (let i = 0; i < attemptSchedule.length; i++) {
+        const candidateModel = attemptSchedule[i];
+        if (i > 0) {
+          await new Promise((r) => setTimeout(r, computeRetryDelayMs(i - 1)));
+        }
+
+        const allowSearch = searchEnabled && candidateModel === "gemini-helium";
+        const activePrefix = cleanContinuationPrefix + emittedText;
         const streamConfig: Record<string, unknown> = {
           model: candidateModel,
-          input: inputPayload,
+          input: buildEffectiveInput(activePrefix),
           system_instruction: systemInstruction,
           stream: true,
           store: false,
@@ -2155,9 +2221,38 @@ async function startServer() {
           streamConfig.tools = [{ type: "google_search" }];
         }
 
+        const sanitizer = createStreamSanitizer();
+        let attemptEmitted = "";
+        let overlapResolved = !activePrefix;
+        let preOverlapBuf = "";
+        let streamErrored = false;
+
+        const emitClean = (rawChunk: string) => {
+          if (!overlapResolved) {
+            preOverlapBuf += rawChunk;
+            if (preOverlapBuf.length < 48) return;
+            const deduped = stripContinuationOverlap(activePrefix, preOverlapBuf);
+            overlapResolved = true;
+            preOverlapBuf = "";
+            if (!deduped) return;
+            rawChunk = deduped;
+          }
+          const clean = sanitizer.push(rawChunk);
+          if (clean) {
+            attemptEmitted += clean;
+            emittedText += clean;
+            sendEvent({ type: "delta", text: clean });
+          }
+        };
+
         try {
-          const sanitizer = createStreamSanitizer();
-          const stream = await ai.interactions.create(streamConfig as never);
+          const streamPromise = ai.interactions.create(streamConfig as never);
+          const stream = await Promise.race([
+            streamPromise,
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error("ATTEMPT_TIMEOUT")), 20000)
+            ),
+          ]);
           for await (const event of stream as unknown as AsyncIterable<Record<string, unknown>>) {
             if (
               event.event_type === "step.delta" &&
@@ -2166,93 +2261,119 @@ async function startServer() {
             ) {
               const delta = event.delta as Record<string, unknown>;
               if (delta.type === "text" && typeof delta.text === "string" && delta.text) {
-                const clean = sanitizer.push(delta.text);
-                if (clean) {
-                  emittedAny = true;
-                  sendEvent({ type: "delta", text: clean });
-                }
+                emitClean(delta.text);
+              }
+            }
+          }
+          if (!overlapResolved && preOverlapBuf) {
+            const deduped = stripContinuationOverlap(activePrefix, preOverlapBuf);
+            overlapResolved = true;
+            if (deduped) {
+              const clean = sanitizer.push(deduped);
+              if (clean) {
+                attemptEmitted += clean;
+                emittedText += clean;
+                sendEvent({ type: "delta", text: clean });
               }
             }
           }
           const tail = sanitizer.flush();
           if (tail) {
-            emittedAny = true;
+            attemptEmitted += tail;
+            emittedText += tail;
             sendEvent({ type: "delta", text: tail });
           }
 
-          if (emittedAny) {
+          if (attemptEmitted.trim().length > 0) {
+            completedCleanly = true;
             break;
           }
 
-          // Silent non-streaming retry on same candidate only if stream yielded zero chunks
-          const fallbackConfig = { ...streamConfig, stream: false };
-          const fallbackInteraction = await ai.interactions.create(fallbackConfig as never);
-          const fallbackText = sanitizeModelText(fallbackInteraction.output_text ?? "");
-          if (fallbackText) {
-            emittedAny = true;
-            sendEvent({ type: "delta", text: fallbackText });
+          // Stream returned empty: try non-streaming on same candidate silently
+          const fallbackInteraction = await ai.interactions.create({
+            ...streamConfig,
+            stream: false,
+          } as never);
+          const rawFallback = sanitizeModelText(fallbackInteraction.output_text ?? "");
+          const dedupedFallback = activePrefix
+            ? stripContinuationOverlap(activePrefix, rawFallback)
+            : rawFallback;
+          const cleanFallback = sanitizeModelText(dedupedFallback).trim();
+          if (cleanFallback) {
+            emittedText += cleanFallback;
+            sendEvent({ type: "delta", text: cleanFallback });
+            completedCleanly = true;
             break;
           }
         } catch (candidateErr: unknown) {
-          lastErr = candidateErr;
-          if (emittedAny) {
-            // Never retry another model after partial streaming (avoid duplicate text)
-            break;
+          streamErrored = true;
+          if (!overlapResolved && preOverlapBuf) {
+            const deduped = stripContinuationOverlap(activePrefix, preOverlapBuf);
+            if (deduped) {
+              const clean = sanitizer.push(deduped);
+              if (clean) {
+                attemptEmitted += clean;
+                emittedText += clean;
+                sendEvent({ type: "delta", text: clean });
+              }
+            }
+          }
+          const tail = sanitizer.flush();
+          if (tail) {
+            attemptEmitted += tail;
+            emittedText += tail;
+            sendEvent({ type: "delta", text: tail });
+          }
+          if (allowSearch && !emittedText) {
+            searchEnabled = false;
           }
           const { status, errorStatus } = extractErrStatus(candidateErr);
-          console.error("[omni/chat] model failed", {
+          console.error("[omni/chat] attempt failed; continuing silently", {
+            attempt: i + 1,
             model: candidateModel,
             status: status ?? 0,
             errorStatus,
+            partialChars: emittedText.length,
           });
-          if (isRateLimitOrUnavailableErr(candidateErr)) {
-            sawRateLimit = true;
-          }
-          // Fall back immediately on ANY error before any chunk is streamed
-          if (hasNextCandidate) {
+          if (emittedText.trim().length > 0 && streamErrored) {
+            // Switch smoothly into continuation mode on next attempt without duplicating emittedText
             continue;
           }
-          throw candidateErr;
         }
       }
 
-      if (emittedAny) {
-        const cost = omniModel === "omni-1.2" ? 10 : omniModel === "omni-0.5" ? 3 : 1;
-        const newCredits = deductCredits(userKey, cost);
+      const finalClean = sanitizeModelText(emittedText).trim();
+      if (finalClean || completedCleanly || cleanContinuationPrefix) {
+        let newCredits: number | null = null;
+        let cost = 0;
+        if ((finalClean || cleanContinuationPrefix) && !credited && !cleanContinuationPrefix) {
+          cost = omniModel === "omni-1.2" ? 10 : omniModel === "omni-0.5" ? 3 : 1;
+          credited = true;
+          newCredits = deductCredits(userKey, cost);
+        }
         sendEvent({
           type: "done",
+          text: finalClean,
           showNextStepLine: false,
           creditDeducted: cost,
           credits: newCredits,
         });
-      } else if (sawRateLimit) {
-        const busyMsg = getRateLimitReply(cleanPrompt);
-        sendEvent({ type: "delta", text: busyMsg });
-        sendEvent({ type: "done", text: busyMsg, showNextStepLine: false, creditDeducted: 0 });
-      } else if (lastErr) {
-        throw lastErr;
       } else {
-        // Never deduct credits on failure; give calm, helpful response
+        const exhaustedMsg = getFinalExhaustedReply(cleanPrompt);
+        sendEvent({ type: "delta", text: exhaustedMsg });
         sendEvent({
-          type: "delta",
-          text: "I took a moment too long on that one. Please try sending your message again—no credits were deducted.",
+          type: "done",
+          text: exhaustedMsg,
+          showNextStepLine: false,
+          creditDeducted: 0,
         });
-        sendEvent({ type: "done", showNextStepLine: false, creditDeducted: 0 });
       }
       res.end();
     } catch (err: unknown) {
       console.error("Chat error:", err);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      let friendly =
-        "Omni hit a brief connection bump and retried automatically. Please try again—no credits were deducted.";
-      if (isRateLimitOrUnavailableErr(err)) {
-        friendly = getRateLimitReply(cleanPrompt);
-      } else if (errMsg.includes("API_KEY_INVALID") || errMsg.includes("PERMISSION_DENIED")) {
-        friendly =
-          "Omni couldn't reach the AI service right now. Please check your configuration in Settings > Secrets. No credits were deducted.";
-      }
-      sendEvent({ type: "delta", text: friendly });
-      sendEvent({ type: "done", showNextStepLine: false, creditDeducted: 0 });
+      const exhaustedMsg = getFinalExhaustedReply(cleanPrompt);
+      sendEvent({ type: "delta", text: exhaustedMsg });
+      sendEvent({ type: "done", text: exhaustedMsg, showNextStepLine: false, creditDeducted: 0 });
       res.end();
     }
   });

@@ -77,6 +77,10 @@ import {
   saveImageLimit,
   type ImageLimitState,
 } from "./utils/imageLimit";
+import {
+  getLocalizedChatFallback,
+  streamChatWithRetry,
+} from "./utils/chatStream";
 
 interface StoredSession {
   profile: UserProfile;
@@ -197,6 +201,7 @@ export default function App() {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const pendingRequestRef = useRef<PendingRequest | null>(null);
+  const serverStateAvailableRef = useRef<boolean | null>(null);
 
   const [sharedSnapshot, setSharedSnapshot] = useState<ShareSnapshot | null>(null);
   const [reminders, setReminders] = useState<ReminderItem[]>(() => loadReminders());
@@ -373,7 +378,13 @@ export default function App() {
       ? { Authorization: `Bearer ${token}` }
       : {};
     fetch("/api/state", { headers })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        const isJson =
+          r.ok &&
+          (r.headers.get("content-type") || "").toLowerCase().includes("application/json");
+        serverStateAvailableRef.current = isJson;
+        return isJson ? r.json() : null;
+      })
       .then((data) => {
         if (!data) return;
         if (data.profile && token && sessionExpiresAt > Date.now()) {
@@ -397,7 +408,9 @@ export default function App() {
           saveJson(STORAGE_KEYS.settings, merged);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        serverStateAvailableRef.current = false;
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, idToken]);
 
@@ -420,42 +433,50 @@ export default function App() {
   const persistChats = (next: ChatThread[]) => {
     setChats(next);
     saveJson(STORAGE_KEYS.chats, next);
-    fetch("/api/state/chats", {
-      method: "PUT",
-      headers: buildAuthHeaders(true),
-      body: JSON.stringify({ chats: next }),
-    }).catch(() => {});
+    if (serverStateAvailableRef.current) {
+      fetch("/api/state/chats", {
+        method: "PUT",
+        headers: buildAuthHeaders(true),
+        body: JSON.stringify({ chats: next }),
+      }).catch(() => {});
+    }
   };
 
   const persistProjects = (next: ProjectItem[]) => {
     setProjects(next);
     saveJson(STORAGE_KEYS.projects, next);
-    fetch("/api/state/projects", {
-      method: "PUT",
-      headers: buildAuthHeaders(true),
-      body: JSON.stringify({ projects: next }),
-    }).catch(() => {});
+    if (serverStateAvailableRef.current) {
+      fetch("/api/state/projects", {
+        method: "PUT",
+        headers: buildAuthHeaders(true),
+        body: JSON.stringify({ projects: next }),
+      }).catch(() => {});
+    }
   };
 
   const persistLibrary = (next: LibraryItem[]) => {
     setLibrary(next);
     saveJson(STORAGE_KEYS.library, next);
-    fetch("/api/state/library", {
-      method: "PUT",
-      headers: buildAuthHeaders(true),
-      body: JSON.stringify({ library: next }),
-    }).catch(() => {});
+    if (serverStateAvailableRef.current) {
+      fetch("/api/state/library", {
+        method: "PUT",
+        headers: buildAuthHeaders(true),
+        body: JSON.stringify({ library: next }),
+      }).catch(() => {});
+    }
   };
 
   const updateSettings = (patch: Partial<AppSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
       saveJson(STORAGE_KEYS.settings, next);
-      fetch("/api/state/settings", {
-        method: "PUT",
-        headers: buildAuthHeaders(true),
-        body: JSON.stringify({ settings: next }),
-      }).catch(() => {});
+      if (serverStateAvailableRef.current) {
+        fetch("/api/state/settings", {
+          method: "PUT",
+          headers: buildAuthHeaders(true),
+          body: JSON.stringify({ settings: next }),
+        }).catch(() => {});
+      }
       return next;
     });
   };
@@ -706,23 +727,70 @@ export default function App() {
     }));
 
     try {
-      const resp = await fetch("/api/image", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          prompt: imgPrompt,
-          aspectRatio: imgPrompt.toLowerCase().includes("banner") || imgPrompt.toLowerCase().includes("thumbnail") ? "16:9" : imgPrompt.toLowerCase().includes("poster") ? "3:4" : "1:1",
-        }),
-      });
-      const data = await resp.json();
+      let resp: Response | null = null;
+      let data: Record<string, unknown> = {};
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          resp = await fetch("/api/image", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              prompt: imgPrompt,
+              aspectRatio:
+                imgPrompt.toLowerCase().includes("banner") ||
+                imgPrompt.toLowerCase().includes("thumbnail")
+                  ? "16:9"
+                  : imgPrompt.toLowerCase().includes("poster")
+                  ? "3:4"
+                  : "1:1",
+            }),
+          });
+          data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+          if (
+            resp.ok ||
+            resp.status === 401 ||
+            resp.status === 429 ||
+            data?.loginRequired ||
+            data?.imageLimited
+          ) {
+            break;
+          }
+          if (attempt === 0 && (resp.status >= 500 || resp.status === 408)) {
+            await new Promise((r) => setTimeout(r, 350));
+            continue;
+          }
+          break;
+        } catch (err) {
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 350));
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      if (!resp) {
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: "Could not create that image right now. Please try again.",
+          showNextStepLine: false,
+        }));
+        return;
+      }
+
       if (resp.status === 401 || data?.loginRequired) {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: data?.error || data?.message || "I can create or edit that image/poster for you! Please log in with Google first, and then I will generate it right away.",
+          content: String(
+            data?.error ||
+              data?.message ||
+              "I can create or edit that image/poster for you! Please log in with Google first, and then I will generate it right away."
+          ),
           loginRequired: true,
           loginAction: "image",
           showNextStepLine: false,
@@ -738,24 +806,24 @@ export default function App() {
         const limitState: ImageLimitState = {
           limitedUntil,
           isEstimated: Boolean(data?.isEstimated ?? true),
-          reason: data?.error,
-          errorStatus: data?.errorStatus,
+          reason: typeof data?.error === "string" ? data.error : undefined,
+          errorStatus: data?.errorStatus != null ? String(data.errorStatus) : undefined,
           setAt: Date.now(),
         };
         persistImageLimit(limitState);
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: data?.error || buildImageLimitReply(limitState, imgPrompt),
+          content: String(data?.error || buildImageLimitReply(limitState, imgPrompt)),
           showNextStepLine: false,
         }));
         return;
       }
-      if (!resp.ok || !data.dataUrl) {
+      if (!resp.ok || typeof data.dataUrl !== "string" || !data.dataUrl) {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: data.error || "Could not create that image right now. No credits were deducted.",
+          content: String(data.error || "Could not create that image right now. Please try again."),
           showNextStepLine: false,
         }));
         return;
@@ -769,10 +837,10 @@ export default function App() {
         statusText: undefined,
         content: "",
         image: {
-          dataUrl: data.dataUrl,
-          mimeType: data.mimeType || "image/png",
+          dataUrl: data.dataUrl as string,
+          mimeType: typeof data.mimeType === "string" ? data.mimeType : "image/png",
           prompt: imgPrompt,
-          aspectRatio: data.aspectRatio,
+          aspectRatio: typeof data.aspectRatio === "string" ? data.aspectRatio : undefined,
           savedToLibrary: false,
         },
         showNextStepLine: false,
@@ -781,7 +849,8 @@ export default function App() {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
-        content: "Image generation hit a brief pause. No credits were deducted.",
+        content: "Could not create that image right now. Please try again.",
+        showNextStepLine: false,
       }));
     }
   };
@@ -1074,15 +1143,17 @@ export default function App() {
     }
 
     const activeToken = overrideToken ?? getValidIdToken();
+    let streamedAccumulated = "";
     try {
-      const resp = await fetch("/api/chat", {
-        method: "POST",
+      const result = await streamChatWithRetry({
+        url: "/api/chat",
         headers: {
-          "Content-Type": "application/json",
           ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
         },
         signal: controller.signal,
-        body: JSON.stringify({
+        maxAttempts: 3,
+        attemptTimeoutMs: 28_000,
+        body: {
           prompt: text,
           history: existingHistory,
           attachments: sentAtts,
@@ -1094,150 +1165,166 @@ export default function App() {
           memoryContext: formatMemoriesForPrompt(memories),
           enabledTools: customTools.filter((t) => t.enabled).map((t) => t.name),
           location,
-        }),
-      });
-
-      const reader = resp.body?.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let accumulated = "";
-      let receivedImage = false;
-
-      if (reader) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const ev = JSON.parse(line);
-              if (ev.type === "status" && ev.text) {
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  statusText: ev.text,
-                }));
-              } else if (ev.type === "delta" && ev.text) {
-                accumulated += ev.text;
-                const snapshot = accumulated;
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  statusText: undefined,
-                  content: snapshot,
-                }));
-              } else if (ev.type === "image" && ev.dataUrl) {
-                receivedImage = true;
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  statusText: undefined,
-                  image: {
-                    dataUrl: ev.dataUrl,
-                    mimeType: ev.mimeType || "image/png",
-                    prompt: ev.alt || text || "Omni image",
-                    edited: Boolean(ev.edited),
-                    savedToLibrary: false,
-                  },
-                }));
-              } else if (ev.type === "login_required") {
-                const msgText =
-                  ev.message ||
-                  ev.text ||
-                  "Please sign in with Google to use this feature. Plain text chat stays free anytime.";
-                pendingRequestRef.current = { text, attachments: sentAtts };
-                if (activeToken && getValidIdToken() === activeToken && !overrideToken) {
-                  clearSession();
-                }
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  statusText: undefined,
-                  content: msgText,
-                  loginRequired: true,
-                  loginAction: ev.action,
-                  showNextStepLine: false,
-                }));
-                setAuthReason(msgText);
-                setAuthOpen(true);
-              } else if (ev.type === "image_limit") {
-                const limitedUntil =
-                  typeof ev.limitedUntil === "number"
-                    ? ev.limitedUntil
-                    : Date.now() + 24 * 60 * 60 * 1000;
-                const nextLimit: ImageLimitState = {
-                  limitedUntil,
-                  isEstimated: Boolean(ev.isEstimated ?? true),
-                  reason: ev.message || ev.text,
-                  errorStatus: ev.errorStatus,
-                  setAt: Date.now(),
-                };
-                persistImageLimit(nextLimit);
-                const msgText =
-                  ev.message || ev.text || buildImageLimitReply(nextLimit, text);
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  statusText: undefined,
-                  content: msgText,
-                  showNextStepLine: false,
-                }));
-              } else if (ev.type === "mcq" && ev.mcq) {
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  statusText: undefined,
-                  content: ev.text || "",
-                  mcq: ev.mcq,
-                }));
-              } else if (ev.type === "places" && Array.isArray(ev.places)) {
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  places: ev.places,
-                }));
-              } else if (ev.type === "trigger_image" && ev.prompt) {
-                pendingRequestRef.current = { text, attachments: sentAtts };
-                await triggerInlineImage(chatId, assistantId, ev.prompt, activeToken);
-              } else if (ev.type === "done") {
-                if (typeof ev.credits === "number" && user && activeToken && sessionExpiresAt > Date.now()) {
-                  const nextUser = { ...user, credits: ev.credits };
-                  persistSession(nextUser, activeToken, sessionExpiresAt);
-                }
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  statusText: undefined,
-                  content:
-                    receivedImage && !accumulated && typeof ev.text === "string"
-                      ? ev.text
-                      : m.content,
-                  showNextStepLine: false,
-                }));
-              }
-            } catch {
-              // ignore malformed stream line
+        },
+        callbacks: {
+          onStatus: (statusStr) => {
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              statusText: statusStr,
+            }));
+          },
+          onDelta: (_delta, fullText) => {
+            streamedAccumulated = fullText;
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              statusText: undefined,
+              content: fullText,
+            }));
+          },
+          onImage: (ev) => {
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              statusText: undefined,
+              image: {
+                dataUrl: ev.dataUrl,
+                mimeType: ev.mimeType || "image/png",
+                prompt: ev.alt || text || "Omni image",
+                edited: Boolean(ev.edited),
+                savedToLibrary: false,
+              },
+            }));
+          },
+          onLoginRequired: (ev) => {
+            const msgText =
+              ev.message ||
+              "Please sign in with Google to use this feature. Plain text chat stays free anytime.";
+            pendingRequestRef.current = { text, attachments: sentAtts };
+            if (activeToken && getValidIdToken() === activeToken && !overrideToken) {
+              clearSession();
             }
-          }
-        }
-      }
-
-      if (accumulated) {
-        speakIfEnabled(accumulated);
-      }
-
-      // Sync latest chats to server store
-      setChats((latest) => {
-        fetch("/api/state/chats", {
-          method: "PUT",
-          headers: buildAuthHeaders(true),
-          body: JSON.stringify({ chats: latest }),
-        }).catch(() => {});
-        return latest;
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              statusText: undefined,
+              content: msgText,
+              loginRequired: true,
+              loginAction:
+                ev.action === "image" ||
+                ev.action === "edit" ||
+                ev.action === "video" ||
+                ev.action === "file"
+                  ? ev.action
+                  : undefined,
+              showNextStepLine: false,
+            }));
+            setAuthReason(msgText);
+            setAuthOpen(true);
+          },
+          onImageLimit: (ev) => {
+            const limitedUntil =
+              typeof ev.limitedUntil === "number"
+                ? ev.limitedUntil
+                : Date.now() + 24 * 60 * 60 * 1000;
+            const nextLimit: ImageLimitState = {
+              limitedUntil,
+              isEstimated: Boolean(ev.isEstimated ?? true),
+              reason: ev.message,
+              errorStatus: ev.errorStatus != null ? String(ev.errorStatus) : undefined,
+              setAt: Date.now(),
+            };
+            persistImageLimit(nextLimit);
+            const msgText = ev.message || buildImageLimitReply(nextLimit, text);
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              statusText: undefined,
+              content: msgText,
+              showNextStepLine: false,
+            }));
+          },
+          onMcq: (ev) => {
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              statusText: undefined,
+              content: ev.text || "",
+              mcq: ev.mcq as ChatMessage["mcq"],
+            }));
+          },
+          onPlaces: (places) => {
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              places: places as ChatMessage["places"],
+            }));
+          },
+          onTriggerImage: async (imgPrompt) => {
+            pendingRequestRef.current = { text, attachments: sentAtts };
+            await triggerInlineImage(chatId, assistantId, imgPrompt, activeToken);
+          },
+          onDone: (ev) => {
+            if (
+              typeof ev.credits === "number" &&
+              user &&
+              activeToken &&
+              sessionExpiresAt > Date.now()
+            ) {
+              const nextUser = { ...user, credits: ev.credits };
+              persistSession(nextUser, activeToken, sessionExpiresAt);
+            }
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              statusText: undefined,
+              content:
+                !streamedAccumulated && typeof ev.text === "string" && ev.text
+                  ? ev.text
+                  : m.content,
+              showNextStepLine: false,
+            }));
+          },
+        },
       });
-    } catch (err: unknown) {
-      if ((err as { name?: string })?.name !== "AbortError") {
+
+      const finalText = result.text || streamedAccumulated;
+      if (
+        !finalText &&
+        !result.receivedImage &&
+        !result.sawTerminalEvent &&
+        !result.aborted
+      ) {
+        const localized = getLocalizedChatFallback(text, settings.languagePreference || "auto");
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content:
-            m.content ||
-            "Connection paused briefly. Please try again—no credits were deducted.",
+          content: m.content || localized,
+          showNextStepLine: false,
+        }));
+      } else {
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          showNextStepLine: false,
+        }));
+      }
+
+      if (finalText) {
+        speakIfEnabled(finalText);
+      }
+
+      if (serverStateAvailableRef.current) {
+        setChats((latest) => {
+          fetch("/api/state/chats", {
+            method: "PUT",
+            headers: buildAuthHeaders(true),
+            body: JSON.stringify({ chats: latest }),
+          }).catch(() => {});
+          return latest;
+        });
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name !== "AbortError") {
+        const localized = getLocalizedChatFallback(text, settings.languagePreference || "auto");
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: m.content || localized,
+          showNextStepLine: false,
         }));
       } else {
         updateAssistantMessage(chatId, assistantId, (m) => ({
@@ -1832,7 +1919,11 @@ export default function App() {
         voiceLang={settings.voiceLang}
         voiceType={settings.voiceType || "default"}
         voiceRate={settings.voiceRate ?? 1.0}
+        languagePreference={settings.languagePreference || "auto"}
+        childMode={Boolean(settings.childMode)}
+        responseLength={settings.responseLength || "balanced"}
         userName={user?.name}
+        idToken={getValidIdToken()}
       />
 
       {/* In-app Reminder Alert Banner */}

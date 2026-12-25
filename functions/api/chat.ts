@@ -42,6 +42,7 @@ interface IncomingChatBody {
   responseLength?: string;
   memoryContext?: string;
   enabledTools?: string[];
+  continuationPrefix?: string;
 }
 
 interface GeminiPart {
@@ -130,6 +131,79 @@ function errorNdjson(message: string, request: Request): Response {
     ],
     request
   );
+}
+
+export interface ChatRuntimeDeps {
+  fetchFn?: typeof fetch;
+  sleepFn?: (ms: number) => Promise<void>;
+  attemptTimeoutMs?: number;
+}
+
+const DEFAULT_SLEEP = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+const TRANSIENT_HTTP_STATUSES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
+
+function isRetryableOrFallbackStatus(status: number, errorStatus: string): boolean {
+  if (TRANSIENT_HTTP_STATUSES.has(status) || status === 400 || status === 403 || status === 404) {
+    return true;
+  }
+  const m = errorStatus.toLowerCase();
+  return (
+    m.includes("resource_exhausted") ||
+    m.includes("rate_limit") ||
+    m.includes("quota") ||
+    m.includes("unavailable") ||
+    m.includes("overloaded") ||
+    m.includes("deadline_exceeded") ||
+    m.includes("internal")
+  );
+}
+
+function computeRetryDelayMs(attemptIndex: number, retryAfterHeader?: string | null): number {
+  const MAX_RETRY_DELAY = 2500;
+  if (retryAfterHeader && retryAfterHeader.trim()) {
+    const val = retryAfterHeader.trim();
+    if (/^\d+$/.test(val)) {
+      return Math.min(MAX_RETRY_DELAY, Math.max(150, Number(val) * 1000));
+    }
+    const parsedDate = Date.parse(val);
+    if (Number.isFinite(parsedDate) && parsedDate > Date.now()) {
+      return Math.min(MAX_RETRY_DELAY, Math.max(150, parsedDate - Date.now()));
+    }
+  }
+  const base = 220 * Math.pow(1.8, Math.max(0, attemptIndex));
+  const jitter = Math.floor(Math.random() * 140);
+  return Math.min(MAX_RETRY_DELAY, Math.round(base + jitter));
+}
+
+export function stripContinuationOverlap(alreadyEmitted: string, continuation: string): string {
+  if (!continuation) return "";
+  if (!alreadyEmitted) return continuation;
+  if (continuation.startsWith(alreadyEmitted)) {
+    return continuation.slice(alreadyEmitted.length);
+  }
+  const tailWindow = alreadyEmitted.slice(-260);
+  const maxOverlap = Math.min(tailWindow.length, continuation.length);
+  for (let len = maxOverlap; len >= 6; len--) {
+    const suffix = tailWindow.slice(-len);
+    if (continuation.startsWith(suffix)) {
+      return continuation.slice(len);
+    }
+  }
+  // Also handle whitespace/newline boundary overlap
+  const trimmedCont = continuation.replace(/^\s+/, "");
+  const leadingWsLen = continuation.length - trimmedCont.length;
+  if (leadingWsLen > 0) {
+    const maxTrimOverlap = Math.min(tailWindow.length, trimmedCont.length);
+    for (let len = maxTrimOverlap; len >= 8; len--) {
+      const suffix = tailWindow.slice(-len);
+      if (trimmedCont.startsWith(suffix)) {
+        return trimmedCont.slice(len);
+      }
+    }
+  }
+  return continuation;
 }
 
 function normalizeSimpleText(input: string): string {
@@ -605,7 +679,6 @@ function isChildModeActive(text: string, flag?: boolean): boolean {
 
 const PUBLIC_GEMINI_CHAIN = [
   "gemini-flash-lite-latest",
-  "gemini-3.5-flash-lite",
   "gemini-2.5-flash-lite",
   "gemini-2.5-flash",
   "gemini-2.0-flash",
@@ -946,7 +1019,7 @@ function resolveModel(requested?: string): string {
   const clean = (requested || "").trim();
   switch (clean) {
     case "omni-1.2":
-      return "gemini-3.5-flash-lite";
+      return "gemini-2.5-flash";
     case "omni-0.1":
     case "omni-0.5":
     case "":
@@ -969,7 +1042,13 @@ function isTranslationRequest(input?: string): boolean {
   );
 }
 
-function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "other" {
+const ROMAN_URDU_STRONG_RE =
+  /\b(hai|hain|hoon|hun|hy|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhen|tumhara|tumko|tujhe|aap|aapka|aapko|apko|apka|kya|kiya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bta|batayein|bataein|karo|kro|krna|karna|krni|karni|krny|karny|kru|krun|kroon|karoon|karun|karega|krega|karein|kren|krte|karte|nhi|nahi|nahin|nahee|mujhe|mujh|mujhay|mje|mjhe|mjhy|mene|mainey|maine|hum|humein|hamain|mein|lekin|magar|bohat|bahut|boht|bht|acha|accha|achha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|meharbani|salam|assalam|pani|paani|kitna|kitni|kitne|kaun|kon|konsa|konsi|konsay|kaunsa|kaunsi|kahaan|kahan|kidhar|kab|kuch|kch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|skta|skti|skte|chahiye|chaheye|chahye|zaroor|zaroori|roz|kal|subah|shaam|raat|yaad|dilana|baje|banao|bnao|bnaya|banaya|tarjuma|tarjama|bazar|bazaar|shehar|mashoor|sahi|ghalat|galat|waghaira|wagera|pehle|phle|baad|abhi|jab|tab|agr|agar|phir|phr|sirf|srf|isliye|kyunke|kyunki|qk|waqt|wakt|paisa|paise|kaam|samajh|smjh|madad|puchna|poochna|pucho|suno|dekho|likho|parho|bhejo|lagao|lgao|hatao|htao|badlo|waqe|waqai|bilkul|asaan|asan|mushkil|matlab|mtlb|jaldi|jldi|aao|jao|dedo)\b/gi;
+
+const ROMAN_URDU_SOFT_RE =
+  /\b(pr|sy|h|me|ap|main|ko|ka|ki|ke|ne|se|bhi|hi|toh|the)\b/gi;
+
+export function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "other" {
   const text = (input || "").trim();
   if (!text) return "english";
   if (/[\u0900-\u097F\u0980-\u09FF\u0A00-\u0A7F\u3040-\u30FF\uAC00-\uD7AF\u4E00-\u9FFF\u0400-\u04FF]/.test(text)) {
@@ -980,11 +1059,16 @@ function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "ot
     if (/[پچژگ]/.test(text) && !/[ٹڈڑںے]/.test(text)) return "other"; // Persian
     return "other"; // Arabic / Sindhi / Pashto handled strictly by script directive
   }
-  const hasRomanUrdu =
-    /\b(hai|hain|hoon|hun|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhara|aap|aapka|aapko|kya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bata|karo|kro|krna|karna|nhi|nahi|nahin|mujhe|mujh|mujhay|mein|aur|lekin|magar|bohat|bahut|acha|accha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|salam|pani|paani|kitna|kitni|kitne|kaun|kahaan|kahan|kab|kuch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|chahiye|zaroor|assalam|roz|kal|subah|shaam|raat|yaad|dilana|baje|banao|bnao|tarjuma|ke|ka|ki|mein|bazar|bazaar|shehar|mashoor|famous)\b/i.test(
-      text
-    );
-  if (hasRomanUrdu) return "roman-urdu";
+  const strongMatches = text.match(ROMAN_URDU_STRONG_RE) || [];
+  const softMatches = text.match(ROMAN_URDU_SOFT_RE) || [];
+  if (strongMatches.length >= 2) return "roman-urdu";
+  if (strongMatches.length === 1 && (softMatches.length >= 1 || text.split(/\s+/).length <= 8)) {
+    return "roman-urdu";
+  }
+  if (strongMatches.length === 0 && softMatches.length >= 3) {
+    const hasEnglishGrammar = /\b(the|is|are|was|were|what|who|where|when|why|how|please|could|would|should|with|from|this|that)\b/i.test(text);
+    if (!hasEnglishGrammar) return "roman-urdu";
+  }
   const hasEnglish =
     /\b(the|is|are|was|were|what|who|where|when|why|how|tell|give|make|write|explain|you|your|me|my|i|please|can|could|would|should|this|that|about|from|with|for|in|of|and|to|translate)\b/i.test(
       text
@@ -993,19 +1077,29 @@ function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "ot
   return "other";
 }
 
-function getRateLimitReply(latestPrompt?: string): string {
+export function getFinalExhaustedReply(latestPrompt?: string): string {
   const lang = detectLanguage(latestPrompt);
   if (lang === "urdu") {
-    return "پیارے دوست، اس وقت مجھے بہت سے پیغامات موصول ہو رہے ہیں۔ برائے مہربانی تھوڑا سا انتظار کریں اور مجھ سے دوبارہ پوچھیں — مجھے آپ کی مدد کر کے خوشی ہوگی۔";
+    return "معذرت، ابھی جواب موصول نہیں ہو سکا۔ برائے مہربانی اپنا سوال دوبارہ بھیجیں۔";
   }
   if (lang === "roman-urdu") {
-    return "Pyare dost, is waqt mujhe bohat saare paighamat mil rahe hain. Meharbani karke thoda sa intezar karein aur mujh se dobara poochhein — mujhe aap ki madad kar ke khushi hogi.";
+    return "Maazrat, jawab abhi nahi aa saka. Apna sawal dobara bhej dein.";
   }
-  return "Dear friend, I am receiving many messages right now. Please wait a short moment and ask me again — I will be happy to help you.";
+  return "Sorry, I couldn't get a response right now. Please send your question again.";
 }
 
 function buildModelCandidates(requestedModel: string): string[] {
   return Array.from(new Set([requestedModel, ...PUBLIC_GEMINI_CHAIN]));
+}
+
+function buildAttemptSchedule(candidates: string[], minAttempts = 4): string[] {
+  const schedule = [...candidates];
+  let idx = 0;
+  while (schedule.length < minAttempts && candidates.length > 0) {
+    schedule.push(candidates[idx % candidates.length]);
+    idx++;
+  }
+  return schedule;
 }
 
 function detectLanguageDirective(latestPrompt?: string, languagePreference?: string): string {
@@ -1028,10 +1122,10 @@ function detectLanguageDirective(latestPrompt?: string, languagePreference?: str
   if (!text) return "";
   const lang = detectLanguage(text);
   if (lang === "urdu") {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu script. Reply strictly in Arabic-Persian Urdu script ONLY (NEVER Devanagari/Hindi, never Roman Urdu, and do not mix in English sentences except the exact closing line when applicable).";
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: The user wrote in Urdu script. Reply strictly in Arabic-Persian Urdu script ONLY (NEVER Devanagari/Hindi, NEVER Roman Urdu, and do NOT mix English headings or sentences).";
   }
   if (lang === "roman-urdu") {
-    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Roman Urdu ONLY. Every single word — including gentle de-escalation words — MUST use the Latin/English alphabet in Roman Urdu. NEVER emit even a single Arabic/Urdu-script word (like تعمیر or کوئی) and do NOT mix in English sentences (except the exact closing line when applicable).";
+    return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Write the ENTIRE reply strictly in Roman Urdu (Latin/English alphabet) ONLY — including ALL section headings, numbered titles, bullet labels, explanations, and time expressions (e.g., 'Behtareen Waqt', 'Shaam 6 se 9 baje'). NEVER use English headings or English sentences, NEVER add English translations in brackets, NEVER write even a single Arabic/Urdu-script word (like تعمیر or کوئی), and NEVER add any closing helper line. Only essential proper nouns/app names (e.g., YouTube, YouTube Studio, Analytics, Shorts, Google Maps) may stay as names.";
   }
   if (lang === "english") {
     return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: English ONLY. Every sentence — including any gentle, kind de-escalation words — MUST be in English ONLY. Do NOT write any Roman Urdu or Urdu words.";
@@ -1491,29 +1585,50 @@ function extractText(data: GeminiResponse, shouldTrim = true): string {
 async function callGenerateContent(
   apiKey: string,
   model: string,
-  payload: Record<string, unknown>
-): Promise<{ ok: boolean; status: number; data: GeminiResponse; errorStatus: string }> {
+  payload: Record<string, unknown>,
+  fetchFn: typeof fetch = fetch,
+  timeoutMs = 18000
+): Promise<{
+  ok: boolean;
+  status: number;
+  data: GeminiResponse;
+  errorStatus: string;
+  retryAfter: string | null;
+}> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const resp = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey,
-    },
-    body: JSON.stringify(payload),
-  });
-
-  let data: GeminiResponse = {};
-  let rawText = "";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    rawText = await resp.text();
-    data = rawText ? (JSON.parse(rawText) as GeminiResponse) : {};
-  } catch {
-    data = {};
-  }
+    const resp = await fetchFn(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
 
-  const errorStatus = resp.ok ? "" : extractErrorStatus(rawText, resp.status);
-  return { ok: resp.ok, status: resp.status, data, errorStatus };
+    let data: GeminiResponse = {};
+    let rawText = "";
+    try {
+      rawText = await resp.text();
+      data = rawText ? (JSON.parse(rawText) as GeminiResponse) : {};
+    } catch {
+      data = {};
+    }
+
+    const errorStatus = resp.ok ? "" : extractErrorStatus(rawText, resp.status);
+    return {
+      ok: resp.ok,
+      status: resp.status,
+      data,
+      errorStatus,
+      retryAfter: resp.headers.get("retry-after"),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function onRequestOptions(context: EventContext): Promise<Response> {
@@ -1523,8 +1638,14 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
   });
 }
 
-export async function onRequestPost(context: EventContext): Promise<Response> {
+export async function onRequestPost(
+  context: EventContext,
+  deps: ChatRuntimeDeps = {}
+): Promise<Response> {
   const { request, env } = context;
+  const fetchFn = deps.fetchFn ?? fetch;
+  const sleepFn = deps.sleepFn ?? DEFAULT_SLEEP;
+  const attemptTimeoutMs = deps.attemptTimeoutMs ?? 18000;
 
   try {
     const apiKey = env?.GEMINI_API_KEY?.trim();
@@ -1895,6 +2016,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
 
     const requestedModel = resolveModel(body.model);
     const modelCandidates = buildModelCandidates(requestedModel);
+    const attemptModels = buildAttemptSchedule(modelCandidates, 4);
 
     const isLongCreativeOrCode =
       /\b(code|html|css|javascript|typescript|python|react|app|website|script|story|essay|cv|resume|workout|recipe|podcast|naat|lyrics|poem|poetry|guide|detailed)\b/i.test(
@@ -1908,301 +2030,383 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       ? 2560
       : 1536;
 
-    // Minimal, strictly public-API-compatible v1beta payload
-    const minimalPayload: Record<string, unknown> = {
-      systemInstruction: {
-        parts: [{ text: systemText }],
-      },
-      contents,
-      generationConfig: {
-        temperature: isTranslationRequest(cleanPrompt) ? 0 : 0.25,
-        maxOutputTokens,
-      },
-    };
-    const groundedPayload: Record<string, unknown> = {
-      ...minimalPayload,
-      tools: [{ googleSearch: {} }],
-    };
+    const continuationPrefix =
+      typeof body.continuationPrefix === "string" ? body.continuationPrefix : "";
 
-    let lastErrorStatus = "UNKNOWN_ERROR";
-    let sawRateLimit = false;
-    let sawAuthError = false;
-    let groundingDisabledForRequest = !shouldTryGrounding;
-
-    for (let i = 0; i < modelCandidates.length; i++) {
-      const model = modelCandidates[i];
-      const hasNextCandidate = i < modelCandidates.length - 1;
-      const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
-
-      let streamResp: Response | null = null;
-      const activePayload = groundingDisabledForRequest ? minimalPayload : groundedPayload;
-      try {
-        streamResp = await fetch(streamUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify(activePayload),
-        });
-      } catch (e) {
-        const errName = e instanceof Error ? e.name : "NETWORK_ERROR";
-        lastErrorStatus = errName;
-        console.error("[omni/chat] stream fetch error", {
-          model,
-          status: 0,
-          errorStatus: errName,
-        });
-        streamResp = null;
-      }
-
-      // Graceful fallback: if Google Search grounding failed (e.g. 429 quota or 400), retry SAME model without tools immediately
-      if (!groundingDisabledForRequest && (!streamResp || !streamResp.ok)) {
-        const groundStatus = streamResp ? streamResp.status : 0;
-        const groundRaw = streamResp ? await streamResp.text().catch(() => "") : "";
-        const groundErr = groundStatus ? extractErrorStatus(groundRaw, groundStatus) : "NETWORK_ERROR";
-        console.error("[omni/chat] grounding fallback to plain", {
-          model,
-          status: groundStatus,
-          errorStatus: groundErr,
-        });
-        groundingDisabledForRequest = true;
-        try {
-          streamResp = await fetch(streamUrl, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-goog-api-key": apiKey,
-            },
-            body: JSON.stringify(minimalPayload),
-          });
-        } catch (e) {
-          const errName = e instanceof Error ? e.name : "NETWORK_ERROR";
-          lastErrorStatus = errName;
-          streamResp = null;
-        }
-      }
-
-      if (streamResp && streamResp.ok && streamResp.body) {
-        const upstreamBody = streamResp.body;
-        const encoder = new TextEncoder();
-        const decoder = new TextDecoder();
-
-        const ndjsonStream = new ReadableStream<Uint8Array>({
-          async start(controller) {
-            const reader = upstreamBody.getReader();
-            const sanitizer = createStreamSanitizer();
-            let sseBuffer = "";
-            let fullText = "";
-
-            const emitLine = (obj: Record<string, unknown>) => {
-              controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
-            };
-
-            const emitClean = (rawChunk: string) => {
-              const clean = sanitizer.push(rawChunk);
-              if (clean) {
-                fullText += clean;
-                emitLine({ type: "delta", text: clean });
-              }
-            };
-
-            try {
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                sseBuffer += decoder.decode(value, { stream: true });
-                const lines = sseBuffer.split("\n");
-                sseBuffer = lines.pop() ?? "";
-                for (const rawLine of lines) {
-                  const line = rawLine.trim();
-                  if (!line.startsWith("data:")) continue;
-                  const jsonPart = line.slice(5).trim();
-                  if (!jsonPart || jsonPart === "[DONE]") continue;
-                  try {
-                    const parsed = JSON.parse(jsonPart) as GeminiResponse;
-                    const chunk = extractText(parsed, false);
-                    if (chunk) {
-                      emitClean(chunk);
-                    }
-                  } catch {
-                    // ignore partial/non-JSON SSE event
-                  }
-                }
-              }
-
-              // Flush trailing buffered SSE line
-              if (sseBuffer.trim().startsWith("data:")) {
-                const jsonPart = sseBuffer.trim().slice(5).trim();
-                if (jsonPart && jsonPart !== "[DONE]") {
-                  try {
-                    const parsed = JSON.parse(jsonPart) as GeminiResponse;
-                    const chunk = extractText(parsed, false);
-                    if (chunk) {
-                      emitClean(chunk);
-                    }
-                  } catch {
-                    // ignore
-                  }
-                }
-              }
-
-              const tail = sanitizer.flush();
-              if (tail) {
-                fullText += tail;
-                emitLine({ type: "delta", text: tail });
-              }
-
-              const finalClean = sanitizeModelText(fullText).trim();
-              if (finalClean) {
-                emitLine({
-                  type: "done",
-                  text: finalClean,
-                  showNextStepLine: false,
-                  creditDeducted: 0,
-                });
-              } else {
-                const fallbackMsg =
-                  "Omni received an empty response for that prompt. Please rephrase and try again.";
-                emitLine({ type: "delta", text: fallbackMsg });
-                emitLine({
-                  type: "done",
-                  text: fallbackMsg,
-                  showNextStepLine: false,
-                  creditDeducted: 0,
-                });
-              }
-            } catch (streamErr) {
-              // Never retry after partial streaming to avoid duplicate text
-              console.error("[omni/chat] stream read error", {
-                model,
-                status: 200,
-                errorStatus: streamErr instanceof Error ? streamErr.name : "STREAM_INTERRUPTED",
-              });
-              const msg =
-                fullText ||
-                "Omni hit a temporary connection issue. Please try again.";
-              if (!fullText) {
-                emitLine({ type: "delta", text: msg });
-              }
-              emitLine({
-                type: "done",
-                text: msg,
-                showNextStepLine: false,
-                creditDeducted: 0,
-              });
-            } finally {
-              controller.close();
-            }
-          },
-        });
-
-        return new Response(ndjsonStream, {
-          status: 200,
-          headers: {
-            ...NDJSON_HEADERS,
-            ...getCorsHeaders(request),
-          },
-        });
-      }
-
-      if (streamResp && !streamResp.ok) {
-        const rawErr = await streamResp.text().catch(() => "");
-        const errorStatus = extractErrorStatus(rawErr, streamResp.status);
-        lastErrorStatus = errorStatus;
-        console.error("[omni/chat] stream failed", {
-          model,
-          status: streamResp.status,
-          errorStatus,
-        });
-
-        if (isRateLimitOrUnavailable(streamResp.status, errorStatus)) {
-          sawRateLimit = true;
-        }
-        if (isAuthStatus(streamResp.status, errorStatus)) {
-          sawAuthError = true;
-        }
-
-        // Fall back immediately on ANY non-OK response (400, 403, 404, 429, 500, 503, etc.) before any chunk is streamed
-        if (hasNextCandidate) {
-          continue;
-        }
-        break;
-      }
-
-      // Network failure on stream fetch: try non-streaming fallback with exact minimal payload, else move to next model
-      try {
-        const attempt = await callGenerateContent(apiKey, model, minimalPayload);
-        if (attempt.ok) {
-          const answer = extractText(attempt.data);
-          if (answer) {
-            return ndjsonResponse(
-              [
-                { type: "delta", text: answer },
+    const buildChatPayload = (
+      currentPrefix: string,
+      includeGrounding: boolean
+    ): Record<string, unknown> => {
+      const turnContents: GeminiContent[] = currentPrefix
+        ? [
+            ...contents,
+            { role: "model", parts: [{ text: currentPrefix.slice(-4000) }] },
+            {
+              role: "user",
+              parts: [
                 {
-                  type: "done",
-                  text: answer,
-                  showNextStepLine: false,
-                  creditDeducted: 0,
+                  text: "Continue strictly from the exact character where your previous response stopped. Output ONLY the remaining continuation in the exact same language and script, without repeating anything already written.",
                 },
               ],
-              request
+            },
+          ]
+        : contents;
+
+      const payload: Record<string, unknown> = {
+        systemInstruction: {
+          parts: [{ text: systemText }],
+        },
+        contents: turnContents,
+        generationConfig: {
+          temperature: isTranslationRequest(cleanPrompt) ? 0 : 0.25,
+          maxOutputTokens,
+        },
+      };
+      if (includeGrounding && !currentPrefix) {
+        payload.tools = [{ googleSearch: {} }];
+      }
+      return payload;
+    };
+
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+
+    const ndjsonStream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        let emittedToClient = "";
+        let groundingDisabledForRequest = !shouldTryGrounding || Boolean(continuationPrefix);
+        let lastRetryAfter: string | null = null;
+        let completedCleanly = false;
+
+        const emitLine = (obj: Record<string, unknown>) => {
+          controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+        };
+
+        const emitCleanText = (rawText: string) => {
+          const clean = sanitizeModelText(rawText);
+          if (!clean) return;
+          emittedToClient += clean;
+          emitLine({ type: "delta", text: clean });
+        };
+
+        const runSingleStreamAttempt = async (
+          model: string,
+          payload: Record<string, unknown>,
+          existingPrefix: string
+        ): Promise<{
+          ok: boolean;
+          emittedInAttempt: string;
+          streamErrored: boolean;
+          malformedOnly: boolean;
+          status: number;
+          errorStatus: string;
+          retryAfter: string | null;
+        }> => {
+          const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+          const timeoutCtrl = new AbortController();
+          const timer = setTimeout(() => timeoutCtrl.abort(), attemptTimeoutMs);
+
+          let resp: Response;
+          try {
+            resp = await fetchFn(streamUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey,
+              },
+              body: JSON.stringify(payload),
+              signal: timeoutCtrl.signal,
+            });
+          } catch (e) {
+            clearTimeout(timer);
+            const errName = e instanceof Error ? e.name : "NETWORK_ERROR";
+            return {
+              ok: false,
+              emittedInAttempt: "",
+              streamErrored: true,
+              malformedOnly: false,
+              status: 0,
+              errorStatus: errName,
+              retryAfter: null,
+            };
+          }
+
+          if (!resp.ok || !resp.body) {
+            clearTimeout(timer);
+            const rawErr = await resp.text().catch(() => "");
+            const errorStatus = extractErrorStatus(rawErr, resp.status || 502);
+            return {
+              ok: false,
+              emittedInAttempt: "",
+              streamErrored: false,
+              malformedOnly: false,
+              status: resp.status || 502,
+              errorStatus,
+              retryAfter: resp.headers.get("retry-after"),
+            };
+          }
+
+          const reader = resp.body.getReader();
+          const sanitizer = createStreamSanitizer();
+          let sseBuffer = "";
+          let attemptText = "";
+          let sawAnyDataLine = false;
+          let malformedCount = 0;
+          let validChunkCount = 0;
+          let streamErrored = false;
+          let errorStatus = "";
+          let overlapResolved = !existingPrefix;
+          let preOverlapBuf = "";
+
+          const pushDecodedText = (rawChunk: string) => {
+            if (!overlapResolved) {
+              preOverlapBuf += rawChunk;
+              if (preOverlapBuf.length < 48) return;
+              const deduped = stripContinuationOverlap(existingPrefix, preOverlapBuf);
+              overlapResolved = true;
+              preOverlapBuf = "";
+              if (!deduped) return;
+              rawChunk = deduped;
+            }
+            const clean = sanitizer.push(rawChunk);
+            if (clean) {
+              attemptText += clean;
+              emitCleanText(clean);
+            }
+          };
+
+          const handleSseLine = (rawLine: string) => {
+            const line = rawLine.trim();
+            if (!line.startsWith("data:")) return;
+            const jsonPart = line.slice(5).trim();
+            if (!jsonPart || jsonPart === "[DONE]") return;
+            sawAnyDataLine = true;
+            try {
+              const parsed = JSON.parse(jsonPart) as GeminiResponse;
+              if (parsed?.error?.status || parsed?.error?.code) {
+                streamErrored = true;
+                errorStatus = parsed.error.status || `HTTP_${parsed.error.code || 500}`;
+                return;
+              }
+              const chunk = extractText(parsed, false);
+              if (chunk) {
+                validChunkCount++;
+                pushDecodedText(chunk);
+              }
+            } catch {
+              malformedCount++;
+            }
+          };
+
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              sseBuffer += decoder.decode(value, { stream: true });
+              const lines = sseBuffer.split("\n");
+              sseBuffer = lines.pop() ?? "";
+              for (const rawLine of lines) {
+                handleSseLine(rawLine);
+              }
+            }
+            if (sseBuffer.trim().startsWith("data:")) {
+              handleSseLine(sseBuffer);
+            }
+            if (!overlapResolved && preOverlapBuf) {
+              const deduped = stripContinuationOverlap(existingPrefix, preOverlapBuf);
+              overlapResolved = true;
+              if (deduped) {
+                const clean = sanitizer.push(deduped);
+                if (clean) {
+                  attemptText += clean;
+                  emitCleanText(clean);
+                }
+              }
+            }
+            const tail = sanitizer.flush();
+            if (tail) {
+              attemptText += tail;
+              emitCleanText(tail);
+            }
+          } catch (e) {
+            streamErrored = true;
+            errorStatus = e instanceof Error ? e.name : "STREAM_INTERRUPTED";
+            if (!overlapResolved && preOverlapBuf) {
+              const deduped = stripContinuationOverlap(existingPrefix, preOverlapBuf);
+              if (deduped) {
+                const clean = sanitizer.push(deduped);
+                if (clean) {
+                  attemptText += clean;
+                  emitCleanText(clean);
+                }
+              }
+            }
+            const tail = sanitizer.flush();
+            if (tail) {
+              attemptText += tail;
+              emitCleanText(tail);
+            }
+          } finally {
+            clearTimeout(timer);
+          }
+
+          const malformedOnly = sawAnyDataLine && validChunkCount === 0 && malformedCount > 0;
+          return {
+            ok: !streamErrored && attemptText.trim().length > 0,
+            emittedInAttempt: attemptText,
+            streamErrored,
+            malformedOnly,
+            status: 200,
+            errorStatus: errorStatus || (attemptText.trim() ? "" : malformedOnly ? "MALFORMED_STREAM" : "EMPTY_STREAM"),
+            retryAfter: null,
+          };
+        };
+
+        try {
+          for (let i = 0; i < attemptModels.length; i++) {
+            const model = attemptModels[i];
+
+            if (i > 0) {
+              const delayMs = computeRetryDelayMs(i - 1, lastRetryAfter);
+              lastRetryAfter = null;
+              await sleepFn(delayMs);
+            }
+
+            const activePrefix = continuationPrefix + emittedToClient;
+            let attempt = await runSingleStreamAttempt(
+              model,
+              buildChatPayload(activePrefix, !groundingDisabledForRequest),
+              activePrefix
             );
+
+            if (!attempt.ok && !emittedToClient && !groundingDisabledForRequest) {
+              console.error("[omni/chat] grounding fallback to plain", {
+                model,
+                status: attempt.status,
+                errorStatus: attempt.errorStatus,
+              });
+              groundingDisabledForRequest = true;
+              attempt = await runSingleStreamAttempt(
+                model,
+                buildChatPayload(continuationPrefix, false),
+                continuationPrefix
+              );
+            }
+
+            if (attempt.ok && !attempt.streamErrored) {
+              completedCleanly = true;
+              break;
+            }
+
+            lastRetryAfter = attempt.retryAfter;
+
+            if (emittedToClient.trim().length > 0 && attempt.streamErrored) {
+              console.error("[omni/chat] partial stream interrupted; silently continuing", {
+                model,
+                emittedChars: emittedToClient.length,
+                errorStatus: attempt.errorStatus,
+              });
+              continue;
+            }
+
+            if (!emittedToClient && attempt.status !== 404 && attempt.status !== 400) {
+              try {
+                const gc = await callGenerateContent(
+                  apiKey,
+                  model,
+                  buildChatPayload(continuationPrefix, false),
+                  fetchFn,
+                  attemptTimeoutMs
+                );
+                if (gc.ok) {
+                  const rawAnswer = extractText(gc.data, !continuationPrefix);
+                  const deduped = continuationPrefix
+                    ? stripContinuationOverlap(continuationPrefix, rawAnswer)
+                    : rawAnswer;
+                  const cleanAnswer = sanitizeModelText(deduped).trim();
+                  if (cleanAnswer) {
+                    emitCleanText(cleanAnswer);
+                    completedCleanly = true;
+                    break;
+                  }
+                } else {
+                  if (gc.retryAfter) lastRetryAfter = gc.retryAfter;
+                  console.error("[omni/chat] generateContent fallback failed", {
+                    model,
+                    status: gc.status,
+                    errorStatus: gc.errorStatus,
+                  });
+                }
+              } catch (gcErr) {
+                console.error("[omni/chat] generateContent fetch error", {
+                  model,
+                  errorStatus: gcErr instanceof Error ? gcErr.name : "NETWORK_ERROR",
+                });
+              }
+            }
+
+            console.error("[omni/chat] attempt exhausted; retrying next candidate", {
+              attempt: i + 1,
+              model,
+              status: attempt.status,
+              errorStatus: attempt.errorStatus,
+              isRetryable: isRetryableOrFallbackStatus(attempt.status, attempt.errorStatus),
+            });
           }
-          lastErrorStatus = "EMPTY_RESPONSE";
-          console.error("[omni/chat] generateContent empty", {
-            model,
-            status: attempt.status,
-            errorStatus: "EMPTY_RESPONSE",
-          });
-        } else {
-          lastErrorStatus = attempt.errorStatus;
-          console.error("[omni/chat] generateContent failed", {
-            model,
-            status: attempt.status,
-            errorStatus: attempt.errorStatus,
-          });
-          if (isRateLimitOrUnavailable(attempt.status, attempt.errorStatus)) {
-            sawRateLimit = true;
+
+          const finalClean = sanitizeModelText(emittedToClient).trim();
+          if (finalClean || completedCleanly || continuationPrefix) {
+            emitLine({
+              type: "done",
+              text: finalClean,
+              showNextStepLine: false,
+              creditDeducted: 0,
+            });
+          } else {
+            const msg = getFinalExhaustedReply(cleanPrompt);
+            emitLine({ type: "delta", text: msg });
+            emitLine({
+              type: "done",
+              text: msg,
+              showNextStepLine: false,
+              creditDeducted: 0,
+            });
           }
-          if (isAuthStatus(attempt.status, attempt.errorStatus)) {
-            sawAuthError = true;
+        } catch (unexpectedErr) {
+          console.error("[omni/chat] unexpected stream orchestrator error", unexpectedErr);
+          const cleanPartial = sanitizeModelText(emittedToClient).trim();
+          if (cleanPartial) {
+            emitLine({
+              type: "done",
+              text: cleanPartial,
+              showNextStepLine: false,
+              creditDeducted: 0,
+            });
+          } else {
+            const msg = getFinalExhaustedReply(cleanPrompt);
+            emitLine({ type: "delta", text: msg });
+            emitLine({
+              type: "done",
+              text: msg,
+              showNextStepLine: false,
+              creditDeducted: 0,
+            });
           }
+        } finally {
+          controller.close();
         }
-      } catch (e) {
-        const errName = e instanceof Error ? e.name : "NETWORK_ERROR";
-        lastErrorStatus = errName;
-        console.error("[omni/chat] generateContent fetch error", {
-          model,
-          status: 0,
-          errorStatus: errName,
-        });
-      }
+      },
+    });
 
-      if (hasNextCandidate) {
-        continue;
-      }
-    }
-
-    if (sawRateLimit) {
-      return errorNdjson(getRateLimitReply(cleanPrompt), request);
-    }
-    if (sawAuthError) {
-      return errorNdjson(
-        "Omni couldn't authenticate with the AI service. Please verify GEMINI_API_KEY in Cloudflare Pages settings.",
-        request
-      );
-    }
-
-    return errorNdjson(
-      `Omni couldn't complete that request right now (${lastErrorStatus}). Please try again.`,
-      request
-    );
+    return new Response(ndjsonStream, {
+      status: 200,
+      headers: {
+        ...NDJSON_HEADERS,
+        ...getCorsHeaders(request),
+      },
+    });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Unexpected server error.";
-    return errorNdjson(
-      `Omni encountered a temporary issue (${msg}). Please try again.`,
-      request
-    );
+    console.error("[omni/chat] top-level error", err);
+    return errorNdjson(getFinalExhaustedReply(""), request);
   }
 }

@@ -86,22 +86,47 @@ export function ImagesView({
     setStatusText(mode === "edit" ? "Editing image..." : "Creating image...");
 
     try {
-      const resp = await fetch("/api/image", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          prompt: prompt.trim(),
-          aspectRatio,
-          sourceImageDataUrl: mode === "edit" ? sourceImage : null,
-          editMode: mode === "edit" ? editMode : "",
-        }),
-      });
-      const data = await resp.json();
+      let resp: Response | null = null;
+      let data: Record<string, unknown> = {};
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          resp = await fetch("/api/image", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              prompt: prompt.trim(),
+              aspectRatio,
+              sourceImageDataUrl: mode === "edit" ? sourceImage : null,
+              editMode: mode === "edit" ? editMode : "",
+            }),
+          });
+          data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+          if (resp.ok || resp.status === 401 || resp.status === 429 || data?.loginRequired || data?.imageLimited) {
+            break;
+          }
+          if (attempt === 0 && (resp.status >= 500 || resp.status === 408)) {
+            await new Promise((r) => setTimeout(r, 350));
+            continue;
+          }
+          break;
+        } catch (err) {
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 350));
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      if (!resp) {
+        setNotice("Could not create the image right now. Please try again.");
+        return;
+      }
       if (resp.status === 401 || data?.loginRequired) {
-        onRequireAuth(data?.error || data?.message || "Please sign in with Google to create or edit images.");
+        onRequireAuth(String(data?.error || data?.message || "Please sign in with Google to create or edit images."));
         return;
       }
       if (resp.status === 429 || data?.imageLimited) {
@@ -112,20 +137,20 @@ export function ImagesView({
         onImageLimitHit?.({
           limitedUntil,
           isEstimated: Boolean(data?.isEstimated ?? true),
-          reason: data?.error,
-          errorStatus: data?.errorStatus,
+          reason: typeof data?.error === "string" ? data.error : undefined,
+          errorStatus: data?.errorStatus != null ? String(data.errorStatus) : undefined,
           setAt: Date.now(),
         });
-        setNotice(data?.error || "Image generation limit is currently full. Please try again later.");
+        setNotice(String(data?.error || "Image generation limit is currently full. Please try again later."));
         return;
       }
-      if (!resp.ok || !data.dataUrl) {
-        setNotice(data.error || "Could not create the image right now. No credits were deducted.");
+      if (!resp.ok || typeof data.dataUrl !== "string" || !data.dataUrl) {
+        setNotice(String(data.error || "Could not create the image right now. Please try again."));
       } else {
         setResult({
           dataUrl: data.dataUrl,
-          prompt: data.prompt,
-          aspectRatio: data.aspectRatio,
+          prompt: String(data.prompt || prompt.trim()),
+          aspectRatio: String(data.aspectRatio || aspectRatio),
           saved: false,
         });
         if (typeof data.credits === "number") {
@@ -133,7 +158,7 @@ export function ImagesView({
         }
       }
     } catch {
-      setNotice("Connection paused. Please try again—no credits were deducted.");
+      setNotice("Could not complete the image request right now. Please try again.");
     } finally {
       setLoading(false);
       setStatusText("");

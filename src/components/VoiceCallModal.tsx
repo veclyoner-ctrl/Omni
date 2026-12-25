@@ -1,8 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Video, VideoOff, PhoneOff, RotateCcw } from "lucide-react";
-import type { OmniModelId, VoiceLang, VoiceType } from "../types";
+import type {
+  OmniModelId,
+  ResponseLength,
+  VoiceLang,
+  VoiceType,
+} from "../types";
 import { OmniLogo } from "./OmniLogo";
-import { speakOmniText, stopOmniSpeech } from "../utils/tts";
+import {
+  speakOmniText,
+  stopOmniSpeech,
+  stripMarkdownAndEmoji,
+} from "../utils/tts";
+import {
+  getLocalizedChatFallback,
+  streamChatWithRetry,
+} from "../utils/chatStream";
 
 interface VoiceCallModalProps {
   open: boolean;
@@ -11,8 +24,12 @@ interface VoiceCallModalProps {
   voiceLang: VoiceLang;
   voiceType?: VoiceType;
   voiceRate?: number;
+  languagePreference?: string;
+  childMode?: boolean;
+  responseLength?: ResponseLength;
   userName?: string;
   userEmail?: string;
+  idToken?: string | null;
 }
 
 interface SpeechRecLike {
@@ -20,7 +37,7 @@ interface SpeechRecLike {
   continuous: boolean;
   interimResults: boolean;
   onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev?: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -33,19 +50,29 @@ export function VoiceCallModal({
   voiceLang,
   voiceType = "default",
   voiceRate = 1.0,
+  languagePreference = "auto",
+  childMode = false,
+  responseLength = "balanced",
   userName,
+  idToken,
 }: VoiceCallModalProps) {
   const [muted, setMuted] = useState(false);
   const [videoOn, setVideoOn] = useState(false);
   const [status, setStatus] = useState<"Ready" | "Listening" | "Thinking" | "Speaking">("Ready");
   const [transcript, setTranscript] = useState("");
   const [reply, setReply] = useState("");
+  const [micHint, setMicHint] = useState("");
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recRef = useRef<SpeechRecLike | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const activeRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const historyRef = useRef<Array<{ role: "user" | "assistant"; content: string }>>([]);
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -53,10 +80,35 @@ export function VoiceCallModal({
     if (videoRef.current) videoRef.current.srcObject = null;
   };
 
+  const stopRecorder = () => {
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {
+      // ignore
+    }
+    mediaRecorderRef.current = null;
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    mediaStreamRef.current = null;
+  };
+
+  const stopInputCapture = () => {
+    try {
+      recRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    recRef.current = null;
+    stopRecorder();
+  };
+
   const stopAll = () => {
     activeRef.current = false;
-    recRef.current?.stop();
-    window.speechSynthesis?.cancel();
+    abortRef.current?.abort();
+    abortRef.current = null;
+    stopInputCapture();
+    stopOmniSpeech();
     stopCamera();
   };
 
@@ -66,8 +118,11 @@ export function VoiceCallModal({
       return;
     }
     activeRef.current = true;
+    historyRef.current = [];
+    setMuted(false);
     setTranscript("");
     setReply("");
+    setMicHint("");
     setStatus("Listening");
     startListening();
     return () => stopAll();
@@ -94,10 +149,10 @@ export function VoiceCallModal({
 
   const speakText = (text: string) => {
     if (!activeRef.current) return;
-    if ("speechSynthesis" in window) {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
       stopOmniSpeech();
       setStatus("Speaking");
-      speakOmniText(text.slice(0, 600), {
+      speakOmniText(text, {
         voiceLang,
         voiceType,
         voiceRate,
@@ -105,6 +160,8 @@ export function VoiceCallModal({
           if (activeRef.current && !muted) {
             setStatus("Listening");
             startListening();
+          } else if (activeRef.current) {
+            setStatus("Ready");
           }
         },
         onError: () => {
@@ -117,75 +174,170 @@ export function VoiceCallModal({
   };
 
   const sendVoiceTurn = async (text: string) => {
-    if (!text.trim() || !activeRef.current) return;
+    const cleanText = text.trim();
+    if (!cleanText || !activeRef.current) return;
+    setMicHint("");
+    setReply("");
     setStatus("Thinking");
+
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
     try {
-      const resp = await fetch("/api/chat", {
-        method: "POST",
+      const result = await streamChatWithRetry({
+        url: "/api/chat",
         headers: {
-          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
         },
-        body: JSON.stringify({
-          prompt: text.trim(),
+        signal: ctrl.signal,
+        maxAttempts: 3,
+        attemptTimeoutMs: 24_000,
+        body: {
+          prompt: cleanText,
           model,
           userName,
-          history: [],
-        }),
+          languagePreference,
+          childMode,
+          responseLength,
+          history: historyRef.current.slice(-10),
+        },
+        callbacks: {
+          onDelta: (_delta, fullText) => {
+            if (!activeRef.current) return;
+            setReply(fullText);
+          },
+        },
       });
-      const reader = resp.body?.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      let full = "";
-      if (reader) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n");
-          buf = lines.pop() ?? "";
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const ev = JSON.parse(line);
-              if (ev.type === "delta" && ev.text) {
-                full += ev.text;
-                setReply(full);
-              }
-            } catch {
-              // ignore chunk parse errors
-            }
-          }
-        }
-      }
-      if (full) {
-        speakText(full);
-      } else {
-        setStatus("Ready");
-      }
+
+      if (!activeRef.current || result.aborted) return;
+
+      const finalReply =
+        result.text.trim() ||
+        getLocalizedChatFallback(cleanText, languagePreference);
+
+      setReply(finalReply);
+      historyRef.current = [
+        ...historyRef.current.slice(-8),
+        { role: "user", content: cleanText },
+        { role: "assistant", content: finalReply },
+      ];
+      speakText(finalReply);
     } catch {
-      setReply("Connection paused. Tap the microphone to speak again.");
+      if (!activeRef.current) return;
+      const fallback = getLocalizedChatFallback(cleanText, languagePreference);
+      setReply(fallback);
+      speakText(fallback);
+    } finally {
+      if (abortRef.current === ctrl) {
+        abortRef.current = null;
+      }
+    }
+  };
+
+  const startMediaRecorderFallback = async () => {
+    if (!activeRef.current || muted) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setMicHint("Voice recording is unavailable in this browser.");
+      setStatus("Ready");
+      return;
+    }
+    try {
+      stopRecorder();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!activeRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
+      const mr = new MediaRecorder(stream);
+      mediaChunksRef.current = [];
+      mr.ondataavailable = (ev) => {
+        if (ev.data.size > 0) mediaChunksRef.current.push(ev.data);
+      };
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        if (!activeRef.current) return;
+        const blob = new Blob(mediaChunksRef.current, { type: "audio/webm" });
+        if (blob.size < 300) {
+          setStatus("Ready");
+          return;
+        }
+        setStatus("Thinking");
+        try {
+          const dataUrl = await new Promise<string>((resolve) => {
+            const r = new FileReader();
+            r.onload = () => resolve(String(r.result || ""));
+            r.readAsDataURL(blob);
+          });
+          const resp = await fetch("/api/transcribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              audioDataUrl: dataUrl,
+              languageHint: voiceLang === "auto" ? languagePreference : voiceLang,
+            }),
+          });
+          const data = (await resp.json().catch(() => ({}))) as { text?: string };
+          if (data?.text && data.text.trim() && activeRef.current) {
+            setTranscript(data.text.trim());
+            void sendVoiceTurn(data.text.trim());
+            return;
+          }
+        } catch {
+          // fall through cleanly
+        }
+        if (activeRef.current) {
+          setMicHint("Could not hear clearly. Tap the orb or mic to try again.");
+          setStatus("Ready");
+        }
+      };
+      mediaRecorderRef.current = mr;
+      mr.start();
+      setStatus("Listening");
+      setMicHint("Recording — tap the orb when finished speaking.");
+    } catch (err: unknown) {
+      const name = (err as { name?: string })?.name || "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        setMicHint("Microphone permission is blocked. Allow mic access in browser settings.");
+      } else {
+        setMicHint("Could not access microphone. Check device permissions and try again.");
+      }
       setStatus("Ready");
     }
   };
 
   const startListening = () => {
     if (!activeRef.current || muted) return;
+    setMicHint("");
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecLike;
       webkitSpeechRecognition?: new () => SpeechRecLike;
     };
     const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechCtor) {
-      setStatus("Ready");
+      void startMediaRecorderFallback();
       return;
     }
     try {
-      recRef.current?.stop();
+      stopInputCapture();
       const rec = new SpeechCtor();
-      rec.lang = voiceLang === "auto" ? "en-PK" : voiceLang;
+      rec.lang =
+        voiceLang !== "auto"
+          ? voiceLang
+          : languagePreference === "ur"
+          ? "ur-PK"
+          : languagePreference === "hi"
+          ? "hi-IN"
+          : languagePreference === "ar"
+          ? "ar-SA"
+          : "en-PK";
       rec.continuous = false;
       rec.interimResults = true;
       let latest = "";
+      let handledErrorFallback = false;
+
       rec.onresult = (ev) => {
         let t = "";
         for (let i = 0; i < ev.results.length; i++) {
@@ -195,24 +347,64 @@ export function VoiceCallModal({
         setTranscript(t);
       };
       rec.onend = () => {
+        if (handledErrorFallback) return;
         if (latest.trim() && activeRef.current) {
-          sendVoiceTurn(latest);
+          void sendVoiceTurn(latest);
         } else if (activeRef.current) {
           setStatus("Ready");
         }
       };
-      rec.onerror = () => {
+      rec.onerror = (ev) => {
+        const errCode = ev?.error || "";
+        if (errCode === "aborted") return;
+        if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+          setMicHint("Microphone permission is blocked. Allow mic access in browser settings.");
+          if (activeRef.current) setStatus("Ready");
+          return;
+        }
+        if (errCode === "network" || errCode === "audio-capture") {
+          handledErrorFallback = true;
+          void startMediaRecorderFallback();
+          return;
+        }
         if (activeRef.current) setStatus("Ready");
       };
       recRef.current = rec;
       rec.start();
       setStatus("Listening");
     } catch {
-      setStatus("Ready");
+      void startMediaRecorderFallback();
+    }
+  };
+
+  const handleOrbTap = () => {
+    if (status === "Speaking") {
+      // Natural barge-in: stop speaking immediately and listen
+      stopOmniSpeech();
+      if (!muted) {
+        startListening();
+      } else {
+        setStatus("Ready");
+      }
+      return;
+    }
+    if (status === "Listening") {
+      if (mediaRecorderRef.current?.state === "recording") {
+        mediaRecorderRef.current.stop();
+      } else {
+        recRef.current?.stop();
+      }
+      return;
+    }
+    if (status === "Ready") {
+      setMuted(false);
+      startListening();
     }
   };
 
   if (!open) return null;
+
+  const cleanReply = reply ? stripMarkdownAndEmoji(reply) : "";
 
   return (
     <div
@@ -249,29 +441,79 @@ export function VoiceCallModal({
             </button>
           </div>
         ) : (
-          <div className="w-36 h-36 rounded-full bg-blue-600/10 dark:bg-blue-500/15 flex items-center justify-center mb-8">
-            <div className="flex items-center gap-1.5 h-12">
-              {[0, 1, 2, 3, 4].map((i) => (
-                <span
-                  key={i}
-                  className={`w-2 rounded-full bg-blue-600 dark:bg-blue-400 ${
-                    status === "Listening" || status === "Speaking"
-                      ? "h-11 voice-bar"
-                      : "h-4"
-                  }`}
-                  style={{ animationDelay: `${i * 0.14}s` }}
-                />
-              ))}
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={handleOrbTap}
+            aria-label={
+              status === "Speaking"
+                ? "Interrupt Omni and speak"
+                : status === "Listening"
+                ? "Finish speaking"
+                : "Tap to speak"
+            }
+            className="relative w-44 h-44 flex items-center justify-center mb-8 rounded-full focus:outline-none cursor-pointer group"
+          >
+            {/* Outer calm aura ring */}
+            <span
+              className={`absolute inset-0 rounded-full transition-all duration-500 ${
+                status === "Speaking"
+                  ? "bg-blue-500/20 dark:bg-blue-400/20 scale-110 animate-pulse"
+                  : status === "Listening"
+                  ? "bg-sky-500/15 dark:bg-sky-400/15 scale-105 animate-pulse"
+                  : status === "Thinking"
+                  ? "bg-zinc-400/15 dark:bg-zinc-600/20 scale-100 animate-spin"
+                  : "bg-blue-500/10 dark:bg-blue-400/10 scale-95 group-hover:scale-100"
+              }`}
+            />
+            {/* Core glowing orb */}
+            <span
+              className={`relative w-32 h-32 rounded-full flex items-center justify-center shadow-lg transition-transform duration-300 ${
+                status === "Speaking"
+                  ? "bg-gradient-to-br from-blue-500 via-sky-500 to-indigo-600 scale-105"
+                  : status === "Listening"
+                  ? "bg-gradient-to-br from-sky-400 via-blue-500 to-blue-600 scale-100"
+                  : status === "Thinking"
+                  ? "bg-gradient-to-br from-zinc-700 via-zinc-800 to-zinc-900 dark:from-zinc-200 dark:to-zinc-400"
+                  : "bg-gradient-to-br from-blue-600 to-indigo-600"
+              }`}
+            >
+              <div className="flex items-center gap-1.5 h-10">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <span
+                    key={i}
+                    className={`w-1.5 rounded-full bg-white/90 transition-all ${
+                      status === "Speaking" || status === "Listening"
+                        ? "h-8 voice-bar"
+                        : status === "Thinking"
+                        ? "h-2.5 animate-pulse"
+                        : "h-3"
+                    }`}
+                    style={{ animationDelay: `${i * 0.14}s` }}
+                  />
+                ))}
+              </div>
+            </span>
+          </button>
         )}
 
         <p className="text-base font-medium text-zinc-900 dark:text-zinc-100 min-h-[1.5rem]">
-          {transcript || (status === "Listening" ? "Speak in Urdu, Roman Urdu, or English..." : "Tap mic to speak")}
+          {transcript ||
+            (status === "Speaking"
+              ? "Tap orb to interrupt and speak"
+              : status === "Listening"
+              ? "Speak in Urdu, Roman Urdu, or English..."
+              : status === "Thinking"
+              ? "Thinking..."
+              : "Tap mic or orb to speak")}
         </p>
-        {reply && (
-          <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400 line-clamp-4 leading-relaxed">
-            {reply}
+        {micHint && (
+          <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+            {micHint}
+          </p>
+        )}
+        {cleanReply && (
+          <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400 line-clamp-5 leading-relaxed">
+            {cleanReply}
           </p>
         )}
       </div>
@@ -283,9 +525,10 @@ export function VoiceCallModal({
             const next = !muted;
             setMuted(next);
             if (next) {
-              recRef.current?.stop();
+              stopInputCapture();
               setStatus("Ready");
             } else {
+              stopOmniSpeech();
               startListening();
             }
           }}

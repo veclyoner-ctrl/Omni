@@ -53,7 +53,7 @@ interface SpeechRecognitionInstance {
   continuous: boolean;
   interimResults: boolean;
   onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev?: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -192,7 +192,12 @@ export function ComposerBar({
           }
           onChange(baseText + transcript);
         };
-        rec.onerror = () => setListening(false);
+        rec.onerror = (ev) => {
+          setListening(false);
+          if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
+            onFileError?.("Microphone permission blocked. Allow mic access in browser settings.");
+          }
+        };
         rec.onend = () => setListening(false);
         recognitionRef.current = rec;
         rec.start();
@@ -205,6 +210,11 @@ export function ComposerBar({
 
     // Fallback: record audio and transcribe via server (Urdu / Roman Urdu / English)
     try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        onFileError?.("Voice input is unavailable in this browser.");
+        setListening(false);
+        return;
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mr = new MediaRecorder(stream);
       chunksRef.current = [];
@@ -225,7 +235,7 @@ export function ComposerBar({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ audioDataUrl: dataUrl, languageHint: voiceLang }),
           });
-          const data = await resp.json();
+          const data = (await resp.json().catch(() => ({}))) as { text?: string };
           if (data?.text) {
             onChange((value ? value + " " : "") + data.text);
           }
@@ -237,7 +247,11 @@ export function ComposerBar({
       mediaRecorderRef.current = mr;
       mr.start();
       setListening(true);
-    } catch {
+    } catch (err: unknown) {
+      const name = (err as { name?: string })?.name || "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        onFileError?.("Microphone permission blocked. Allow mic access in browser settings.");
+      }
       setListening(false);
     }
   };

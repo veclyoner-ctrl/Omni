@@ -63,6 +63,90 @@ function extractErrorStatus(rawText: string, httpStatus: number): string {
   return `HTTP_${httpStatus}`;
 }
 
+function isImageQuotaStatus(status: number, errorStatus: string, rawText = ""): boolean {
+  const joined = `${errorStatus} ${rawText}`.toLowerCase();
+  return (
+    status === 429 ||
+    joined.includes("resource_exhausted") ||
+    joined.includes("rate limit") ||
+    joined.includes("too many requests") ||
+    joined.includes("quota") ||
+    joined.includes("limit exceeded")
+  );
+}
+
+function parseImageRetryInfo(
+  retryAfterHeader: string | null | undefined,
+  rawText: string
+): { retryAfterMs: number; isEstimated: boolean } {
+  const MIN_MS = 10 * 1000;
+  const MAX_MS = 7 * 24 * 60 * 60 * 1000;
+  const DEFAULT_EST_MS = 24 * 60 * 60 * 1000;
+
+  if (retryAfterHeader && retryAfterHeader.trim()) {
+    const val = retryAfterHeader.trim();
+    if (/^\d+$/.test(val)) {
+      return { retryAfterMs: Math.min(MAX_MS, Math.max(MIN_MS, Number(val) * 1000)), isEstimated: false };
+    }
+    const parsedDate = Date.parse(val);
+    if (Number.isFinite(parsedDate) && parsedDate > Date.now()) {
+      return { retryAfterMs: Math.min(MAX_MS, Math.max(MIN_MS, parsedDate - Date.now())), isEstimated: false };
+    }
+  }
+  try {
+    const parsed = JSON.parse(rawText) as { error?: { details?: Array<{ retryDelay?: string }> } };
+    const details = parsed?.error?.details;
+    if (Array.isArray(details)) {
+      for (const d of details) {
+        if (typeof d?.retryDelay === "string") {
+          const m = d.retryDelay.match(/^([\d.]+)s$/i);
+          if (m) {
+            return {
+              retryAfterMs: Math.min(MAX_MS, Math.max(MIN_MS, Math.ceil(Number(m[1]) * 1000))),
+              isEstimated: false,
+            };
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  const textMatch = rawText.match(/retry\s+(?:in|after)\s+([\d.]+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b/i);
+  if (textMatch) {
+    const amount = Number(textMatch[1]);
+    const unit = textMatch[2].toLowerCase();
+    const mult = unit.startsWith("h") ? 3600 : unit.startsWith("m") ? 60 : 1;
+    if (Number.isFinite(amount) && amount > 0) {
+      return {
+        retryAfterMs: Math.min(MAX_MS, Math.max(MIN_MS, Math.ceil(amount * mult * 1000))),
+        isEstimated: false,
+      };
+    }
+  }
+  return { retryAfterMs: DEFAULT_EST_MS, isEstimated: true };
+}
+
+function buildImageLimitMsg(promptText: string, limitedUntil: number, isEstimated: boolean): string {
+  const pillTime = new Date(limitedUntil).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  if (/[\u0600-\u06FF]/.test(promptText)) {
+    return isEstimated
+      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (24 گھنٹے تک) کے بعد دوبارہ کوشش کریں۔`
+      : `ابھی امیج کی حد مکمل ہے — برائے مہربانی ${pillTime} کے بعد دوبارہ کوشش کریں۔`;
+  }
+  if (/\b(banao|bnao|tasveer|tasweer|lagao|hatao|badlo|krni|hy|mene|mje|mujhe)\b/i.test(promptText)) {
+    return isEstimated
+      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (up to 24 hours) ke baad dobara koshish karein.`
+      : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
+  }
+  return isEstimated
+    ? `Your image limit is full for now — please try again around ${pillTime} (up to 24h estimate).`
+    : `Your image limit is full for now — please try again at ${pillTime}.`;
+}
+
 async function verifyGoogleIdToken(request: Request, env: Env): Promise<boolean> {
   const expectedClientId = (env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID || "").trim();
   const authHeader = request.headers.get("Authorization") || "";
@@ -102,7 +186,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   const isAuthed = await verifyGoogleIdToken(request, env);
   if (!isAuthed) {
     return jsonResponse(
-      { error: "Please sign in with Google to create or edit images.", loginRequired: true, creditDeducted: 0 },
+      { error: "Please log in with Google first, and I will create that right away.", loginRequired: true, creditDeducted: 0 },
       401,
       request
     );
@@ -155,8 +239,15 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
 
   let lastStatus = 0;
   let lastErrorStatus = "NO_IMAGE_OUTPUT";
+  let lastRawErr = "";
+  let lastRetryAfterHeader: string | null = null;
+  let quotaHit = false;
 
-  for (const model of PUBLIC_IMAGE_CHAIN) {
+  for (let i = 0; i < PUBLIC_IMAGE_CHAIN.length; i++) {
+    const model = PUBLIC_IMAGE_CHAIN[i];
+    if (i > 0) {
+      await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 150)));
+    }
     try {
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -176,6 +267,11 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       if (!resp.ok) {
         lastStatus = resp.status;
         lastErrorStatus = extractErrorStatus(rawText, resp.status);
+        lastRawErr = rawText;
+        lastRetryAfterHeader = resp.headers.get("retry-after");
+        if (isImageQuotaStatus(resp.status, lastErrorStatus, rawText)) {
+          quotaHit = true;
+        }
         console.error("[omni/image] failed", { model, status: resp.status, errorStatus: lastErrorStatus });
         continue;
       }
@@ -212,6 +308,26 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       lastErrorStatus = e instanceof Error ? e.name : "NETWORK_ERROR";
       console.error("[omni/image] fetch error", { model, status: 0, errorStatus: lastErrorStatus });
     }
+  }
+
+  if (quotaHit) {
+    const { retryAfterMs, isEstimated } = parseImageRetryInfo(lastRetryAfterHeader, lastRawErr);
+    const limitedUntil = Date.now() + retryAfterMs;
+    const limitMsg = buildImageLimitMsg(cleanPrompt, limitedUntil, isEstimated);
+    return jsonResponse(
+      {
+        error: limitMsg,
+        imageLimited: true,
+        limitedUntil,
+        isEstimated,
+        retryAfterSec: Math.ceil(retryAfterMs / 1000),
+        status: lastStatus,
+        errorStatus: lastErrorStatus,
+        creditDeducted: 0,
+      },
+      429,
+      request
+    );
   }
 
   return jsonResponse(
