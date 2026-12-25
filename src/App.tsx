@@ -16,11 +16,15 @@ import type {
   Attachment,
   ChatMessage,
   ChatThread,
+  CustomApiTool,
+  DataChartSpec,
   LibraryItem,
+  MemoryItem,
   ProjectItem,
   ReminderItem,
   ShareSnapshot,
   UserProfile,
+  WorkflowTemplate,
 } from "./types";
 import { COLOR_THEMES, DEFAULT_SETTINGS, INITIAL_CREDITS } from "./types";
 import { Sidebar } from "./components/Sidebar";
@@ -46,6 +50,33 @@ import {
   saveReminders,
   unlockReminderAudio,
 } from "./utils/reminders";
+import {
+  formatMemoriesForPrompt,
+  formatMemoriesReply,
+  isClearAllMemoryRequest,
+  isRecallMemoryRequest,
+  loadMemories,
+  parseForgetRequest,
+  parseRememberRequest,
+  removeMatchingMemories,
+  saveMemories,
+} from "./utils/memory";
+import {
+  buildWorkflowFromPrompt,
+  isWorkflowPlanRequest,
+  loadWorkflows,
+  saveWorkflows,
+} from "./utils/workflows";
+import { loadCustomTools, saveCustomTools } from "./utils/connectors";
+import { evaluateSafeMath } from "./utils/dataAnalysis";
+import {
+  buildImageLimitReply,
+  clearImageLimit,
+  isClientImageIntent,
+  loadImageLimit,
+  saveImageLimit,
+  type ImageLimitState,
+} from "./utils/imageLimit";
 
 interface StoredSession {
   profile: UserProfile;
@@ -169,10 +200,32 @@ export default function App() {
 
   const [sharedSnapshot, setSharedSnapshot] = useState<ShareSnapshot | null>(null);
   const [reminders, setReminders] = useState<ReminderItem[]>(() => loadReminders());
+  const [memories, setMemories] = useState<MemoryItem[]>(() => loadMemories());
+  const [workflows, setWorkflows] = useState<WorkflowTemplate[]>(() => loadWorkflows());
+  const [customTools, setCustomTools] = useState<CustomApiTool[]>(() => loadCustomTools());
+  const [pendingCharts, setPendingCharts] = useState<DataChartSpec[]>([]);
   const [activeReminderAlert, setActiveReminderAlert] = useState<{
     item: ReminderItem;
     soundBlocked: boolean;
   } | null>(null);
+  const [imageLimit, setImageLimit] = useState<ImageLimitState | null>(() =>
+    loadImageLimit(initialSession?.profile?.email)
+  );
+
+  // Sync per-user image limit state on login/logout
+  useEffect(() => {
+    setImageLimit(loadImageLimit(user?.email));
+  }, [user?.email]);
+
+  const persistImageLimit = (next: ImageLimitState) => {
+    setImageLimit(next);
+    saveImageLimit(next, user?.email);
+  };
+
+  const handleImageLimitExpired = () => {
+    clearImageLimit(user?.email);
+    setImageLimit(null);
+  };
 
   // Sync color theme CSS variables and dark class on <html>
   useEffect(() => {
@@ -533,6 +586,91 @@ export default function App() {
     saveReminders(next);
   };
 
+  const persistMemories = (next: MemoryItem[]) => {
+    setMemories(next);
+    saveMemories(next);
+  };
+
+  const persistWorkflows = (next: WorkflowTemplate[]) => {
+    setWorkflows(next);
+    saveWorkflows(next);
+  };
+
+  const persistCustomTools = (next: CustomApiTool[]) => {
+    setCustomTools(next);
+    saveCustomTools(next);
+  };
+
+  const handleToggleChatWorkflowStep = (msgId: string, _wfId: string, stepId: string) => {
+    if (!activeChatId) return;
+    setChats((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== activeChatId) return c;
+        return {
+          ...c,
+          messages: c.messages.map((m) => {
+            if (m.id !== msgId || !m.workflow) return m;
+            return {
+              ...m,
+              workflow: {
+                ...m.workflow,
+                steps: m.workflow.steps.map((s) =>
+                  s.id === stepId ? { ...s, done: !s.done } : s
+                ),
+                updatedAt: Date.now(),
+              },
+            };
+          }),
+        };
+      });
+      saveJson(STORAGE_KEYS.chats, next);
+      return next;
+    });
+  };
+
+  const handleOpenWorkflowInChat = (wf: WorkflowTemplate) => {
+    const now = Date.now();
+    const freshWf: WorkflowTemplate = {
+      ...wf,
+      steps: wf.steps.map((s) => ({ ...s, done: false })),
+      updatedAt: now,
+    };
+    const msg: ChatMessage = {
+      id: crypto.randomUUID(),
+      chatId: activeChatId || "",
+      role: "assistant",
+      content: `Loaded workflow template **${freshWf.name}**. Check off steps as you complete them. Any step marked with a confirmation warning requires your approval before an external action.`,
+      timestamp: now,
+      workflow: freshWf,
+      showNextStepLine: false,
+    };
+    setActiveView("chat");
+    if (!activeChatId || !chats.some((c) => c.id === activeChatId)) {
+      const cid = crypto.randomUUID();
+      msg.chatId = cid;
+      const newThread: ChatThread = {
+        id: cid,
+        title: freshWf.name.slice(0, 48),
+        projectId: activeProjectId,
+        createdAt: now,
+        updatedAt: now,
+        messages: [msg],
+      };
+      const next = [newThread, ...chats];
+      setActiveChatId(cid);
+      persistChats(next);
+    } else {
+      msg.chatId = activeChatId;
+      persistChats(
+        chats.map((c) =>
+          c.id === activeChatId
+            ? { ...c, updatedAt: now, messages: [...c.messages, msg] }
+            : c
+        )
+      );
+    }
+  };
+
   const speakIfEnabled = (text: string) => {
     if (!settings.voiceReplies || !text.trim() || !("speechSynthesis" in window)) return;
     speakOmniText(text, {
@@ -553,12 +691,12 @@ export default function App() {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
-        content: "Please sign in with Google to create or edit images. Plain text chat stays free anytime.",
+        content: "Please log in with Google first, and I will create that right away.",
         loginRequired: true,
         loginAction: "image",
         showNextStepLine: false,
       }));
-      handleRequireAuth("Sign in with Google to create or edit images.");
+      handleRequireAuth("Please log in with Google first, and I will create that right away.");
       return;
     }
 
@@ -584,12 +722,33 @@ export default function App() {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: data?.error || data?.message || "Please sign in with Google to create or edit images.",
+          content: data?.error || data?.message || "I can create or edit that image/poster for you! Please log in with Google first, and then I will generate it right away.",
           loginRequired: true,
           loginAction: "image",
           showNextStepLine: false,
         }));
-        handleRequireAuth("Sign in with Google to create or edit images.");
+        handleRequireAuth("Log in with Google first, and I will create that image/poster right away.");
+        return;
+      }
+      if (resp.status === 429 || data?.imageLimited) {
+        const limitedUntil =
+          typeof data?.limitedUntil === "number"
+            ? data.limitedUntil
+            : Date.now() + 24 * 60 * 60 * 1000;
+        const limitState: ImageLimitState = {
+          limitedUntil,
+          isEstimated: Boolean(data?.isEstimated ?? true),
+          reason: data?.error,
+          errorStatus: data?.errorStatus,
+          setAt: Date.now(),
+        };
+        persistImageLimit(limitState);
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: data?.error || buildImageLimitReply(limitState, imgPrompt),
+          showNextStepLine: false,
+        }));
         return;
       }
       if (!resp.ok || !data.dataUrl) {
@@ -616,7 +775,7 @@ export default function App() {
           aspectRatio: data.aspectRatio,
           savedToLibrary: false,
         },
-        showNextStepLine: true,
+        showNextStepLine: false,
       }));
     } catch {
       updateAssistantMessage(chatId, assistantId, (m) => ({
@@ -630,15 +789,18 @@ export default function App() {
   const handleSend = async (
     overrideText?: string,
     overrideAtts?: Attachment[],
-    overrideToken?: string | null
+    overrideToken?: string | null,
+    baseMessagesOverride?: ChatMessage[]
   ) => {
     const text = (overrideText ?? input).trim();
     const sentAtts = overrideAtts ?? attachments;
+    const sentCharts = overrideAtts ? [] : pendingCharts;
+    setInput("");
+    setAttachments([]);
+    setPendingCharts([]);
     if ((!text && sentAtts.length === 0) || isStreaming) return;
 
     setActiveView("chat");
-    setInput("");
-    setAttachments([]);
 
     const now = Date.now();
     let chatId = activeChatId;
@@ -681,7 +843,8 @@ export default function App() {
       setActiveChatId(chatId);
     } else {
       const target = chats.find((c) => c.id === chatId)!;
-      existingHistory = target.messages
+      const baseMessages = baseMessagesOverride ?? target.messages;
+      existingHistory = baseMessages
         .filter((m) => m.content)
         .slice(-10)
         .map((m) => ({ role: m.role, content: m.content }));
@@ -692,7 +855,7 @@ export default function App() {
           ? {
               ...c,
               updatedAt: now,
-              messages: [...c.messages, userMsg, assistantMsg],
+              messages: [...baseMessages, userMsg, assistantMsg],
             }
           : c
       );
@@ -760,6 +923,136 @@ export default function App() {
       }
     }
 
+    // Local user-controllable memory (NO cloud memory claims)
+    if (sentAtts.length === 0) {
+      if (isClearAllMemoryRequest(text)) {
+        persistMemories([]);
+        const msg = /[\u0600-\u06FF]/.test(text)
+          ? "اس براؤزر کی تمام لوکل میموری صاف کر دی گئی ہے۔"
+          : /\b(sab|saari|bhool|saaf)\b/i.test(text)
+          ? "Is browser ki saari local memory clear kar di gayi hai."
+          : "All local browser memories have been cleared.";
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: msg,
+          showNextStepLine: false,
+        }));
+        showToast("Local memory cleared");
+        return;
+      }
+      if (isRecallMemoryRequest(text)) {
+        const reply = formatMemoriesReply(memories, text);
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: reply,
+          showNextStepLine: false,
+        }));
+        return;
+      }
+      const forgetTarget = parseForgetRequest(text);
+      if (forgetTarget) {
+        const { remaining, removed } = removeMatchingMemories(memories, forgetTarget);
+        persistMemories(remaining);
+        const reply =
+          removed.length > 0
+            ? `Removed ${removed.length} item(s) matching "${forgetTarget}" from local browser memory.`
+            : `No saved local memory matched "${forgetTarget}". You can view or edit all items in Settings → Memory.`;
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: reply,
+          showNextStepLine: false,
+        }));
+        return;
+      }
+      const newMemory = parseRememberRequest(text);
+      if (newMemory) {
+        persistMemories([newMemory, ...memories]);
+        const isUrdu = /[\u0600-\u06FF]/.test(text);
+        const isRu = /\b(yaad|yad|rakh|rakhna)\b/i.test(text);
+        const reply = isUrdu
+          ? `میں نے یہ بات اس براؤزر کی لوکل میموری میں محفوظ کر لی ہے: **${newMemory.text}**\n\nنوٹ: یہ صرف اس ڈیوائس پر محفوظ ہے (کلاؤڈ پر نہیں)۔ Settings → Memory میں اسے کسی بھی وقت حذف کیا جا سکتا ہے۔`
+          : isRu
+          ? `Maine yeh baat is browser ki local memory mein save kar li hai: **${newMemory.text}**\n\nNote: Yeh sirf is device par save hai (cloud memory nahi hai). Settings → Memory mein edit ya delete kar sakte hain.`
+          : `Saved to local browser memory (this device only, not cloud): **${newMemory.text}**\n\nYou can view, edit, or forget it anytime in Settings → Memory.`;
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: reply,
+          showNextStepLine: false,
+        }));
+        showToast("Saved to local memory");
+        return;
+      }
+
+      // Direct safe math calculation (no eval)
+      const calcCandidate = text
+        .replace(/^(?:calculate|compute|eval|what\s+is|solve)\s+/i, "")
+        .replace(/\?$/, "")
+        .trim();
+      if (/[0-9]/.test(calcCandidate) && /[+\-*/%^×÷]/.test(calcCandidate)) {
+        const calcVal = evaluateSafeMath(calcCandidate);
+        if (calcVal !== null) {
+          const formatted = Number.isInteger(calcVal)
+            ? calcVal.toLocaleString()
+            : calcVal.toLocaleString(undefined, { maximumFractionDigits: 6 });
+          updateAssistantMessage(chatId, assistantId, (m) => ({
+            ...m,
+            statusText: undefined,
+            content: `\`${calcCandidate}\` = **${formatted}**`,
+            showNextStepLine: false,
+          }));
+          return;
+        }
+      }
+
+      // Multi-step workflow builder card
+      if (isWorkflowPlanRequest(text)) {
+        const wf = buildWorkflowFromPrompt(text);
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: `Here is your multi-step workflow plan for **${wf.name}**. Track steps right here, or save it as a reusable template in Settings → Workflows.`,
+          workflow: wf,
+          showNextStepLine: false,
+        }));
+        return;
+      }
+    }
+
+    // Attach parsed spreadsheet chart immediately to the assistant message if present
+    if (sentCharts.length > 0) {
+      updateAssistantMessage(chatId, assistantId, (m) => ({
+        ...m,
+        chart: sentCharts[0],
+      }));
+    }
+
+    // If logged in and image generation limit is currently full, explain limit + remaining time immediately
+    const hasImgAtt = sentAtts.some(
+      (att) =>
+        att.type === "image" ||
+        att.mimeType.startsWith("image/") ||
+        att.dataUrl.startsWith("data:image/")
+    );
+    const activeTokenCheck = overrideToken ?? getValidIdToken();
+    const activeLimit = loadImageLimit(user?.email);
+    if (activeLimit && user && activeTokenCheck && isClientImageIntent(text, hasImgAtt)) {
+      setImageLimit(activeLimit);
+      const limitReply = buildImageLimitReply(activeLimit, text);
+      updateAssistantMessage(chatId, assistantId, (m) => ({
+        ...m,
+        statusText: undefined,
+        content: limitReply,
+        showNextStepLine: false,
+      }));
+      return;
+    } else if (!activeLimit && imageLimit) {
+      setImageLimit(null);
+    }
+
     setIsStreaming(true);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -798,6 +1091,8 @@ export default function App() {
           languagePreference: settings.languagePreference || "auto",
           childMode: effectiveChildMode,
           responseLength: settings.responseLength || "balanced",
+          memoryContext: formatMemoriesForPrompt(memories),
+          enabledTools: customTools.filter((t) => t.enabled).map((t) => t.name),
           location,
         }),
       });
@@ -864,6 +1159,27 @@ export default function App() {
                 }));
                 setAuthReason(msgText);
                 setAuthOpen(true);
+              } else if (ev.type === "image_limit") {
+                const limitedUntil =
+                  typeof ev.limitedUntil === "number"
+                    ? ev.limitedUntil
+                    : Date.now() + 24 * 60 * 60 * 1000;
+                const nextLimit: ImageLimitState = {
+                  limitedUntil,
+                  isEstimated: Boolean(ev.isEstimated ?? true),
+                  reason: ev.message || ev.text,
+                  errorStatus: ev.errorStatus,
+                  setAt: Date.now(),
+                };
+                persistImageLimit(nextLimit);
+                const msgText =
+                  ev.message || ev.text || buildImageLimitReply(nextLimit, text);
+                updateAssistantMessage(chatId, assistantId, (m) => ({
+                  ...m,
+                  statusText: undefined,
+                  content: msgText,
+                  showNextStepLine: false,
+                }));
               } else if (ev.type === "mcq" && ev.mcq) {
                 updateAssistantMessage(chatId, assistantId, (m) => ({
                   ...m,
@@ -891,7 +1207,7 @@ export default function App() {
                     receivedImage && !accumulated && typeof ev.text === "string"
                       ? ev.text
                       : m.content,
-                  showNextStepLine: Boolean(ev.showNextStepLine),
+                  showNextStepLine: false,
                 }));
               }
             } catch {
@@ -933,6 +1249,20 @@ export default function App() {
       setIsStreaming(false);
       abortRef.current = null;
     }
+  };
+
+  const handleEditMessage = (
+    msgId: string,
+    newText: string,
+    preservedAttachments?: Attachment[]
+  ) => {
+    if (!activeChatId || isStreaming) return;
+    const target = chats.find((c) => c.id === activeChatId);
+    if (!target) return;
+    const idx = target.messages.findIndex((m) => m.id === msgId);
+    if (idx < 0) return;
+    const truncated = target.messages.slice(0, idx);
+    void handleSend(newText, preservedAttachments ?? [], null, truncated);
   };
 
   const handleSaveImageFromChat = (msg: ChatMessage) => {
@@ -1191,12 +1521,18 @@ export default function App() {
                     onOpenImages={() => handleNavigate("images")}
                     onOpenTools={() => handleNavigate("tools")}
                     attachments={attachments}
-                    onAddAttachments={(a) => setAttachments((p) => [...p, ...a].slice(0, 4))}
+                    onAddAttachments={(a, charts) => {
+                      setAttachments((p) => [...p, ...a].slice(0, 4));
+                      if (charts?.length) setPendingCharts((p) => [...p, ...charts].slice(0, 2));
+                    }}
                     onRemoveAttachment={(id) =>
                       setAttachments((p) => p.filter((x) => x.id !== id))
                     }
+                    onFileError={(msg) => showToast(msg)}
                     isLoggedIn={Boolean(user && idToken)}
                     onRequireAuth={(reason) => handleRequireAuth(reason)}
+                    imageLimit={imageLimit}
+                    onImageLimitExpired={handleImageLimitExpired}
                   />
                 </div>
               </div>
@@ -1216,12 +1552,18 @@ export default function App() {
                   onOpenImages={() => handleNavigate("images")}
                   onOpenTools={() => handleNavigate("tools")}
                   attachments={attachments}
-                  onAddAttachments={(a) => setAttachments((p) => [...p, ...a].slice(0, 4))}
+                  onAddAttachments={(a, charts) => {
+                    setAttachments((p) => [...p, ...a].slice(0, 4));
+                    if (charts?.length) setPendingCharts((p) => [...p, ...charts].slice(0, 2));
+                  }}
                   onRemoveAttachment={(id) =>
                     setAttachments((p) => p.filter((x) => x.id !== id))
                   }
+                  onFileError={(msg) => showToast(msg)}
                   isLoggedIn={Boolean(user && idToken)}
                   onRequireAuth={(reason) => handleRequireAuth(reason)}
+                  imageLimit={imageLimit}
+                  onImageLimitExpired={handleImageLimitExpired}
                 />
               </div>
             </>
@@ -1233,7 +1575,14 @@ export default function App() {
                 <MessageList
                   messages={activeChat.messages}
                   onSaveImageToLibrary={handleSaveImageFromChat}
+                  onSaveWorkflow={(wf) => {
+                    persistWorkflows([wf, ...workflows.filter((w) => w.id !== wf.id)]);
+                    showToast("Workflow saved to Settings → Workflows");
+                  }}
+                  onToggleWorkflowStep={handleToggleChatWorkflowStep}
                   onOpenAuth={(reason) => handleRequireAuth(reason || "Sign in with Google to continue.")}
+                  onEditMessage={handleEditMessage}
+                  isStreaming={isStreaming}
                   voiceLang={settings.voiceLang}
                   voiceType={settings.voiceType || "default"}
                   voiceRate={settings.voiceRate ?? 1.0}
@@ -1253,12 +1602,18 @@ export default function App() {
                   onOpenImages={() => handleNavigate("images")}
                   onOpenTools={() => handleNavigate("tools")}
                   attachments={attachments}
-                  onAddAttachments={(a) => setAttachments((p) => [...p, ...a].slice(0, 4))}
+                  onAddAttachments={(a, charts) => {
+                    setAttachments((p) => [...p, ...a].slice(0, 4));
+                    if (charts?.length) setPendingCharts((p) => [...p, ...charts].slice(0, 2));
+                  }}
                   onRemoveAttachment={(id) =>
                     setAttachments((p) => p.filter((x) => x.id !== id))
                   }
+                  onFileError={(msg) => showToast(msg)}
                   isLoggedIn={Boolean(user && idToken)}
                   onRequireAuth={(reason) => handleRequireAuth(reason)}
+                  imageLimit={imageLimit}
+                  onImageLimitExpired={handleImageLimitExpired}
                 />
               </div>
             </>
@@ -1273,6 +1628,7 @@ export default function App() {
                 persistLibrary([item, ...library]);
                 showToast("Saved to Library");
               }}
+              onImageLimitHit={persistImageLimit}
               onCreditsUpdated={(credits) => {
                 if (user && idToken && sessionExpiresAt > Date.now()) {
                   persistSession({ ...user, credits }, idToken, sessionExpiresAt);
@@ -1369,6 +1725,53 @@ export default function App() {
                   reminders.map((r) => (r.id === id ? { ...r, ...patch } : r))
                 )
               }
+              memories={memories}
+              onAddMemory={(text, category) => {
+                const now = Date.now();
+                persistMemories([
+                  {
+                    id: crypto.randomUUID(),
+                    text,
+                    category,
+                    createdAt: now,
+                    updatedAt: now,
+                  },
+                  ...memories,
+                ]);
+                showToast("Saved to local memory");
+              }}
+              onDeleteMemory={(id) =>
+                persistMemories(memories.filter((m) => m.id !== id))
+              }
+              onClearMemories={() => {
+                persistMemories([]);
+                showToast("Local memory cleared");
+              }}
+              workflows={workflows}
+              onAddWorkflow={(wf) => {
+                persistWorkflows([wf, ...workflows]);
+                showToast("Workflow template saved");
+              }}
+              onDeleteWorkflow={(id) =>
+                persistWorkflows(workflows.filter((w) => w.id !== id))
+              }
+              onRunWorkflow={handleOpenWorkflowInChat}
+              customTools={customTools}
+              onAddCustomTool={(tool) => {
+                persistCustomTools([tool, ...customTools]);
+                showToast("Custom API tool saved locally");
+              }}
+              onToggleCustomTool={(id) =>
+                persistCustomTools(
+                  customTools.map((t) =>
+                    t.id === id ? { ...t, enabled: !t.enabled } : t
+                  )
+                )
+              }
+              onDeleteCustomTool={(id) =>
+                persistCustomTools(customTools.filter((t) => t.id !== id))
+              }
+              onTogglePlugin={handleTogglePlugin}
               onOpenAuth={() => {
                 setAuthReason(undefined);
                 setAuthOpen(true);

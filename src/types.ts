@@ -74,6 +74,8 @@ export interface Attachment {
   mimeType: string;
   dataUrl: string; // base64 data URL
   size?: number;
+  extractedText?: string;
+  parseNote?: string;
 }
 
 export interface McqQuestion {
@@ -103,6 +105,61 @@ export interface MessageImage {
   savedToLibrary?: boolean;
 }
 
+export interface MemoryItem {
+  id: string;
+  text: string;
+  category: "preference" | "fact" | "goal";
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WorkflowStep {
+  id: string;
+  title: string;
+  detail?: string;
+  requiresConfirmation?: boolean;
+  done: boolean;
+}
+
+export interface WorkflowTemplate {
+  id: string;
+  name: string;
+  goal: string;
+  steps: WorkflowStep[];
+  scheduleHint?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CustomApiTool {
+  id: string;
+  name: string;
+  description: string;
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  url: string;
+  headersJson: string;
+  bodyTemplate: string;
+  apiKeyLocal?: string; // stored only in browser localStorage, never committed
+  enabled: boolean;
+  createdAt: number;
+}
+
+export interface DataChartPoint {
+  label: string;
+  value: number;
+}
+
+export interface DataChartSpec {
+  title: string;
+  type: "bar" | "line";
+  xLabel?: string;
+  yLabel?: string;
+  points: DataChartPoint[];
+  stats?: Array<{ label: string; value: string }>;
+  csvExport?: string;
+  fileName?: string;
+}
+
 export interface ChatMessage {
   id: string;
   chatId: string;
@@ -114,6 +171,8 @@ export interface ChatMessage {
   image?: MessageImage;
   mcq?: McqSet;
   places?: MapPlaceLink[];
+  chart?: DataChartSpec;
+  workflow?: WorkflowTemplate;
   showNextStepLine?: boolean;
   statusText?: string;
   loginRequired?: boolean;

@@ -15,8 +15,15 @@ import {
   Check,
   StopCircle,
 } from "lucide-react";
-import type { Attachment, OmniModelId, VoiceLang } from "../types";
+import type { Attachment, DataChartSpec, OmniModelId, VoiceLang } from "../types";
 import { OMNI_MODELS } from "../types";
+import { parseUploadedFile } from "../utils/files";
+import {
+  formatCountdown,
+  formatPillTime,
+  formatReturnTime,
+  type ImageLimitState,
+} from "../utils/imageLimit";
 
 interface ComposerBarProps {
   value: string;
@@ -31,11 +38,14 @@ interface ComposerBarProps {
   onOpenImages: () => void;
   onOpenTools: () => void;
   attachments: Attachment[];
-  onAddAttachments: (atts: Attachment[]) => void;
+  onAddAttachments: (atts: Attachment[], charts?: DataChartSpec[]) => void;
   onRemoveAttachment: (id: string) => void;
+  onFileError?: (msg: string) => void;
   placeholder?: string;
   isLoggedIn: boolean;
   onRequireAuth: (reason: string) => void;
+  imageLimit?: ImageLimitState | null;
+  onImageLimitExpired?: () => void;
 }
 
 interface SpeechRecognitionInstance {
@@ -64,13 +74,31 @@ export function ComposerBar({
   attachments,
   onAddAttachments,
   onRemoveAttachment,
+  onFileError,
   placeholder = "Ask Omni",
   isLoggedIn,
   onRequireAuth,
+  imageLimit = null,
+  onImageLimitExpired,
 }: ComposerBarProps) {
   const [plusOpen, setPlusOpen] = useState(false);
   const [thinkOpen, setThinkOpen] = useState(false);
   const [listening, setListening] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!imageLimit) return;
+    setNowTick(Date.now());
+    const id = window.setInterval(() => {
+      const current = Date.now();
+      setNowTick(current);
+      if (current >= imageLimit.limitedUntil) {
+        window.clearInterval(id);
+        onImageLimitExpired?.();
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [imageLimit, onImageLimitExpired]);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -81,6 +109,7 @@ export function ComposerBar({
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const speechAbortedBySendRef = useRef(false);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -114,23 +143,20 @@ export function ComposerBar({
   const readFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const added: Attachment[] = [];
+    const charts: DataChartSpec[] = [];
     for (const file of Array.from(files).slice(0, 4)) {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      added.push({
-        id: crypto.randomUUID(),
-        type: file.type.startsWith("image/") ? "image" : "file",
-        name: file.name,
-        mimeType: file.type || "application/octet-stream",
-        dataUrl,
-        size: file.size,
-      });
+      try {
+        const res = await parseUploadedFile(file);
+        added.push(res.attachment);
+        if (res.chart) charts.push(res.chart);
+        if (res.error && onFileError) onFileError(res.error);
+      } catch {
+        onFileError?.(`Could not read ${file.name}.`);
+      }
     }
-    onAddAttachments(added);
+    if (added.length > 0) {
+      onAddAttachments(added, charts.length > 0 ? charts : undefined);
+    }
     setPlusOpen(false);
   };
 
@@ -156,8 +182,10 @@ export function ComposerBar({
         rec.lang = voiceLang === "auto" ? "en-PK" : voiceLang;
         rec.continuous = false;
         rec.interimResults = true;
+        speechAbortedBySendRef.current = false;
         const baseText = value ? value + " " : "";
         rec.onresult = (ev) => {
+          if (speechAbortedBySendRef.current) return;
           let transcript = "";
           for (let i = 0; i < ev.results.length; i++) {
             transcript += ev.results[i][0].transcript;
@@ -216,12 +244,27 @@ export function ComposerBar({
 
   const canSend = value.trim().length > 0 || attachments.length > 0;
 
+  const triggerSend = () => {
+    if (!canSend || isStreaming) return;
+    const textToSend = value;
+    const attsToSend = attachments;
+    if (listening) {
+      speechAbortedBySendRef.current = true;
+      recognitionRef.current?.stop();
+      setListening(false);
+    }
+    onChange("");
+    if (textareaRef.current) {
+      textareaRef.current.value = "";
+      textareaRef.current.style.height = "auto";
+    }
+    onSend(textToSend, attsToSend);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (canSend && !isStreaming) {
-        onSend();
-      }
+      triggerSend();
     }
   };
 
@@ -253,7 +296,7 @@ export function ComposerBar({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,.txt,.csv,.json,.md,.js,.ts,.tsx,.py,.html,.css,image/*"
+        accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.json,.md,.js,.ts,.tsx,.py,.html,.css,.sql,.xml,.yaml,.yml,image/*,video/*"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -292,6 +335,30 @@ export function ComposerBar({
           ))}
         </div>
       )}
+
+      {/* Small black pill above Ask Omni box: ONLY the return time (no visible words) */}
+      {imageLimit && nowTick < imageLimit.limitedUntil && (() => {
+        const remainingMs = Math.max(0, imageLimit.limitedUntil - nowTick);
+        const { hhmmss, minutesLeft } = formatCountdown(remainingMs);
+        const pillTime = formatPillTime(imageLimit.limitedUntil);
+        const returnFull = formatReturnTime(imageLimit.limitedUntil);
+        const a11yText = imageLimit.isEstimated
+          ? `Image limit full. Estimated return around ${returnFull} (up to 24 hours, ${hhmmss} / ${minutesLeft} min left)`
+          : `Image limit full. Resets at ${returnFull} (${hhmmss} / ${minutesLeft} min left)`;
+        return (
+          <div className="mb-2 flex justify-center">
+            <span
+              role="status"
+              aria-live="polite"
+              aria-label={a11yText}
+              title={a11yText}
+              className="inline-flex items-center justify-center rounded-full bg-black text-white px-3 py-1 text-xs font-medium tabular-nums tracking-tight shadow-xs select-none"
+            >
+              {pillTime}
+            </span>
+          </div>
+        );
+      })()}
 
       {/* Rounded Ask Omni search bar */}
       <div className="relative rounded-[26px] bg-white dark:bg-[#2F2F2F] border border-zinc-200/80 dark:border-zinc-700/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] dark:shadow-none px-3 py-1.5 flex items-end gap-1.5 transition-colors focus-within:border-zinc-300 dark:focus-within:border-zinc-600">
@@ -474,7 +541,7 @@ export function ComposerBar({
         ) : canSend ? (
           <button
             type="button"
-            onClick={() => onSend()}
+            onClick={triggerSend}
             aria-label="Send message"
             className="w-9 h-9 rounded-full shrink-0 bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center transition-colors cursor-pointer"
           >

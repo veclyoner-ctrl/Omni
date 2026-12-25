@@ -15,10 +15,17 @@ import {
   Play,
   Square,
   RotateCcw,
+  Brain,
+  GitBranch,
+  Plug,
+  AlertTriangle,
+  ExternalLink,
 } from "lucide-react";
 import type {
   AppSettings,
   ColorTheme,
+  CustomApiTool,
+  MemoryItem,
   OmniModelId,
   ReminderItem,
   ReminderRecurrence,
@@ -26,6 +33,7 @@ import type {
   UserProfile,
   VoiceLang,
   VoiceType,
+  WorkflowTemplate,
 } from "../types";
 import {
   COLOR_THEMES,
@@ -40,6 +48,12 @@ import {
   playReminderTone,
   unlockReminderAudio,
 } from "../utils/reminders";
+import {
+  BUILT_IN_CONNECTORS,
+  runCustomApiTool,
+  validateSafeApiUrl,
+} from "../utils/connectors";
+import { buildWorkflowFromPrompt } from "../utils/workflows";
 
 interface SettingsViewProps {
   user: UserProfile | null;
@@ -51,6 +65,19 @@ interface SettingsViewProps {
   onToggleReminder: (id: string) => void;
   onDeleteReminder: (id: string) => void;
   onUpdateReminder: (id: string, patch: Partial<ReminderItem>) => void;
+  memories: MemoryItem[];
+  onAddMemory: (text: string, category: MemoryItem["category"]) => void;
+  onDeleteMemory: (id: string) => void;
+  onClearMemories: () => void;
+  workflows: WorkflowTemplate[];
+  onAddWorkflow: (wf: WorkflowTemplate) => void;
+  onDeleteWorkflow: (id: string) => void;
+  onRunWorkflow: (wf: WorkflowTemplate) => void;
+  customTools: CustomApiTool[];
+  onAddCustomTool: (tool: CustomApiTool) => void;
+  onToggleCustomTool: (id: string) => void;
+  onDeleteCustomTool: (id: string) => void;
+  onTogglePlugin: (id: string) => void;
   onOpenAuth: () => void;
   onLogout: () => void;
   onClearHistory: () => void;
@@ -61,6 +88,9 @@ type SettingsTab =
   | "general"
   | "appearance"
   | "voice"
+  | "memory"
+  | "workflows"
+  | "tools"
   | "reminders"
   | "data"
   | "account";
@@ -82,6 +112,19 @@ export function SettingsView({
   onToggleReminder,
   onDeleteReminder,
   onUpdateReminder,
+  memories,
+  onAddMemory,
+  onDeleteMemory,
+  onClearMemories,
+  workflows,
+  onAddWorkflow,
+  onDeleteWorkflow,
+  onRunWorkflow,
+  customTools,
+  onAddCustomTool,
+  onToggleCustomTool,
+  onDeleteCustomTool,
+  onTogglePlugin,
   onOpenAuth,
   onLogout,
   onClearHistory,
@@ -107,12 +150,33 @@ export function SettingsView({
   const [editTitle, setEditTitle] = useState("");
   const [editTime, setEditTime] = useState("");
 
+  // Memory form state
+  const [newMemText, setNewMemText] = useState("");
+  const [newMemCat, setNewMemCat] = useState<MemoryItem["category"]>("preference");
+
+  // Workflow form state
+  const [newWfGoal, setNewWfGoal] = useState("");
+
+  // Custom API tool form state
+  const [toolName, setToolName] = useState("");
+  const [toolDesc, setToolDesc] = useState("");
+  const [toolMethod, setToolMethod] = useState<CustomApiTool["method"]>("GET");
+  const [toolUrl, setToolUrl] = useState("");
+  const [toolHeaders, setToolHeaders] = useState("");
+  const [toolBody, setToolBody] = useState("");
+  const [toolKey, setToolKey] = useState("");
+  const [toolError, setToolError] = useState("");
+  const [toolTestResult, setToolTestResult] = useState<Record<string, string>>({});
+
   const credits = user?.credits ?? INITIAL_CREDITS;
 
   const tabs: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
     { id: "general", label: "General", icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: "appearance", label: "Appearance", icon: <Palette className="w-4 h-4" /> },
     { id: "voice", label: "Voice", icon: <Volume2 className="w-4 h-4" /> },
+    { id: "memory", label: "Memory", icon: <Brain className="w-4 h-4" /> },
+    { id: "workflows", label: "Workflows", icon: <GitBranch className="w-4 h-4" /> },
+    { id: "tools", label: "Tools", icon: <Plug className="w-4 h-4" /> },
     { id: "reminders", label: "Reminders", icon: <Bell className="w-4 h-4" /> },
     { id: "data", label: "Data", icon: <Database className="w-4 h-4" /> },
     { id: "account", label: "Account", icon: <User className="w-4 h-4" /> },
@@ -553,6 +617,409 @@ export function SettingsView({
                   <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
                     Roman Urdu replies automatically use Urdu voices when available, or phonetic pronunciation otherwise.
                   </p>
+                </div>
+              </div>
+            )}
+
+            {tab === "memory" && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-3.5 text-xs text-zinc-600 dark:text-zinc-400">
+                  Local browser memory only — saved strictly on this device, never synced to a cloud memory store. You can also say "remember ..." or "forget ..." in chat.
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const cleaned = newMemText.trim();
+                    if (!cleaned) return;
+                    onAddMemory(cleaned, newMemCat);
+                    setNewMemText("");
+                  }}
+                  className="flex flex-wrap gap-2"
+                >
+                  <input
+                    type="text"
+                    value={newMemText}
+                    onChange={(e) => setNewMemText(e.target.value)}
+                    placeholder="e.g. Prefer short bullet answers"
+                    className="flex-1 min-w-[180px] px-3 py-2 rounded-xl text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                  <select
+                    value={newMemCat}
+                    onChange={(e) => setNewMemCat(e.target.value as MemoryItem["category"])}
+                    aria-label="Memory category"
+                    className="px-2.5 py-2 rounded-xl text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="preference">Preference</option>
+                    <option value="fact">Fact</option>
+                    <option value="goal">Goal</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium omni-theme-accent text-white cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Save</span>
+                  </button>
+                </form>
+
+                {memories.length === 0 ? (
+                  <p className="text-sm text-zinc-500 dark:text-zinc-400 py-4 text-center">
+                    No saved memories yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={onClearMemories}
+                        className="text-xs text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+                      >
+                        Clear all memories
+                      </button>
+                    </div>
+                    <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+                      {memories.map((mem) => (
+                        <div
+                          key={mem.id}
+                          className="p-3 flex items-center justify-between gap-3 bg-white dark:bg-zinc-900/40"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm text-zinc-900 dark:text-zinc-100 break-words">
+                              {mem.text}
+                            </div>
+                            <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 capitalize">
+                              {mem.category}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteMemory(mem.id)}
+                            aria-label={`Delete memory ${mem.text}`}
+                            className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === "workflows" && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-3.5 text-xs text-zinc-600 dark:text-zinc-400">
+                  Save reusable multi-step workflows locally. Omni tracks progress inside chat and asks for confirmation before any external or destructive step.
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const goal = newWfGoal.trim();
+                    if (!goal) return;
+                    onAddWorkflow(buildWorkflowFromPrompt(`workflow for ${goal}`));
+                    setNewWfGoal("");
+                  }}
+                  className="flex flex-wrap gap-2"
+                >
+                  <input
+                    type="text"
+                    value={newWfGoal}
+                    onChange={(e) => setNewWfGoal(e.target.value)}
+                    placeholder="e.g. Weekly sales CSV report"
+                    className="flex-1 min-w-[180px] px-3 py-2 rounded-xl text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium omni-theme-accent text-white cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Create</span>
+                  </button>
+                </form>
+
+                {workflows.length === 0 ? (
+                  <p className="text-sm text-zinc-500 dark:text-zinc-400 py-4 text-center">
+                    No saved workflow templates yet. Create one above or ask Omni to build a workflow in chat.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {workflows.map((wf) => (
+                      <div
+                        key={wf.id}
+                        className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 p-3.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                            {wf.name}
+                          </div>
+                          <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                            {wf.steps.length} steps
+                            {wf.scheduleHint ? ` · ${wf.scheduleHint}` : ""}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onRunWorkflow(wf);
+                              onClose?.();
+                            }}
+                            className="px-3 py-1.5 rounded-lg text-xs font-medium omni-theme-accent text-white cursor-pointer"
+                          >
+                            Open in chat
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteWorkflow(wf.id)}
+                            aria-label={`Delete workflow ${wf.name}`}
+                            className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === "tools" && (
+              <div className="space-y-6">
+                {/* Built-in connectors (honest connect instructions) */}
+                <div className="space-y-2.5">
+                  <div>
+                    <h2 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                      External connectors
+                    </h2>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Services below require real account connection/OAuth before Omni can act externally. Until then, Omni only drafts, plans, and builds queries in-app.
+                    </p>
+                  </div>
+                  <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+                    {BUILT_IN_CONNECTORS.map((c) => {
+                      const enabled = settings.enabledPlugins.includes(c.id);
+                      return (
+                        <div key={c.id} className="p-3.5 bg-white dark:bg-zinc-900/40 space-y-1.5">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                                {c.name}
+                              </div>
+                              <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                                {c.description}
+                              </div>
+                            </div>
+                            {renderToggle(
+                              enabled,
+                              () => onTogglePlugin(c.id),
+                              `Toggle ${c.name} planning helper`
+                            )}
+                          </div>
+                          <div className="text-[11px] text-amber-700 dark:text-amber-400 flex items-start gap-1.5 pt-1">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span>{c.connectInstructions}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Custom HTTP API tools */}
+                <div className="space-y-3 pt-2 border-t border-zinc-200/80 dark:border-zinc-800">
+                  <div>
+                    <h2 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                      Custom HTTP API tools
+                    </h2>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Stored only in this browser. User-supplied API keys are never hardcoded or committed—only add browser-safe keys here, and keep private secrets on a server.
+                    </p>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setToolError("");
+                      const name = toolName.trim();
+                      const url = toolUrl.trim();
+                      if (!name || !url) {
+                        setToolError("Name and HTTPS URL are required.");
+                        return;
+                      }
+                      const check = validateSafeApiUrl(url);
+                      if (!check.ok) {
+                        setToolError(check.error || "Invalid URL.");
+                        return;
+                      }
+                      if (toolHeaders.trim()) {
+                        try {
+                          JSON.parse(toolHeaders);
+                        } catch {
+                          setToolError("Headers must be valid JSON (e.g. {\"Accept\":\"application/json\"}).");
+                          return;
+                        }
+                      }
+                      onAddCustomTool({
+                        id:
+                          typeof crypto !== "undefined" && crypto.randomUUID
+                            ? crypto.randomUUID()
+                            : `tool_${Date.now()}`,
+                        name,
+                        description: toolDesc.trim(),
+                        method: toolMethod,
+                        url,
+                        headersJson: toolHeaders.trim(),
+                        bodyTemplate: toolBody.trim(),
+                        apiKeyLocal: toolKey.trim() || undefined,
+                        enabled: true,
+                        createdAt: Date.now(),
+                      });
+                      setToolName("");
+                      setToolDesc("");
+                      setToolUrl("");
+                      setToolHeaders("");
+                      setToolBody("");
+                      setToolKey("");
+                    }}
+                    className="space-y-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 p-3.5"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={toolName}
+                        onChange={(e) => setToolName(e.target.value)}
+                        placeholder="Tool name (e.g. Weather API)"
+                        className="px-3 py-2 rounded-lg text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      />
+                      <select
+                        value={toolMethod}
+                        onChange={(e) => setToolMethod(e.target.value as CustomApiTool["method"])}
+                        aria-label="HTTP method"
+                        className="px-3 py-2 rounded-lg text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      >
+                        <option value="GET">GET</option>
+                        <option value="POST">POST</option>
+                        <option value="PUT">PUT</option>
+                        <option value="DELETE">DELETE</option>
+                      </select>
+                    </div>
+                    <input
+                      type="url"
+                      value={toolUrl}
+                      onChange={(e) => setToolUrl(e.target.value)}
+                      placeholder="https://api.example.com/endpoint"
+                      className="w-full px-3 py-2 rounded-lg text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    />
+                    <input
+                      type="text"
+                      value={toolDesc}
+                      onChange={(e) => setToolDesc(e.target.value)}
+                      placeholder="Short description (optional)"
+                      className="w-full px-3 py-2 rounded-lg text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={toolHeaders}
+                        onChange={(e) => setToolHeaders(e.target.value)}
+                        placeholder='Headers JSON (optional)'
+                        className="px-3 py-2 rounded-lg text-xs font-mono border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      />
+                      <input
+                        type="password"
+                        value={toolKey}
+                        onChange={(e) => setToolKey(e.target.value)}
+                        placeholder="Local API key (optional, browser-only)"
+                        autoComplete="off"
+                        className="px-3 py-2 rounded-lg text-sm border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      />
+                    </div>
+                    {toolMethod !== "GET" && (
+                      <textarea
+                        rows={2}
+                        value={toolBody}
+                        onChange={(e) => setToolBody(e.target.value)}
+                        placeholder='Body template JSON (e.g. {"query":"{{input}}"})'
+                        className="w-full px-3 py-2 rounded-lg text-xs font-mono border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      />
+                    )}
+                    {toolError && (
+                      <p className="text-xs text-red-600 dark:text-red-400">{toolError}</p>
+                    )}
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium omni-theme-accent text-white cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Save tool</span>
+                    </button>
+                  </form>
+
+                  {customTools.length > 0 && (
+                    <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+                      {customTools.map((tool) => (
+                        <div key={tool.id} className="p-3.5 bg-white dark:bg-zinc-900/40 space-y-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                                {tool.name}{" "}
+                                <span className="text-[11px] font-mono text-zinc-400">
+                                  {tool.method}
+                                </span>
+                              </div>
+                              <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate font-mono">
+                                {tool.url}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setToolTestResult((prev) => ({
+                                    ...prev,
+                                    [tool.id]: "Testing...",
+                                  }));
+                                  const res = await runCustomApiTool(tool);
+                                  setToolTestResult((prev) => ({
+                                    ...prev,
+                                    [tool.id]: res.ok
+                                      ? `OK (${res.status}): ${res.bodyPreview.slice(0, 140)}`
+                                      : `Failed: ${res.error || "error"}`,
+                                  }));
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                <span>Test</span>
+                              </button>
+                              {renderToggle(
+                                tool.enabled,
+                                () => onToggleCustomTool(tool.id),
+                                `Toggle ${tool.name}`
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onDeleteCustomTool(tool.id)}
+                                aria-label={`Delete tool ${tool.name}`}
+                                className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                          {toolTestResult[tool.id] && (
+                            <div className="text-[11px] font-mono text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 rounded-lg px-2.5 py-1.5 break-all">
+                              {toolTestResult[tool.id]}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

@@ -11,17 +11,24 @@ import {
   ExternalLink,
   FileText,
   X,
+  Pencil,
 } from "lucide-react";
-import type { ChatMessage, VoiceLang, VoiceType } from "../types";
+import type { Attachment, ChatMessage, VoiceLang, VoiceType, WorkflowTemplate } from "../types";
 import { CodeBlock } from "./CodeBlock";
 import { McqQuizCard } from "./McqQuizCard";
+import { DataChartCard } from "./DataChartCard";
+import { WorkflowCard } from "./WorkflowCard";
 import { GoogleGIcon, OmniLogo } from "./OmniLogo";
 import { speakOmniText, stopOmniSpeech } from "../utils/tts";
 
 interface MessageListProps {
   messages: ChatMessage[];
   onSaveImageToLibrary: (msg: ChatMessage) => void;
+  onSaveWorkflow?: (wf: WorkflowTemplate) => void;
+  onToggleWorkflowStep?: (msgId: string, workflowId: string, stepId: string) => void;
   onOpenAuth?: (reason?: string) => void;
+  onEditMessage?: (msgId: string, newText: string, preservedAttachments?: Attachment[]) => void;
+  isStreaming?: boolean;
   voiceLang?: VoiceLang;
   voiceType?: VoiceType;
   voiceRate?: number;
@@ -107,7 +114,11 @@ function downloadDataUrl(dataUrl: string, filename: string) {
 export function MessageList({
   messages,
   onSaveImageToLibrary,
+  onSaveWorkflow,
+  onToggleWorkflowStep,
   onOpenAuth,
+  onEditMessage,
+  isStreaming = false,
   voiceLang = "auto",
   voiceType = "default",
   voiceRate = 1.0,
@@ -118,6 +129,8 @@ export function MessageList({
     dataUrl: string;
     prompt: string;
   } | null>(null);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState("");
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -128,8 +141,11 @@ export function MessageList({
       {messages.map((msg) => {
         const isUser = msg.role === "user";
         if (isUser) {
+          const isEditing = editingMsgId === msg.id;
+          const canSaveEdit =
+            editingDraft.trim().length > 0 || (msg.attachments && msg.attachments.length > 0);
           return (
-            <div key={msg.id} className="flex flex-col items-end gap-2 animate-omni-in">
+            <div key={msg.id} className="flex flex-col items-end gap-1.5 animate-omni-in group">
               {msg.attachments && msg.attachments.length > 0 && (
                 <div className="flex flex-wrap justify-end gap-2 max-w-[85%]">
                   {msg.attachments.map((att) =>
@@ -152,10 +168,90 @@ export function MessageList({
                   )}
                 </div>
               )}
-              {msg.content && (
-                <div className="max-w-[82%] rounded-[22px] bg-zinc-100 dark:bg-zinc-800 px-4 py-2.5 text-[15px] leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap break-words">
-                  {msg.content}
+
+              {isEditing ? (
+                <div className="w-full max-w-[90%] sm:max-w-[82%] rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3 shadow-xs">
+                  {msg.attachments && msg.attachments.length > 0 && (
+                    <div className="mb-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {msg.attachments.length} attachment(s) will be kept when resending.
+                    </div>
+                  )}
+                  <textarea
+                    value={editingDraft}
+                    onChange={(e) => setEditingDraft(e.target.value)}
+                    rows={3}
+                    autoFocus
+                    aria-label="Edit message text"
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setEditingMsgId(null);
+                        setEditingDraft("");
+                      } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && canSaveEdit) {
+                        e.preventDefault();
+                        onEditMessage?.(msg.id, editingDraft.trim(), msg.attachments);
+                        setEditingMsgId(null);
+                        setEditingDraft("");
+                      }
+                    }}
+                    className="w-full resize-none bg-transparent text-[15px] leading-relaxed text-zinc-900 dark:text-zinc-100 focus:outline-none"
+                  />
+                  <div className="mt-2 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMsgId(null);
+                        setEditingDraft("");
+                      }}
+                      className="px-3 py-1.5 rounded-full text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canSaveEdit}
+                      onClick={() => {
+                        onEditMessage?.(msg.id, editingDraft.trim(), msg.attachments);
+                        setEditingMsgId(null);
+                        setEditingDraft("");
+                      }}
+                      className="px-3.5 py-1.5 rounded-full text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 transition-opacity cursor-pointer"
+                    >
+                      Save &amp; resend
+                    </button>
+                  </div>
                 </div>
+              ) : (
+                <>
+                  {msg.content && (
+                    <div className="max-w-[82%] rounded-[22px] bg-zinc-100 dark:bg-zinc-800 px-4 py-2.5 text-[15px] leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap break-words">
+                      {msg.content}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-end gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    {!readOnly && onEditMessage && !isStreaming && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMsgId(msg.id);
+                          setEditingDraft(msg.content || "");
+                        }}
+                        aria-label="Edit message"
+                        className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {msg.content && <CopyButton text={msg.content} />}
+                    {msg.content && (
+                      <SpeakButton
+                        text={msg.content}
+                        voiceLang={voiceLang}
+                        voiceType={voiceType}
+                        voiceRate={voiceRate}
+                      />
+                    )}
+                  </div>
+                </>
               )}
             </div>
           );
@@ -215,7 +311,9 @@ export function MessageList({
                       },
                     }}
                   >
-                    {msg.content}
+                    {msg.content
+                      .replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "")
+                      .trim()}
                   </ReactMarkdown>
                 </div>
               )}
@@ -319,44 +417,32 @@ export function MessageList({
                 </div>
               )}
 
-              {/* Quiet language-matched next-step line + Copy/Speak actions (NO source chips!) */}
-              {!msg.statusText && (msg.content || msg.image || msg.mcq) && (() => {
-                const contentTrimmed = (msg.content || "").trim();
-                const hasClosingLine =
-                  contentTrimmed.includes("More detail, or choose a next step:") ||
-                  contentTrimmed.includes("Mazeed tafseel chahiye to batayein") ||
-                  contentTrimmed.includes("مزید تفصیل چاہیے تو بتائیں") ||
-                  /:\s*$/.test(contentTrimmed.split("\n").pop() || "");
-                const localizedNextStep = /[\u0600-\u06FF]/.test(contentTrimmed)
-                  ? "مزید تفصیل چاہیے تو بتائیں، یا اگلا قدم منتخب کریں:"
-                  : /\b(hai|hain|hoon|aap|mein|aur|kahan|batao|bataein|batayein|chahiye|karo|karein|nahi|yeh|ye|ke|ka|ki|waqe|shehar|mashoor|dastiyab|tafseel)\b/i.test(
-                      contentTrimmed
-                    )
-                  ? "Mazeed tafseel chahiye to batayein, ya agla step chunein:"
-                  : "More detail, or choose a next step:";
-                return (
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                  {msg.showNextStepLine && !hasClosingLine ? (
-                    <span className="text-xs text-zinc-400 dark:text-zinc-500">
-                      {localizedNextStep}
-                    </span>
-                  ) : (
-                    <span />
-                  )}
-                  {msg.content && (
-                    <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                      <CopyButton text={msg.content} />
-                      <SpeakButton
-                        text={msg.content}
-                        voiceLang={voiceLang}
-                        voiceType={voiceType}
-                        voiceRate={voiceRate}
-                      />
-                    </div>
-                  )}
+              {msg.chart && <DataChartCard chart={msg.chart} />}
+
+              {msg.workflow && (
+                <WorkflowCard
+                  workflow={msg.workflow}
+                  onSaveWorkflow={onSaveWorkflow}
+                  onToggleStep={
+                    onToggleWorkflowStep
+                      ? (wfId, stepId) => onToggleWorkflowStep(msg.id, wfId, stepId)
+                      : undefined
+                  }
+                />
+              )}
+
+              {/* Copy/Speak actions (clean ending with NO closing helper line in any language) */}
+              {!msg.statusText && msg.content && (
+                <div className="mt-2 flex items-center justify-end gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                  <CopyButton text={msg.content.replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "").trim()} />
+                  <SpeakButton
+                    text={msg.content.replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "").trim()}
+                    voiceLang={voiceLang}
+                    voiceType={voiceType}
+                    voiceRate={voiceRate}
+                  />
                 </div>
-                );
-              })()}
+              )}
             </div>
           </div>
         );

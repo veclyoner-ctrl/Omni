@@ -19,6 +19,8 @@ interface IncomingAttachment {
   name?: string;
   mimeType?: string;
   dataUrl?: string;
+  extractedText?: string;
+  parseNote?: string;
 }
 
 interface IncomingChatBody {
@@ -38,6 +40,8 @@ interface IncomingChatBody {
   languagePreference?: string;
   childMode?: boolean;
   responseLength?: string;
+  memoryContext?: string;
+  enabledTools?: string[];
 }
 
 interface GeminiPart {
@@ -696,11 +700,11 @@ function isPlainImageQuestion(text: string): boolean {
   return true;
 }
 
-function isImageEditIntent(text: string, hasImageAttachment: boolean): boolean {
+export function isImageEditIntent(text: string, hasImageAttachment: boolean): boolean {
   const trimmed = text.trim();
   const n = normalizeSimpleText(trimmed);
   const editKeywordsEn =
-    /\b(remove\s+(the\s+)?background|replace\s+(the\s+)?background|change\s+(the\s+)?background|swap\s+(the\s+)?background|new\s+background|put\s+.+\s+background|background\s+(remove|replace|change|blur)|bg\s+(remove|change)|beautify|enhance\s+(this\s+)?(photo|image|pic|picture)|retouch|edit\s+(this\s+)?(photo|image|pic|picture)|change\s+(the\s+)?outfit|replace\s+(the\s+)?outfit|change\s+(my|her|his|their)\s+(clothes|dress|shirt|outfit)|restore\s+(this\s+)?(photo|image)|upscale\s+(this\s+)?(photo|image)|colorize\s+(this\s+)?(photo|image))\b/i.test(
+    /\b(remove\s+(the\s+)?background|replace\s+(the\s+)?background|change\s+(the\s+)?background|swap\s+(the\s+)?background|new\s+background|put\s+.+\s+background|background\s+(remove|replace|change|blur)|bg\s+(remove|change)|beautify|enhance\s+(this\s+)?(photo|image|pic|picture|poster|banner)|retouch|edit\s+(this\s+)?(photo|image|pic|picture|poster|banner|logo)|change\s+(the\s+)?outfit|replace\s+(the\s+)?outfit|change\s+(my|her|his|their)\s+(clothes|dress|shirt|outfit)|restore\s+(this\s+)?(photo|image)|upscale\s+(this\s+)?(photo|image)|colorize\s+(this\s+)?(photo|image))\b/i.test(
       n
     );
   const editKeywordsRu =
@@ -719,43 +723,52 @@ function isImageEditIntent(text: string, hasImageAttachment: boolean): boolean {
   return false;
 }
 
-function isImageCreateIntent(text: string): boolean {
+const IMAGE_MEDIA_NOUN_PATTERN =
+  "(image|images|tasveer|tasweer|photo|photos|pic|pics|picture|pictures|poster|posters|banner|banners|thumbnail|thumbnails|flyer|brochure|cover|dp|avatar|logo|logos|icon|sticker|card|business\\s+card|invitation|menu|label|badge|emblem|certificate|wallpaper|portrait|painting|drawing|illustration|artwork|graphic|infographic|sketch|mockup|ad|advertisement)";
+
+export function isImageCreateIntent(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
   const n = normalizeSimpleText(trimmed);
 
+  // Avoid matching pure how-to / code / factual questions about design
+  if (/\b(how\s+to|prompt\s+for|script|code|html|css|tutorial|what\s+is|who\s+designed|meaning\s+of)\b/i.test(n)) {
+    return false;
+  }
+
   // Urdu script creation request
   if (
     /[\u0600-\u06FF]/.test(trimmed) &&
-    /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|ڈی پی|وال پیپر|امیج)/.test(trimmed) &&
-    /(بناؤ|بنا دو|بنا دیں|تیار کرو|تیار کریں|جنریٹ|تخلیق)/.test(trimmed)
+    /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|ڈی پی|وال پیپر|امیج|فلائر|کارڈ|کور|آئیکون|اسٹیکر|پوسٹ|اشتہار|دعوت نامہ|خاکہ|اسکیچ)/.test(trimmed) &&
+    /(بناؤ|بنا دو|بنا دیں|بنانا|بنانی|بنوانا|تیار کرو|تیار کریں|تیار کر دو|بنا کر دو|بنا کر دیں|جنریٹ|تخلیق|چاہیے|دو)/.test(trimmed)
   ) {
     return true;
   }
 
-  // Roman Urdu creation request (e.g. "ek khoobsurat Burj Khalifa sunset image banao")
-  const hasMediaNoun =
-    /\b(image|images|tasveer|tasweer|photo|photos|pic|pics|picture|pictures|poster|banner|thumbnail|dp|logo|certificate|wallpaper|portrait|painting|drawing|illustration|artwork)\b/i.test(
-      n
-    );
+  // Roman Urdu creation request (e.g. "ek khoobsurat poster bana ke do", "mera logo banao")
+  const hasMediaNoun = new RegExp(`\\b${IMAGE_MEDIA_NOUN_PATTERN}\\b`, "i").test(n);
   const hasMakeVerbRu =
-    /\b(banao|bnao|bana\s*do|bana\s*de|bana\s*dein|banado|banade|bnado|bna\s*do|tayar\s*karo|taiyar\s*karo|generate\s*karo|create\s*karo|design\s*karo|chahiye)\b/i.test(
+    /\b(banao|bnao|bana\s*do|bana\s*de|bana\s*dein|bana\s*ke\s*do|bna\s*k\s*do|banado|banade|bnado|bna\s*do|banana|banani|banane|banwao|banwa\s*do|tayar\s*karo|taiyar\s*karo|ready\s*karo|generate\s*karo|create\s*karo|design\s*karo|make\s*karo|draw\s*karo|chahiye|de\s*do|dedo|nikal\s*do)\b/i.test(
       n
     );
   if (hasMediaNoun && hasMakeVerbRu) return true;
 
-  // English creation request (avoid matching "how to create an image" / "write code to make an image" / "prompt for")
-  if (/\b(how\s+to|prompt\s+for|script|code|html|css|tutorial)\b/i.test(n)) {
-    return false;
-  }
-  const enCreate =
-    /\b(generate|create|make|draw|design|paint|render|produce)\s+(me\s+)?(a|an|some|the)?\s*([a-z0-9'-]+\s+){0,8}(image|picture|photo|poster|banner|thumbnail|dp|avatar|logo|certificate|wallpaper|portrait|illustration|artwork|painting|drawing)\b/i.test(
-      n
-    );
+  // English verb + noun request (including "I need a poster for...", "Can you make a bold blue tech event poster...")
+  const enCreate = new RegExp(
+    `\\b(generate|create|make|draw|design|paint|render|produce|need|want|build)\\s+(me\\s+)?(a|an|some|the|my|one)?\\s*([a-z0-9'-]+\\s+){0,12}${IMAGE_MEDIA_NOUN_PATTERN}\\b`,
+    "i"
+  ).test(n);
   if (enCreate) return true;
 
+  // Noun-first request (e.g. "poster for my coffee shop", "logo for TechNova", "YouTube thumbnail about cricket")
+  const nounFirst = new RegExp(
+    `^(?:a\\s+|an\\s+|my\\s+)?(?:[a-z0-9'-]+\\s+){0,3}${IMAGE_MEDIA_NOUN_PATTERN}\\s+(?:for|of|about|with|showing|featuring)\\b`,
+    "i"
+  ).test(n);
+  if (nounFirst) return true;
+
   // Short explicit prompt prefix
-  if (/^(generate|create|draw|paint|design)\s+(image|picture|photo|logo|poster|banner|thumbnail|dp)\b/i.test(n)) {
+  if (/^(generate|create|draw|paint|design|make)\s+(image|picture|photo|logo|poster|banner|thumbnail|flyer|cover|dp|icon|card)\b/i.test(n)) {
     return true;
   }
   return false;
@@ -781,7 +794,7 @@ function isVideoIntent(text: string): boolean {
   );
 }
 
-function getLoginRequiredReply(
+export function getLoginRequiredReply(
   latestPrompt: string,
   action: "image" | "edit" | "video" | "file"
 ): string {
@@ -793,7 +806,7 @@ function getLoginRequiredReply(
     if (action === "file") {
       return "اپنی ذاتی تصویر یا فائل پر کام کرنے کے لیے برائے مہربانی پہلے Google سے لاگ اِن کریں۔ سادہ چیٹ ہمیشہ لاگ اِن کے بغیر دستیاب ہے۔";
     }
-    return "تصویر بنانے یا ایڈٹ کرنے کے لیے برائے مہربانی پہلے Google سے لاگ اِن کریں۔ لاگ اِن کے بعد آپ کا کام فوراً شروع ہو جائے گا۔";
+    return "برائے مہربانی پہلے Google سے لاگ اِن کریں، پھر میں یہ فوراً بنا دوں گا۔";
   }
   if (lang === "roman-urdu") {
     if (action === "video") {
@@ -802,7 +815,7 @@ function getLoginRequiredReply(
     if (action === "file") {
       return "Apni personal photo ya file par kaam karne ke liye meharbani karke pehle Google se login karein. Sada chat hamesha bina login ke free hai.";
     }
-    return "Image banane ya edit karne ke liye meharbani karke pehle Google se login karein. Login ke baad aap ka kaam foran shuru ho jaye ga.";
+    return "Meharbani karke pehle Google se login karein, phir main yeh foran bana dunga.";
   }
   if (action === "video") {
     return "Please sign in with Google to create or edit videos. Plain text chat is always free without signing in.";
@@ -810,7 +823,7 @@ function getLoginRequiredReply(
   if (action === "file") {
     return "Please sign in with Google to upload or work with your personal photos and files. Plain text chat is always free without signing in.";
   }
-  return "Please sign in with Google to create or edit images. Plain text chat is always free without signing in.";
+  return "Please log in with Google first, and I will create that right away.";
 }
 
 function getImageSuccessCaption(latestPrompt: string, isEdit: boolean): string {
@@ -822,6 +835,99 @@ function getImageSuccessCaption(latestPrompt: string, isEdit: boolean): string {
     return isEdit ? "Aap ki photo edit kar di gayi hai. Download button se save kar lein." : "Aap ki image tayar hai. Download button se save kar lein.";
   }
   return isEdit ? "Your edited image is ready. Click Download to save it." : "Your image is ready. Click Download to save it.";
+}
+
+function isImageQuotaError(status: number, errorStatus: string, rawText = ""): boolean {
+  const joined = `${errorStatus} ${rawText}`.toLowerCase();
+  return (
+    status === 429 ||
+    joined.includes("resource_exhausted") ||
+    joined.includes("rate limit") ||
+    joined.includes("too many requests") ||
+    joined.includes("quota") ||
+    joined.includes("limit exceeded")
+  );
+}
+
+export function parseImageRetryInfo(
+  retryAfterHeader: string | null | undefined,
+  rawText: string
+): { retryAfterMs: number; isEstimated: boolean } {
+  const MIN_MS = 10 * 1000;
+  const MAX_MS = 7 * 24 * 60 * 60 * 1000;
+  const DEFAULT_EST_MS = 24 * 60 * 60 * 1000;
+
+  if (retryAfterHeader && retryAfterHeader.trim()) {
+    const val = retryAfterHeader.trim();
+    if (/^\d+$/.test(val)) {
+      const ms = Math.min(MAX_MS, Math.max(MIN_MS, Number(val) * 1000));
+      return { retryAfterMs: ms, isEstimated: false };
+    }
+    const parsedDate = Date.parse(val);
+    if (Number.isFinite(parsedDate) && parsedDate > Date.now()) {
+      const ms = Math.min(MAX_MS, Math.max(MIN_MS, parsedDate - Date.now()));
+      return { retryAfterMs: ms, isEstimated: false };
+    }
+  }
+
+  try {
+    const parsed = JSON.parse(rawText) as {
+      error?: { details?: Array<{ retryDelay?: string }> };
+    };
+    const details = parsed?.error?.details;
+    if (Array.isArray(details)) {
+      for (const d of details) {
+        if (typeof d?.retryDelay === "string") {
+          const m = d.retryDelay.match(/^([\d.]+)s$/i);
+          if (m) {
+            const ms = Math.min(MAX_MS, Math.max(MIN_MS, Math.ceil(Number(m[1]) * 1000)));
+            return { retryAfterMs: ms, isEstimated: false };
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore JSON parse errors
+  }
+
+  const textMatch = rawText.match(/retry\s+(?:in|after)\s+([\d.]+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b/i);
+  if (textMatch) {
+    const amount = Number(textMatch[1]);
+    const unit = textMatch[2].toLowerCase();
+    const mult = unit.startsWith("h") ? 3600 : unit.startsWith("m") ? 60 : 1;
+    if (Number.isFinite(amount) && amount > 0) {
+      const ms = Math.min(MAX_MS, Math.max(MIN_MS, Math.ceil(amount * mult * 1000)));
+      return { retryAfterMs: ms, isEstimated: false };
+    }
+  }
+
+  return { retryAfterMs: DEFAULT_EST_MS, isEstimated: true };
+}
+
+export function buildImageLimitErrorReply(
+  latestPrompt: string,
+  limitedUntil: number,
+  isEstimated: boolean
+): string {
+  const pillTime = new Date(limitedUntil).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const lang = detectLanguage(latestPrompt);
+
+  if (lang === "urdu") {
+    return isEstimated
+      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (24 گھنٹے تک) کے بعد دوبارہ کوشش کریں۔`
+      : `ابھی امیج کی حد مکمل ہے — برائے مہربانی ${pillTime} کے بعد دوبارہ کوشش کریں۔`;
+  }
+  if (lang === "roman-urdu") {
+    return isEstimated
+      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (up to 24 hours) ke baad dobara koshish karein.`
+      : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
+  }
+  return isEstimated
+    ? `Your image limit is full for now — please try again around ${pillTime} (up to 24h estimate).`
+    : `Your image limit is full for now — please try again at ${pillTime}.`;
 }
 
 function getImageErrorReply(latestPrompt: string, status: number, errorStatus: string): string {
@@ -933,47 +1039,15 @@ function detectLanguageDirective(latestPrompt?: string, languagePreference?: str
   return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Reply strictly in the EXACT same language and script as the user's latest message (Arabic, Hindi, Roman Hindi, Punjabi, Sindhi, Pashto, Bengali, Persian, Turkish, Spanish, French, German, Chinese, Japanese, Korean, Russian, etc.). Never force English and do not mix languages.";
 }
 
-export function getNextStepLineForPrompt(latestPrompt?: string, languagePreference?: string): string {
-  const pref = (languagePreference || "").trim().toLowerCase();
-  if (pref.includes("roman urdu")) {
-    return "Mazeed tafseel chahiye to batayein, ya agla step chunein:";
-  }
-  if (pref === "urdu" || pref.includes("urdu script")) {
-    return "مزید تفصیل چاہیے تو بتائیں، یا اگلا قدم منتخب کریں:";
-  }
-  if (pref === "english") {
-    return "More detail, or choose a next step:";
-  }
-  const lang = detectLanguage(latestPrompt);
-  if (lang === "roman-urdu") {
-    return "Mazeed tafseel chahiye to batayein, ya agla step chunein:";
-  }
-  if (lang === "urdu") {
-    return "مزید تفصیل چاہیے تو بتائیں، یا اگلا قدم منتخب کریں:";
-  }
-  return "More detail, or choose a next step:";
-}
-
-function getNextStepInstruction(latestPrompt?: string, languagePreference?: string): string {
-  const pref = (languagePreference || "").trim().toLowerCase();
-  if (pref && pref !== "auto" && pref !== "english" && !pref.includes("urdu")) {
-    return `write one short equivalent in ${languagePreference} ONLY (do NOT write English).`;
-  }
-  const lang = detectLanguage(latestPrompt);
-  if (pref.includes("roman urdu") || (pref === "auto" || !pref) && lang === "roman-urdu") {
-    return `"Mazeed tafseel chahiye to batayein, ya agla step chunein:" (pure Roman Urdu — NOT English).`;
-  }
-  if (pref === "urdu" || pref.includes("urdu script") || (pref === "auto" || !pref) && lang === "urdu") {
-    return `"مزید تفصیل چاہیے تو بتائیں، یا اگلا قدم منتخب کریں:" (pure Urdu script — NOT English).`;
-  }
-  if (lang === "other" && (pref === "auto" || !pref)) {
-    return `write one short equivalent in the EXACT same language and script as your answer (do NOT write English unless your answer is in English).`;
-  }
-  return `"More detail, or choose a next step:"`;
+export function getNextStepLineForPrompt(_latestPrompt?: string, _languagePreference?: string): string {
+  return "";
 }
 
 // Strip leaked internal DOM/tokenizer artifacts (e.g. "waq getNodeId hai" -> "waqe hai")
-// outside fenced/inline code spans without touching legitimate prose or code.
+// and any trailing legacy next-step helper lines outside fenced/inline code spans.
+const TRAILING_HELPER_LINE_RE =
+  /\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi;
+
 function sanitizeProseSegment(segment: string): string {
   return segment
     // Repair corrupted Roman Urdu "waqe" split by stray getNodeId token
@@ -981,11 +1055,17 @@ function sanitizeProseSegment(segment: string): string {
     // Strip any stray getNodeId / __nodeId artifact token
     .replace(/\s*\bgetNodeId\b\s*/gi, " ")
     // Clean any double spaces left behind (preserve newlines)
-    .replace(/[ \t]{2,}/g, " ");
+    .replace(/[ \t]{2,}/g, " ")
+    // Strip any closing helper line in any language
+    .replace(TRAILING_HELPER_LINE_RE, "");
 }
 
 export function sanitizeModelText(input: string): string {
-  if (!input || !/getNodeId/i.test(input)) return input;
+  if (!input) return input;
+  const needsSanitize =
+    /getNodeId/i.test(input) ||
+    /More detail, or choose a next step:|Mazeed tafseel chahiye to batayein|مزید تفصیل چاہیے تو بتائیں/i.test(input);
+  if (!needsSanitize) return input;
   // Preserve fenced code blocks and inline code spans verbatim
   const parts = input.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
   return parts
@@ -1056,6 +1136,115 @@ export function createStreamSanitizer(): {
   };
 }
 
+export type BrainIntent =
+  | "email_external"
+  | "calendar_external"
+  | "cloud_storage_external"
+  | "browser_automation_external"
+  | "database_external"
+  | "data_analysis"
+  | "file_analysis"
+  | "code"
+  | "workflow"
+  | "memory"
+  | "web_search"
+  | "places"
+  | "chat";
+
+export function detectBrainIntent(
+  prompt: string,
+  hasAttachment = false
+): BrainIntent {
+  const raw = (prompt || "").trim();
+  const n = normalizeSimpleText(raw);
+
+  // Live external actions (NOT plain drafting/explaining!)
+  const isEmailExternal =
+    /\b(send|check|read|open|delete|archive|forward|fetch)\s+(an?\s+|this\s+|the\s+|my\s+)?(email|emails|mail|gmail|inbox|unread\s+messages?)\b/i.test(n) ||
+    /\b(email|mail)\s+(bhej\s*do|bhejo|send\s+karo|check\s+karo|parho)\b/i.test(n) ||
+    /(ای\s*میل\s*(بھیجو|بھیج\s*دو|چیک\s*کرو|پڑھو)|ان\s*باکس\s*چیک)/.test(raw);
+  if (isEmailExternal && !/\b(draft|write|compose|template|example|likh\s*do|likho)\b/i.test(n)) {
+    return "email_external";
+  }
+
+  const isCalendarExternal =
+    /\b(check|read|list|show|create|add|schedule|book|delete|cancel)\s+(my\s+|a\s+|an\s+)?(google\s+calendar|calendar\s+event|calendar\s+events|live\s+calendar|my\s+calendar|gcal)\b/i.test(n) ||
+    /\b(what('s|\s+is)\s+on\s+my\s+calendar|calendar\s+check\s+karo|calendar\s+mein\s+add)\b/i.test(n) ||
+    /(کیلنڈر\s*(چیک\s*کرو|دیکھو|میں\s*شامل))/.test(raw);
+  if (isCalendarExternal) return "calendar_external";
+
+  const isCloudExternal =
+    /\b(read|list|open|search|find|fetch|upload|download|delete|sync)\s+((my|the|all)\s+)?((files?|docs?|folders?)\s+)?((from|in|on|of)\s+)?(my\s+|a\s+|the\s+)?(google\s+drive|gdrive|dropbox|onedrive|cloud\s+storage|drive\s+files?)\b/i.test(n) ||
+    /\b(google\s+drive|dropbox|onedrive)\s+(se|mein|par|check|files?)\b/i.test(n) ||
+    /(گوگل\s*ڈرائیو|ڈراپ\s*باکس)/.test(raw);
+  if (isCloudExternal) return "cloud_storage_external";
+
+  const isBrowserAutoExternal =
+    /\b(click|log\s*in\s+to|login\s+to|sign\s+in\s+to|fill\s+(out|the\s+form)|submit\s+(the\s+)?form|scrape|automate|control|navigate\s+to|buy\s+from|order\s+from|open\s+my\s+browser)\b/i.test(n) &&
+    /\b(website|site|browser|page|form|url|amazon|daraz|chrome|tab|http|https|\.com|\.org|\.pk)\b/i.test(n);
+  if (isBrowserAutoExternal) return "browser_automation_external";
+
+  const isDbExternal =
+    /\b(connect\s+to|query|run\s+(a\s+|this\s+)?query\s+on|read\s+from|fetch\s+from|delete\s+from|update\s+my|drop\s+table\s+(in|on))\s+(my\s+|the\s+|a\s+)?(database|db|postgres|postgresql|mysql|mariadb|mongodb|sqlite|sql\s+server|supabase)\b/i.test(n) ||
+    /\b(live\s+database|production\s+db|database\s+se\s+data\s+nikalo)\b/i.test(n);
+  if (isDbExternal && !/\b(write\s+(a\s+)?sql|create\s+(a\s+)?query|sql\s+example|schema\s+design|help\s+me\s+write)\b/i.test(n)) {
+    return "database_external";
+  }
+
+  if (/\b(workflow|pipeline|sop|multi[- ]step|automation\s+plan)\b/i.test(n)) return "workflow";
+  if (/\b(csv|xlsx|excel|spreadsheet|chart|graph|histogram|summary\s+stats|pivot|median|average)\b/i.test(n)) return "data_analysis";
+  if (hasAttachment) return "file_analysis";
+  if (/\b(code|debug|refactor|typescript|javascript|python|react|sql|html|css|bug|error|stack\s*trace|function|algorithm)\b/i.test(n)) return "code";
+  if (/\b(remember|forget|memory|yaad\s+rakh|bhool\s*jao)\b/i.test(n)) return "memory";
+  if (needsPlaceOrLocalGrounding(raw)) return "places";
+  if (needsLiveSearch(raw)) return "web_search";
+  return "chat";
+}
+
+function getUnconnectedServiceReply(
+  intent: BrainIntent,
+  latestPrompt: string
+): string | null {
+  const lang = detectLanguage(latestPrompt);
+  const serviceInfo: Record<string, { name: string; en: string; ru: string; ur: string }> = {
+    email_external: {
+      name: "Email",
+      en: "I cannot send emails or read your inbox yet because no email account is connected.\n\n**How to connect:** Connect Gmail OAuth (with `gmail.send` / `gmail.readonly` scopes) or configure a server-side email API key (e.g. Resend/SMTP env vars) under Settings → Tools.\n\n**What I can do right now:** Draft the complete email copy (subject, body, follow-ups) for you to review and send yourself.",
+      ru: "Main abhi email bhej nahi sakta aur na hi aap ka inbox parh sakta hoon kyunke koi email account connected nahi hai.\n\n**Connect karne ka tariqa:** Settings → Tools mein Gmail OAuth (`gmail.send` / `gmail.readonly`) ya server-side email API (jaise Resend/SMTP env vars) connect karein.\n\n**Abhi main kya kar sakta hoon:** Main poora email (subject, body, reply) draft kar sakta hoon taake aap khud check kar ke bhej sakein.",
+      ur: "میں ابھی ای میل نہیں بھیج سکتا اور نہ ہی آپ کا ان باکس پڑھ سکتا ہوں کیونکہ کوئی ای میل اکاؤنٹ منسلک (connect) نہیں ہے۔\n\n**کنیکٹ کرنے کا طریقہ:** Settings → Tools میں جا کر Gmail OAuth (`gmail.send` / `gmail.readonly`) یا سرور سائیڈ ای میل API (مثلاً Resend/SMTP env vars) کنیکٹ کریں۔\n\n**ابھی میں کیا کر سکتا ہوں:** میں آپ کے لیے مکمل ای میل ڈرافٹ لکھ سکتا ہوں تاکہ آپ خود جائزہ لے کر بھیج سکیں۔",
+    },
+    calendar_external: {
+      name: "Calendar",
+      en: "I cannot read or modify your live Google Calendar because no calendar account is connected.\n\n**How to connect:** Connect Google Calendar OAuth (`calendar.events` scope) under Settings → Tools.\n\n**What I can do right now:** Set a local reminder inside Omni (say \"remind me tomorrow at 9am ...\" or use Settings → Reminders) or generate an `.ics` calendar draft you can import.",
+      ru: "Main abhi aap ka live Google Calendar read ya update nahi kar sakta kyunke calendar account connected nahi hai.\n\n**Connect karne ka tariqa:** Settings → Tools mein Google Calendar OAuth (`calendar.events`) connect karein.\n\n**Abhi main kya kar sakta hoon:** Main Omni mein local reminder laga sakta hoon (Settings → Reminders) ya `.ics` event draft bana sakta hoon.",
+      ur: "میں ابھی آپ کا لائیو Google Calendar نہیں پڑھ یا تبدیل کر سکتا کیونکہ کیلنڈر اکاؤنٹ منسلک نہیں ہے۔\n\n**کنیکٹ کرنے کا طریقہ:** Settings → Tools میں Google Calendar OAuth (`calendar.events`) کنیکٹ کریں۔\n\n**ابھی میں کیا کر سکتا ہوں:** میں اومنی میں لوکل ریمائنڈر سیٹ کر سکتا ہوں یا `.ics` ایونٹ ڈرافٹ بنا سکتا ہوں۔",
+    },
+    cloud_storage_external: {
+      name: "Cloud Storage",
+      en: "I cannot browse, read, or upload to your Google Drive / Dropbox / OneDrive because no cloud storage account is connected.\n\n**How to connect:** Connect Google Drive or Dropbox OAuth under Settings → Tools.\n\n**What I can do right now:** Upload any file directly from your device using **+ → Files** in chat (supports PDF, DOCX, XLSX, CSV, TXT, code, images, and short videos).",
+      ru: "Main abhi aap ke Google Drive / Dropbox / OneDrive files access nahi kar sakta kyunke koi cloud storage account connected nahi hai.\n\n**Connect karne ka tariqa:** Settings → Tools mein Google Drive ya Dropbox OAuth connect karein.\n\n**Abhi main kya kar sakta hoon:** Chat mein **+ → Files** se apni device ki file seedhi upload karein (PDF, DOCX, XLSX, CSV, TXT, code, images, aur short videos support hain).",
+      ur: "میں ابھی آپ کی Google Drive / Dropbox / OneDrive فائلوں تک رسائی حاصل نہیں کر سکتا کیونکہ کوئی کلاؤڈ اسٹوریج اکاؤنٹ منسلک نہیں ہے۔\n\n**کنیکٹ کرنے کا طریقہ:** Settings → Tools میں Google Drive یا Dropbox OAuth کنیکٹ کریں۔\n\n**ابھی میں کیا کر سکتا ہوں:** چیٹ میں **+ → Files** سے فائل براہِ راست اپ لوڈ کریں (PDF، DOCX، XLSX، CSV، TXT، کوڈ اور تصاویر)۔",
+    },
+    browser_automation_external: {
+      name: "Browser Automation",
+      en: "I cannot directly open, click, log in, fill forms, or control live websites in your browser—no browser automation worker is connected.\n\n**How to connect:** Run an external automation API (e.g. Playwright/Puppeteer server) and connect it safely in Settings → Tools.\n\n**What I can do right now:** Write complete Playwright/Puppeteer code, test steps, or a step-by-step manual checklist.",
+      ru: "Main abhi kisi live website ko khud open, click, login ya control nahi kar sakta kyunke koi browser automation service connected nahi hai.\n\n**Connect karne ka tariqa:** Agar live automation chahiye to Playwright/Puppeteer server API bana kar Settings → Tools mein connect karein.\n\n**Abhi main kya kar sakta hoon:** Main complete Playwright/Puppeteer script ya step-by-step checklist likh sakta hoon.",
+      ur: "میں ابھی کسی لائیو ویب سائٹ کو براہِ راست کھول، کلک، لاگ ان یا کنٹرول نہیں کر سکتا کیونکہ کوئی براؤزر آٹومیشن سروس منسلک نہیں ہے۔\n\n**کنیکٹ کرنے کا طریقہ:** لائیو آٹومیشن کے لیے Playwright/Puppeteer سرور API کو Settings → Tools میں کنیکٹ کریں۔\n\n**ابھی میں کیا کر سکتا ہوں:** میں مکمل Playwright/Puppeteer اسکرپٹ یا قدم بہ قدم چیک لسٹ تیار کر سکتا ہوں۔",
+    },
+    database_external: {
+      name: "Database",
+      en: "I cannot connect to or query a live database because no backend database connection is configured.\n\n**How to connect:** Configure database credentials strictly in server-side environment variables (never in browser local storage or client code) and expose an authenticated `/api/*` route.\n\n**What I can do right now:** Design schemas, write safe parameterized SQL queries, optimize indexes, or analyze exported CSV/XLSX files uploaded via **+ → Files**.",
+      ru: "Main abhi kisi live database se connect ya query run nahi kar sakta kyunke koi backend database connected nahi hai.\n\n**Connect karne ka tariqa:** Database credentials sirf server-side environment variables mein rakhein (browser/frontend mein kabhi nahi) aur authenticated `/api/*` route se connect karein.\n\n**Abhi main kya kar sakta hoon:** Main safe parameterized SQL queries, schemas, ya exported CSV/XLSX files (**+ → Files**) analyze kar sakta hoon.",
+      ur: "میں ابھی کسی لائیو ڈیٹا بیس سے منسلک نہیں ہو سکتا اور نہ ہی کوئری چلا سکتا ہوں کیونکہ کوئی بیک اینڈ ڈیٹا بیس کنکشن سیٹ نہیں ہے۔\n\n**کنیکٹ کرنے کا طریقہ:** ڈیٹا بیس کی تفصیلات صرف سرور سائیڈ ماحول کے متغیرات (env vars) میں محفوظ کریں (براؤزر میں ہرگز نہیں)۔\n\n**ابھی میں کیا کر سکتا ہوں:** میں محفوظ SQL کوئریز، اسکیما ڈیزائن، یا CSV/XLSX فائل کا تجزیہ (**+ → Files**) کر سکتا ہوں۔",
+    },
+  };
+  const info = serviceInfo[intent];
+  if (!info) return null;
+  if (lang === "urdu") return info.ur;
+  if (lang === "roman-urdu") return info.ru;
+  return info.en;
+}
+
 function buildSystemInstruction(
   userName?: string,
   extraInstruction?: string,
@@ -1065,6 +1254,8 @@ function buildSystemInstruction(
     childMode?: boolean;
     responseLength?: string;
     isPlaceQuery?: boolean;
+    memoryContext?: string;
+    intent?: BrainIntent;
   }
 ): string {
   const currentYear = new Date().getFullYear();
@@ -1096,7 +1287,7 @@ function buildSystemInstruction(
     `- Health / Doctor general information: Provide helpful general info on symptoms, first aid, nutrition, and when to see a doctor. Always include a brief, clear non-diagnostic disclaimer (no definitive diagnosis or prescription) and advise urgent emergency medical care for severe/red-flag symptoms.`,
     `- General topics: Science, math, history, geography, tech, coding, business, sports, and respectful Islam/religion (never fabricate Quran verses or Surah/Ayah references).`,
     `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies.`,
-    `${lengthRule} Where useful (NOT for the maker/creator question, NOT for trivial greetings, NOT for abuse-warning replies, and NOT for pure translation output), end your answer with one short line matching the EXACT language and script of your reply: ${getNextStepInstruction(latestPrompt, options?.languagePreference)} Never use an English closing line after a Roman Urdu, Urdu script, or other non-English answer.`,
+    `${lengthRule} End your answer cleanly with the actual content. Do NOT add any closing helper line such as "More detail, or choose a next step:", "Mazeed tafseel chahiye to batayein, ya agla step chunein:", or any equivalent in any language.`,
     `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}.`,
     `User context: Addressing ${displayName}.`,
     `Formatting: Clean, readable Markdown. Never dump raw search citations, internal identifiers (like getNodeId), or broken URLs (use clickable Google Maps links for named places).`,
@@ -1111,6 +1302,20 @@ function buildSystemInstruction(
   if (options?.isPlaceQuery) {
     base.push(
       `PLACE QUERY REMINDER: Include clickable Google Maps links using https://www.google.com/maps/search/?api=1&query=<encoded+place+city> for each named place, and clearly mark anything unverified (e.g. shop owner names or exact counts).`
+    );
+  }
+  base.push(
+    `IMAGE & POSTER CAPABILITY (ABSOLUTE): NEVER say "I am a text-based AI", "I am a text AI", or "I cannot create/generate/edit images, posters, banners, logos, thumbnails, or photos". Real image creation and editing ARE built into Omni (they require Google login first). If a user ever asks for an image/poster/banner/logo/thumbnail/photo in text chat, politely ask them to log in with Google first and tell them you will create it right after login — never claim inability.`
+  );
+  base.push(
+    `Capability & honesty boundaries: Never fake sending emails, reading inboxes/calendars/cloud drives, controlling a browser, or querying a live database. If an external service is not connected, state honestly what is needed to connect it and offer drafting/planning/SQL/script help instead. Clarify ambiguous requests briefly when truly needed, and always ask for confirmation before suggesting destructive or external actions.`
+  );
+  if (options?.intent && options.intent !== "chat") {
+    base.push(`Detected intent for this turn: ${options.intent}. Tailor your response directly to this task.`);
+  }
+  if (options?.memoryContext && options.memoryContext.trim()) {
+    base.push(
+      `User's LOCAL browser memory (stored only on their device — never claim this is cloud memory; respect these preferences and facts naturally):\n${options.memoryContext.trim().slice(0, 1800)}`
     );
   }
   if (extraInstruction && extraInstruction.trim()) {
@@ -1192,7 +1397,20 @@ function buildContents(
   }
 
   for (const att of attachments.slice(0, 4)) {
-    if (typeof att?.dataUrl !== "string" || !att.dataUrl) continue;
+    // Prefer client-parsed extracted text for DOCX, XLSX, CSV, code, video metadata, etc.
+    if (typeof att?.extractedText === "string" && att.extractedText.trim()) {
+      userParts.push({
+        text: `[Attached file: ${att.name || "file"}${att.parseNote ? ` — ${att.parseNote}` : ""}]\n${att.extractedText.trim().slice(0, 10000)}`,
+      });
+    }
+    if (typeof att?.dataUrl !== "string" || !att.dataUrl) {
+      if (!att?.extractedText && att?.parseNote) {
+        userParts.push({
+          text: `[Attached file: ${att.name || "file"}] Note: ${att.parseNote}`,
+        });
+      }
+      continue;
+    }
     const parsed = parseDataUrl(att.dataUrl, att.mimeType || "application/octet-stream");
     if (!parsed) continue;
 
@@ -1206,7 +1424,7 @@ function buildContents(
           data: parsed.data,
         },
       });
-    } else if (parsed.mimeType.startsWith("text/")) {
+    } else if (!att?.extractedText && (parsed.mimeType.startsWith("text/") || parsed.mimeType === "application/json")) {
       const decoded = decodeBase64Utf8(parsed.data).slice(0, 8000);
       if (decoded) {
         userParts.push({
@@ -1442,7 +1660,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       return ndjsonResponse(
         [
           { type: "delta", text },
-          { type: "done", text, showNextStepLine: true, creditDeducted: 0 },
+          { type: "done", text, showNextStepLine: false, creditDeducted: 0 },
         ],
         request
       );
@@ -1484,6 +1702,9 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
 
       let lastStatus = 0;
       let lastErrorStatus = "NO_IMAGE_OUTPUT";
+      let lastRawErr = "";
+      let lastRetryAfterHeader: string | null = null;
+      let hitQuota = false;
 
       for (const imgModel of PUBLIC_IMAGE_CHAIN) {
         const imgEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(imgModel)}:generateContent`;
@@ -1500,6 +1721,11 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
           if (!resp.ok) {
             lastStatus = resp.status;
             lastErrorStatus = extractErrorStatus(rawText, resp.status);
+            lastRawErr = rawText;
+            lastRetryAfterHeader = resp.headers.get("retry-after");
+            if (isImageQuotaError(resp.status, lastErrorStatus, rawText)) {
+              hitQuota = true;
+            }
             console.error("[omni/image] failed", {
               model: imgModel,
               status: resp.status,
@@ -1542,7 +1768,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
                 {
                   type: "done",
                   text: caption,
-                  showNextStepLine: true,
+                  showNextStepLine: false,
                   creditDeducted: 0,
                 },
               ],
@@ -1566,6 +1792,37 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
             errorStatus: lastErrorStatus,
           });
         }
+      }
+
+      if (hitQuota) {
+        const { retryAfterMs, isEstimated } = parseImageRetryInfo(lastRetryAfterHeader, lastRawErr);
+        const limitedUntil = Date.now() + retryAfterMs;
+        const limitMsg = buildImageLimitErrorReply(cleanPrompt, limitedUntil, isEstimated);
+        return ndjsonResponse(
+          [
+            {
+              type: "image_limit",
+              limitedUntil,
+              isEstimated,
+              retryAfterSec: Math.ceil(retryAfterMs / 1000),
+              status: lastStatus,
+              errorStatus: lastErrorStatus,
+              message: limitMsg,
+              text: limitMsg,
+            },
+            {
+              type: "delta",
+              text: limitMsg,
+            },
+            {
+              type: "done",
+              text: limitMsg,
+              showNextStepLine: false,
+              creditDeducted: 0,
+            },
+          ],
+          request
+        );
       }
 
       return errorNdjson(
@@ -1592,11 +1849,33 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       !isTranslationRequest(cleanPrompt) &&
       (isPlaceQuery || needsLiveSearch(cleanPrompt));
 
+    const brainIntent = detectBrainIntent(cleanPrompt, hasPersonalAttachment);
+    const unconnectedReply = getUnconnectedServiceReply(brainIntent, cleanPrompt);
+    if (unconnectedReply) {
+      return ndjsonResponse(
+        [
+          { type: "delta", text: unconnectedReply },
+          {
+            type: "done",
+            text: unconnectedReply,
+            showNextStepLine: false,
+            creditDeducted: 0,
+            intent: brainIntent,
+          },
+        ],
+        request
+      );
+    }
+
+    const memoryContext =
+      typeof body.memoryContext === "string" ? body.memoryContext : "";
     const systemText = buildSystemInstruction(userName, extraInstruction, cleanPrompt, {
       languagePreference,
       childMode,
       responseLength,
       isPlaceQuery,
+      memoryContext,
+      intent: brainIntent,
     });
     const wantsUrduScriptTranslation =
       isTranslationRequest(cleanPrompt) &&
@@ -1779,7 +2058,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
                 emitLine({
                   type: "done",
                   text: finalClean,
-                  showNextStepLine: true,
+                  showNextStepLine: false,
                   creditDeducted: 0,
                 });
               } else {
@@ -1809,7 +2088,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
               emitLine({
                 type: "done",
                 text: msg,
-                showNextStepLine: Boolean(fullText),
+                showNextStepLine: false,
                 creditDeducted: 0,
               });
             } finally {
@@ -1863,7 +2142,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
                 {
                   type: "done",
                   text: answer,
-                  showNextStepLine: true,
+                  showNextStepLine: false,
                   creditDeducted: 0,
                 },
               ],

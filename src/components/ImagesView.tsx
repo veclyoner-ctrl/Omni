@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Download, Bookmark, Check, Upload, X } from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
+import type { ImageLimitState } from "../utils/imageLimit";
 import { GoogleGIcon } from "./OmniLogo";
 
 interface ImagesViewProps {
@@ -9,6 +10,7 @@ interface ImagesViewProps {
   onRequireAuth: (reason: string) => void;
   onSaveToLibrary: (item: LibraryItem) => void;
   onCreditsUpdated: (credits: number) => void;
+  onImageLimitHit?: (state: ImageLimitState) => void;
 }
 
 const PRESETS = [
@@ -42,6 +44,7 @@ export function ImagesView({
   onRequireAuth,
   onSaveToLibrary,
   onCreditsUpdated,
+  onImageLimitHit,
 }: ImagesViewProps) {
   const [mode, setMode] = useState<"create" | "edit">("create");
   const [prompt, setPrompt] = useState("");
@@ -99,6 +102,21 @@ export function ImagesView({
       const data = await resp.json();
       if (resp.status === 401 || data?.loginRequired) {
         onRequireAuth(data?.error || data?.message || "Please sign in with Google to create or edit images.");
+        return;
+      }
+      if (resp.status === 429 || data?.imageLimited) {
+        const limitedUntil =
+          typeof data?.limitedUntil === "number"
+            ? data.limitedUntil
+            : Date.now() + 24 * 60 * 60 * 1000;
+        onImageLimitHit?.({
+          limitedUntil,
+          isEstimated: Boolean(data?.isEstimated ?? true),
+          reason: data?.error,
+          errorStatus: data?.errorStatus,
+          setAt: Date.now(),
+        });
+        setNotice(data?.error || "Image generation limit is currently full. Please try again later.");
         return;
       }
       if (!resp.ok || !data.dataUrl) {
