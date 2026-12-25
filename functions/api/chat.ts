@@ -1600,8 +1600,8 @@ function buildSystemInstruction(
       ? "Response length: Keep answers extra concise and direct."
       : options?.responseLength === "detailed"
       ? "Response length: Give clear, well-structured, thorough answers."
-      : "Response length: Answer only as much as asked—concise, exact, and complete.";
-  const isStudyTopic = isStudyTopicPrompt(latestPrompt);
+      : "Response length: Start with the direct answer, then ordered short headings and bullets only when helpful, beautiful and clean like ChatGPT; answer only as much as asked—concise, exact, and complete.";
+  const isStudyTopic = isStudyTopicPrompt(latestPrompt) && !/\b(short|brief|quick|concise|in short|one line)\b/i.test(latestPrompt || "");
 
   const base = [
     `You are Omni, a fast, deeply accurate, gentle, and respectful AI assistant.`,
@@ -2314,7 +2314,7 @@ const { request, env } = context;
         ? 4096
         : responseLength === "detailed"
         ? 3072
-        : 1800;
+        : 1200;
 
     const continuationPrefix =
       typeof body.continuationPrefix === "string" ? body.continuationPrefix : "";
