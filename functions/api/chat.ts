@@ -1903,7 +1903,9 @@ export async function onRequestPost(
   context: EventContext,
   deps: ChatRuntimeDeps = {}
 ): Promise<Response> {
-  const { request, env } = context;
+try {
+
+const { request, env } = context;
   const fetchFn = deps.fetchFn ?? fetch;
   const sleepFn = deps.sleepFn ?? DEFAULT_SLEEP;
   const attemptTimeoutMs = deps.attemptTimeoutMs ?? 18000;

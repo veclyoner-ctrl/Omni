@@ -1477,7 +1477,7 @@ function safeCancelSynthesis(): void {
 }
 
 export function speakOmniText(rawText: string, options: SpeakOmniOptions): boolean {
-  const cloudPrepared = prepareCloudSpeechChunks(rawText, options.voiceLang, 750);
+  const cloudPrepared = prepareCloudSpeechChunks(rawText, options.voiceLang, 420);
   if (!cloudPrepared.chunks.length) {
     options.onEnd?.();
     return false;
@@ -1771,7 +1771,7 @@ export function speakOmniText(rawText: string, options: SpeakOmniOptions): boole
   }
 
   // Create Audio element synchronously during click gesture for reliable Safari/Chrome playback
-  const audioEl = new Audio();
+  const audioEl = new Audio(); audioEl.muted = false; audioEl.volume = 1; try { audioEl.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="; void audioEl.play().catch(() => undefined); } catch { /* gesture unlock is best-effort */ }
   activeAudioEl = audioEl;
   const cloudRate = getCloudPlaybackRate(options.voiceRate, options.voiceRateCustomized);
   const voiceType = options.voiceType || "default";

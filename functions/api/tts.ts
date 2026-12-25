@@ -121,7 +121,7 @@ export function buildCloudTtsPrompt(
 ): string {
   const toneNote = options.isChild
     ? "Speak in a warm, friendly, bright, slightly higher-pitched youthful human voice."
-    : "Speak in a warm, friendly, calm, natural human voice.";
+    : "Speak in a warm, friendly, calm, natural human voice, clearly and at full comfortable volume, like a real person talking naturally, with correct native pronunciation of every word. ";
   const langHint = String(options.language || "").trim();
   const langNote = langHint
     ? `Language hint: ${langHint}. `
