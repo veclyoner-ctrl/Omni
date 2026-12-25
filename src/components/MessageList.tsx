@@ -319,13 +319,26 @@ export function MessageList({
                 </div>
               )}
 
-              {/* Quiet English next-step line + Copy/Speak actions (NO source chips!) */}
-              {!msg.statusText && (msg.content || msg.image || msg.mcq) && (
+              {/* Quiet language-matched next-step line + Copy/Speak actions (NO source chips!) */}
+              {!msg.statusText && (msg.content || msg.image || msg.mcq) && (() => {
+                const contentTrimmed = (msg.content || "").trim();
+                const hasClosingLine =
+                  contentTrimmed.includes("More detail, or choose a next step:") ||
+                  contentTrimmed.includes("Mazeed tafseel chahiye to batayein") ||
+                  contentTrimmed.includes("مزید تفصیل چاہیے تو بتائیں") ||
+                  /:\s*$/.test(contentTrimmed.split("\n").pop() || "");
+                const localizedNextStep = /[\u0600-\u06FF]/.test(contentTrimmed)
+                  ? "مزید تفصیل چاہیے تو بتائیں، یا اگلا قدم منتخب کریں:"
+                  : /\b(hai|hain|hoon|aap|mein|aur|kahan|batao|bataein|batayein|chahiye|karo|karein|nahi|yeh|ye|ke|ka|ki|waqe|shehar|mashoor|dastiyab|tafseel)\b/i.test(
+                      contentTrimmed
+                    )
+                  ? "Mazeed tafseel chahiye to batayein, ya agla step chunein:"
+                  : "More detail, or choose a next step:";
+                return (
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                  {msg.showNextStepLine &&
-                  !msg.content.includes("More detail, or choose a next step:") ? (
+                  {msg.showNextStepLine && !hasClosingLine ? (
                     <span className="text-xs text-zinc-400 dark:text-zinc-500">
-                      More detail, or choose a next step:
+                      {localizedNextStep}
                     </span>
                   ) : (
                     <span />
@@ -342,7 +355,8 @@ export function MessageList({
                     </div>
                   )}
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         );

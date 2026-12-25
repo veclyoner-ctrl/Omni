@@ -933,6 +933,129 @@ function detectLanguageDirective(latestPrompt?: string, languagePreference?: str
   return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Reply strictly in the EXACT same language and script as the user's latest message (Arabic, Hindi, Roman Hindi, Punjabi, Sindhi, Pashto, Bengali, Persian, Turkish, Spanish, French, German, Chinese, Japanese, Korean, Russian, etc.). Never force English and do not mix languages.";
 }
 
+export function getNextStepLineForPrompt(latestPrompt?: string, languagePreference?: string): string {
+  const pref = (languagePreference || "").trim().toLowerCase();
+  if (pref.includes("roman urdu")) {
+    return "Mazeed tafseel chahiye to batayein, ya agla step chunein:";
+  }
+  if (pref === "urdu" || pref.includes("urdu script")) {
+    return "مزید تفصیل چاہیے تو بتائیں، یا اگلا قدم منتخب کریں:";
+  }
+  if (pref === "english") {
+    return "More detail, or choose a next step:";
+  }
+  const lang = detectLanguage(latestPrompt);
+  if (lang === "roman-urdu") {
+    return "Mazeed tafseel chahiye to batayein, ya agla step chunein:";
+  }
+  if (lang === "urdu") {
+    return "مزید تفصیل چاہیے تو بتائیں، یا اگلا قدم منتخب کریں:";
+  }
+  return "More detail, or choose a next step:";
+}
+
+function getNextStepInstruction(latestPrompt?: string, languagePreference?: string): string {
+  const pref = (languagePreference || "").trim().toLowerCase();
+  if (pref && pref !== "auto" && pref !== "english" && !pref.includes("urdu")) {
+    return `write one short equivalent in ${languagePreference} ONLY (do NOT write English).`;
+  }
+  const lang = detectLanguage(latestPrompt);
+  if (pref.includes("roman urdu") || (pref === "auto" || !pref) && lang === "roman-urdu") {
+    return `"Mazeed tafseel chahiye to batayein, ya agla step chunein:" (pure Roman Urdu — NOT English).`;
+  }
+  if (pref === "urdu" || pref.includes("urdu script") || (pref === "auto" || !pref) && lang === "urdu") {
+    return `"مزید تفصیل چاہیے تو بتائیں، یا اگلا قدم منتخب کریں:" (pure Urdu script — NOT English).`;
+  }
+  if (lang === "other" && (pref === "auto" || !pref)) {
+    return `write one short equivalent in the EXACT same language and script as your answer (do NOT write English unless your answer is in English).`;
+  }
+  return `"More detail, or choose a next step:"`;
+}
+
+// Strip leaked internal DOM/tokenizer artifacts (e.g. "waq getNodeId hai" -> "waqe hai")
+// outside fenced/inline code spans without touching legitimate prose or code.
+function sanitizeProseSegment(segment: string): string {
+  return segment
+    // Repair corrupted Roman Urdu "waqe" split by stray getNodeId token
+    .replace(/\bwaq\s*getNodeId\s*(?=(hai|hain|tha|thi|the|hua|hui|hue|ho|hota|hoti|hote|hoga|hogi|honge)\b)/gi, "waqe ")
+    // Strip any stray getNodeId / __nodeId artifact token
+    .replace(/\s*\bgetNodeId\b\s*/gi, " ")
+    // Clean any double spaces left behind (preserve newlines)
+    .replace(/[ \t]{2,}/g, " ");
+}
+
+export function sanitizeModelText(input: string): string {
+  if (!input || !/getNodeId/i.test(input)) return input;
+  // Preserve fenced code blocks and inline code spans verbatim
+  const parts = input.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return parts
+    .map((part, idx) => (idx % 2 === 1 ? part : sanitizeProseSegment(part)))
+    .join("");
+}
+
+export function createStreamSanitizer(): {
+  push: (chunk: string) => string;
+  flush: () => string;
+} {
+  let pending = "";
+  let inFence = false;
+  // Hold back just enough trailing text so cross-chunk "waq getNodeId hai" is always caught cleanly
+  const HOLD_CHARS = 32;
+
+  const updateFenceState = (text: string) => {
+    const matches = text.match(/```/g);
+    if (matches && matches.length % 2 === 1) {
+      inFence = !inFence;
+    }
+  };
+
+  return {
+    push(chunk: string): string {
+      if (!chunk) return "";
+      pending += chunk;
+      if (pending.length <= HOLD_CHARS) return "";
+      let cut = pending.length - HOLD_CHARS;
+      // Avoid splitting mid-fence or mid-word when possible
+      const safeBoundary = pending.lastIndexOf("\n", cut);
+      const spaceBoundary = pending.lastIndexOf(" ", cut);
+      if (safeBoundary > 0 && cut - safeBoundary < 32) {
+        cut = safeBoundary + 1;
+      } else if (spaceBoundary > 0 && cut - spaceBoundary < 20) {
+        cut = spaceBoundary + 1;
+      }
+      // Never split right after "waq " so "waq getNodeId hai" stays together for repair
+      const waqTailMatch = pending.slice(0, cut).match(/\bwaq\s*$/i);
+      if (waqTailMatch && waqTailMatch.index !== undefined) {
+        cut = waqTailMatch.index;
+        if (cut === 0) return "";
+      }
+      // Never split inside a triple-backtick token
+      if (pending.slice(Math.max(0, cut - 2), cut + 2).includes("```")) {
+        return "";
+      }
+      const emitRaw = pending.slice(0, cut);
+      pending = pending.slice(cut);
+      if (inFence) {
+        updateFenceState(emitRaw);
+        return emitRaw;
+      }
+      // If a fence starts inside emitRaw, process safely with full sanitizer on complete segments
+      if (emitRaw.includes("```")) {
+        const sanitized = sanitizeModelText(emitRaw);
+        updateFenceState(emitRaw);
+        return sanitized;
+      }
+      return sanitizeProseSegment(emitRaw);
+    },
+    flush(): string {
+      if (!pending) return "";
+      const tail = inFence ? pending : sanitizeModelText(pending);
+      pending = "";
+      return tail;
+    },
+  };
+}
+
 function buildSystemInstruction(
   userName?: string,
   extraInstruction?: string,
@@ -973,10 +1096,10 @@ function buildSystemInstruction(
     `- Health / Doctor general information: Provide helpful general info on symptoms, first aid, nutrition, and when to see a doctor. Always include a brief, clear non-diagnostic disclaimer (no definitive diagnosis or prescription) and advise urgent emergency medical care for severe/red-flag symptoms.`,
     `- General topics: Science, math, history, geography, tech, coding, business, sports, and respectful Islam/religion (never fabricate Quran verses or Surah/Ayah references).`,
     `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies.`,
-    `${lengthRule} Where useful (NOT for the maker/creator question, NOT for trivial greetings, NOT for abuse-warning replies, and NOT for pure translation output), end your answer with one short line: "More detail, or choose a next step:"`,
+    `${lengthRule} Where useful (NOT for the maker/creator question, NOT for trivial greetings, NOT for abuse-warning replies, and NOT for pure translation output), end your answer with one short line matching the EXACT language and script of your reply: ${getNextStepInstruction(latestPrompt, options?.languagePreference)} Never use an English closing line after a Roman Urdu, Urdu script, or other non-English answer.`,
     `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}.`,
     `User context: Addressing ${displayName}.`,
-    `Formatting: Clean, readable Markdown. Never dump raw search citations or broken URLs (use clickable Google Maps links for named places).`,
+    `Formatting: Clean, readable Markdown. Never dump raw search citations, internal identifiers (like getNodeId), or broken URLs (use clickable Google Maps links for named places).`,
     `Coding rule: Provide complete, runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages so the user can preview them directly).`,
   ];
 
@@ -1589,11 +1712,20 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
         const ndjsonStream = new ReadableStream<Uint8Array>({
           async start(controller) {
             const reader = upstreamBody.getReader();
+            const sanitizer = createStreamSanitizer();
             let sseBuffer = "";
             let fullText = "";
 
             const emitLine = (obj: Record<string, unknown>) => {
               controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+            };
+
+            const emitClean = (rawChunk: string) => {
+              const clean = sanitizer.push(rawChunk);
+              if (clean) {
+                fullText += clean;
+                emitLine({ type: "delta", text: clean });
+              }
             };
 
             try {
@@ -1612,8 +1744,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
                     const parsed = JSON.parse(jsonPart) as GeminiResponse;
                     const chunk = extractText(parsed, false);
                     if (chunk) {
-                      fullText += chunk;
-                      emitLine({ type: "delta", text: chunk });
+                      emitClean(chunk);
                     }
                   } catch {
                     // ignore partial/non-JSON SSE event
@@ -1629,8 +1760,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
                     const parsed = JSON.parse(jsonPart) as GeminiResponse;
                     const chunk = extractText(parsed, false);
                     if (chunk) {
-                      fullText += chunk;
-                      emitLine({ type: "delta", text: chunk });
+                      emitClean(chunk);
                     }
                   } catch {
                     // ignore
@@ -1638,10 +1768,17 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
                 }
               }
 
-              if (fullText) {
+              const tail = sanitizer.flush();
+              if (tail) {
+                fullText += tail;
+                emitLine({ type: "delta", text: tail });
+              }
+
+              const finalClean = sanitizeModelText(fullText).trim();
+              if (finalClean) {
                 emitLine({
                   type: "done",
-                  text: fullText.trim(),
+                  text: finalClean,
                   showNextStepLine: true,
                   creditDeducted: 0,
                 });

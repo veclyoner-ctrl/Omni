@@ -1117,6 +1117,98 @@ function detectLanguageDirective(latestPrompt?: string, languagePreference?: str
   return "MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Reply strictly in the EXACT same language and script as the user's latest message (Arabic, Hindi, Roman Hindi, Punjabi, Sindhi, Pashto, Bengali, Persian, Turkish, Spanish, French, German, Chinese, Japanese, Korean, Russian, etc.). Never force English and do not mix languages.";
 }
 
+function getNextStepInstruction(latestPrompt?: string, languagePreference?: string): string {
+  const pref = (languagePreference || "").trim().toLowerCase();
+  if (pref && pref !== "auto" && pref !== "english" && !pref.includes("urdu")) {
+    return `write one short equivalent in ${languagePreference} ONLY (do NOT write English).`;
+  }
+  const lang = detectLanguage(latestPrompt);
+  if (pref.includes("roman urdu") || ((pref === "auto" || !pref) && lang === "roman-urdu")) {
+    return `"Mazeed tafseel chahiye to batayein, ya agla step chunein:" (pure Roman Urdu — NOT English).`;
+  }
+  if (pref === "urdu" || pref.includes("urdu script") || ((pref === "auto" || !pref) && lang === "urdu")) {
+    return `"مزید تفصیل چاہیے تو بتائیں، یا اگلا قدم منتخب کریں:" (pure Urdu script — NOT English).`;
+  }
+  if (lang === "other" && (pref === "auto" || !pref)) {
+    return `write one short equivalent in the EXACT same language and script as your answer (do NOT write English unless your answer is in English).`;
+  }
+  return `"More detail, or choose a next step:"`;
+}
+
+function sanitizeProseSegment(segment: string): string {
+  return segment
+    .replace(/\bwaq\s*getNodeId\s*(?=(hai|hain|tha|thi|the|hua|hui|hue|ho|hota|hoti|hote|hoga|hogi|honge)\b)/gi, "waqe ")
+    .replace(/\s*\bgetNodeId\b\s*/gi, " ")
+    .replace(/[ \t]{2,}/g, " ");
+}
+
+function sanitizeModelText(input: string): string {
+  if (!input || !/getNodeId/i.test(input)) return input;
+  const parts = input.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return parts
+    .map((part, idx) => (idx % 2 === 1 ? part : sanitizeProseSegment(part)))
+    .join("");
+}
+
+function createStreamSanitizer(): {
+  push: (chunk: string) => string;
+  flush: () => string;
+} {
+  let pending = "";
+  let inFence = false;
+  const HOLD_CHARS = 32;
+
+  const updateFenceState = (text: string) => {
+    const matches = text.match(/```/g);
+    if (matches && matches.length % 2 === 1) {
+      inFence = !inFence;
+    }
+  };
+
+  return {
+    push(chunk: string): string {
+      if (!chunk) return "";
+      pending += chunk;
+      if (pending.length <= HOLD_CHARS) return "";
+      let cut = pending.length - HOLD_CHARS;
+      const safeBoundary = pending.lastIndexOf("\n", cut);
+      const spaceBoundary = pending.lastIndexOf(" ", cut);
+      if (safeBoundary > 0 && cut - safeBoundary < 32) {
+        cut = safeBoundary + 1;
+      } else if (spaceBoundary > 0 && cut - spaceBoundary < 20) {
+        cut = spaceBoundary + 1;
+      }
+      // Never split right after "waq " so "waq getNodeId hai" stays together for repair
+      const waqTailMatch = pending.slice(0, cut).match(/\bwaq\s*$/i);
+      if (waqTailMatch && waqTailMatch.index !== undefined) {
+        cut = waqTailMatch.index;
+        if (cut === 0) return "";
+      }
+      if (pending.slice(Math.max(0, cut - 2), cut + 2).includes("```")) {
+        return "";
+      }
+      const emitRaw = pending.slice(0, cut);
+      pending = pending.slice(cut);
+      if (inFence) {
+        updateFenceState(emitRaw);
+        return emitRaw;
+      }
+      if (emitRaw.includes("```")) {
+        const sanitized = sanitizeModelText(emitRaw);
+        updateFenceState(emitRaw);
+        return sanitized;
+      }
+      return sanitizeProseSegment(emitRaw);
+    },
+    flush(): string {
+      if (!pending) return "";
+      const tail = inFence ? pending : sanitizeModelText(pending);
+      pending = "";
+      return tail;
+    },
+  };
+}
+
 function buildSystemInstruction(
   userName?: string,
   latestPrompt?: string,
@@ -1155,10 +1247,10 @@ function buildSystemInstruction(
     `- Health / Doctor general information: Provide helpful general info on symptoms, first aid, nutrition, and when to see a doctor. Always include a brief, clear non-diagnostic disclaimer (no definitive diagnosis or prescription) and advise urgent emergency medical care for severe/red-flag symptoms.`,
     `- General topics: Science, math, history, geography, tech, coding, business, sports, and respectful Islam/religion (never fabricate Quran verses or Surah/Ayah references).`,
     `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies.`,
-    `${lengthRule} Where useful (NOT for the maker/creator question, NOT for trivial greetings, NOT for abuse-warning replies, and NOT for pure translation output), end your answer with one short line: "More detail, or choose a next step:"`,
+    `${lengthRule} Where useful (NOT for the maker/creator question, NOT for trivial greetings, NOT for abuse-warning replies, and NOT for pure translation output), end your answer with one short line matching the EXACT language and script of your reply: ${getNextStepInstruction(latestPrompt, options?.languagePreference)} Never use an English closing line after a Roman Urdu, Urdu script, or other non-English answer.`,
     `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}.`,
     `User context: Addressing ${displayName}.`,
-    `Formatting: Clean, readable Markdown. Never dump raw search citations or broken URLs (use clickable Google Maps links for named places).`,
+    `Formatting: Clean, readable Markdown. Never dump raw search citations, internal identifiers (like getNodeId), or broken URLs (use clickable Google Maps links for named places).`,
     `Coding rule: Provide complete, runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages so the user can preview them directly).`,
   ];
   if (options?.childMode) {
@@ -1709,7 +1801,7 @@ async function startServer() {
               store: false,
             })
           );
-          const text = mapsInteraction.output_text ?? "";
+          const text = sanitizeModelText(mapsInteraction.output_text ?? "");
           const placesByUrl = new Map<string, { name: string; url: string; snippet?: string }>();
           for (const step of (mapsInteraction.steps ?? []) as Array<Record<string, unknown>>) {
             if (step.type === "google_maps_result" && Array.isArray(step.result)) {
@@ -1801,6 +1893,7 @@ async function startServer() {
         }
 
         try {
+          const sanitizer = createStreamSanitizer();
           const stream = await ai.interactions.create(streamConfig as never);
           for await (const event of stream as unknown as AsyncIterable<Record<string, unknown>>) {
             if (
@@ -1810,10 +1903,18 @@ async function startServer() {
             ) {
               const delta = event.delta as Record<string, unknown>;
               if (delta.type === "text" && typeof delta.text === "string" && delta.text) {
-                emittedAny = true;
-                sendEvent({ type: "delta", text: delta.text });
+                const clean = sanitizer.push(delta.text);
+                if (clean) {
+                  emittedAny = true;
+                  sendEvent({ type: "delta", text: clean });
+                }
               }
             }
+          }
+          const tail = sanitizer.flush();
+          if (tail) {
+            emittedAny = true;
+            sendEvent({ type: "delta", text: tail });
           }
 
           if (emittedAny) {
@@ -1823,7 +1924,7 @@ async function startServer() {
           // Silent non-streaming retry on same candidate only if stream yielded zero chunks
           const fallbackConfig = { ...streamConfig, stream: false };
           const fallbackInteraction = await ai.interactions.create(fallbackConfig as never);
-          const fallbackText = fallbackInteraction.output_text ?? "";
+          const fallbackText = sanitizeModelText(fallbackInteraction.output_text ?? "");
           if (fallbackText) {
             emittedAny = true;
             sendEvent({ type: "delta", text: fallbackText });
