@@ -1,19 +1,32 @@
 import assert from "node:assert/strict";
 import { DEFAULT_SETTINGS } from "../types.ts";
 import {
+  buildCloudTtsPrompt,
+  cleanTextForCloudTts,
+  isWavBytes,
+  mapCloudTtsVoice,
+  parsePcmSampleRate,
+  wrapPcmAsWav,
+} from "../../functions/api/tts.ts";
+import {
+  DEFAULT_CLOUD_VOICE_RATE,
   DEFAULT_ENGLISH_VOICE_RATE,
   DEFAULT_URDU_VOICE_RATE,
   detectTtsLanguage,
   formatTextForNaturalSpeech,
+  getCloudPlaybackRate,
+  getCloudVoiceName,
   getVoicePreset,
   isRomanUrduText,
   phoneticRomanWordToUrdu,
+  prepareCloudSpeechChunks,
   prepareTextForSpeech,
   resolveUrduPlaybackPlan,
   selectBestVoice,
   speakOmniText,
   stopOmniSpeech,
   transliterateRomanUrduToUrdu,
+  type SpeechPlaybackInfo,
 } from "./tts.ts";
 
 async function runTtsTests() {
@@ -443,6 +456,251 @@ async function runTtsTests() {
     diagramTts.text.includes("ڈایاگرام اسکرین پر دیا گیا ہے") && !diagramTts.text.includes("->"),
     `Diagram block must not speak raw arrows: ${diagramTts.text}`
   );
+
+  // Case F: Cloud TTS voice mapping, cleaning, prompt & WAV header wrapping (functions/api/tts.ts)
+  assert.deepEqual(mapCloudTtsVoice("default"), { voiceName: "Kore", isChild: false });
+  assert.deepEqual(mapCloudTtsVoice("woman"), { voiceName: "Kore", isChild: false });
+  assert.deepEqual(mapCloudTtsVoice("man"), { voiceName: "Charon", isChild: false });
+  assert.deepEqual(mapCloudTtsVoice("child"), { voiceName: "Leda", isChild: true });
+  assert.equal(getCloudVoiceName("default"), "Kore");
+  assert.equal(getCloudVoiceName("woman"), "Kore");
+  assert.equal(getCloudVoiceName("man"), "Charon");
+  assert.equal(getCloudVoiceName("child"), "Leda");
+
+  assert.equal(DEFAULT_CLOUD_VOICE_RATE, 1.0);
+  assert.equal(getCloudPlaybackRate(0.9, false), 1.0);
+  assert.equal(getCloudPlaybackRate(0.65, true), 0.8);
+  assert.equal(getCloudPlaybackRate(1.35, true), 1.15);
+  assert.equal(getCloudPlaybackRate(1.05, true), 1.05);
+
+  const cloudClean = cleanTextForCloudTts(
+    "**Assalam-o-Alaikum!** 😂 Visit https://example.com and check:\n```js\nconsole.log(1)\n```",
+    "ur-PK"
+  );
+  assert.ok(
+    cloudClean.includes("Assalam-o-Alaikum") &&
+      !/[\u0600-\u06FF😂]/u.test(cloudClean) &&
+      !cloudClean.includes("https://"),
+    `Cloud cleaning must keep original Roman Urdu & strip markdown/emoji: ${cloudClean}`
+  );
+  const childPrompt = buildCloudTtsPrompt("Main Omni hoon", { language: "ur-PK", isChild: true });
+  assert.ok(
+    childPrompt.includes("higher-pitched") &&
+      childPrompt.includes("Roman Urdu") &&
+      childPrompt.includes("Main Omni hoon")
+  );
+
+  assert.equal(parsePcmSampleRate("audio/L16;codec=pcm;rate=24000"), 24000);
+  assert.equal(parsePcmSampleRate("audio/pcm;rate=16000"), 16000);
+  assert.equal(parsePcmSampleRate(undefined), 24000);
+
+  const rawPcm = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  const wav = wrapPcmAsWav(rawPcm, 24000, 1, 16);
+  assert.equal(wav.byteLength, 44 + rawPcm.byteLength);
+  assert.equal(isWavBytes(wav), true);
+  assert.equal(isWavBytes(rawPcm), false);
+  const dv = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  assert.equal(dv.getUint32(4, true), 36 + rawPcm.byteLength); // RIFF chunk size
+  assert.equal(dv.getUint16(20, true), 1); // PCM format
+  assert.equal(dv.getUint16(22, true), 1); // Mono
+  assert.equal(dv.getUint32(24, true), 24000); // 24kHz
+  assert.equal(dv.getUint32(28, true), 48000); // ByteRate = 24000 * 1 * 2
+  assert.equal(dv.getUint16(34, true), 16); // 16-bit
+  assert.equal(dv.getUint32(40, true), rawPcm.byteLength); // Data subchunk size
+  // Already-WAV bytes are not double-wrapped
+  assert.equal(wrapPcmAsWav(wav, 24000).byteLength, wav.byteLength);
+
+  // Case G: Cloud chunking preserves Roman Urdu without Urdu-script transliteration
+  const longRoman =
+    "Assalam-o-Alaikum! Main Omni hoon, aap ki dost. " +
+    "Sentence two about biology aur cell structure jo boht asaan hai. ".repeat(14);
+  const cloudPrep = prepareCloudSpeechChunks(longRoman, "auto", 700);
+  assert.equal(cloudPrep.lang, "ur-PK");
+  assert.equal(cloudPrep.isRomanUrdu, true);
+  assert.ok(cloudPrep.chunks.length >= 2, `Expected >=2 chunks, got ${cloudPrep.chunks.length}`);
+  assert.ok(cloudPrep.chunks.every((c) => c.length <= 700));
+  assert.ok(!/[\u0600-\u06FF]/.test(cloudPrep.text), "Cloud text must stay original Roman Urdu");
+
+  // Case H: Primary Cloud TTS with NO browser speechSynthesis voices + chunk prefetch + playbackRate + onStart + onEnd
+  const origFetch = globalThis.fetch;
+  const origAudio = (globalThis as unknown as { Audio?: unknown }).Audio;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+
+  try {
+    activeMockVoices = []; // Device exposes zero speechSynthesis voices!
+    const cloudRequests: Array<{ text: string; language: string; voiceType: string }> = [];
+    const createdAudioInstances: Array<{
+      src: string;
+      playbackRate: number;
+      paused: boolean;
+      onended: (() => void) | null;
+      onerror: (() => void) | null;
+      onplay: (() => void) | null;
+    }> = [];
+    const revokedUrls: string[] = [];
+    let urlSeq = 0;
+
+    URL.createObjectURL = () => `blob:mock-audio-${++urlSeq}`;
+    URL.revokeObjectURL = (u: string) => {
+      revokedUrls.push(u);
+    };
+
+    (globalThis as unknown as { Audio?: unknown }).Audio = class MockHtmlAudio {
+      src = "";
+      playbackRate = 1;
+      defaultPlaybackRate = 1;
+      volume = 1;
+      paused = false;
+      currentTime = 0;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onplay: (() => void) | null = null;
+      removeAttribute() {}
+      pause() {
+        this.paused = true;
+      }
+      play() {
+        this.paused = false;
+        createdAudioInstances.push(this);
+        this.onplay?.();
+        return Promise.resolve();
+      }
+      constructor() {
+        // created synchronously on tap
+      }
+    };
+
+    globalThis.fetch = (async (_url: unknown, init?: { body?: string; signal?: AbortSignal }) => {
+      if (init?.signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
+      const parsed = JSON.parse(String(init?.body || "{}")) as {
+        text: string;
+        language: string;
+        voiceType: string;
+      };
+      cloudRequests.push(parsed);
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (k: string) =>
+            k.toLowerCase() === "content-type"
+              ? "audio/wav"
+              : k.toLowerCase() === "x-omni-tts-voice"
+              ? "Kore"
+              : null,
+        },
+        blob: async () => new Blob([wav], { type: "audio/wav" }),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    let cloudStartedInfo: SpeechPlaybackInfo | null = null;
+    let cloudEnded = false;
+    let cloudErrored = false;
+
+    // Warm Roman Urdu sample (>750 chars -> 2 chunks to verify chunk prefetching)
+    const twoChunkRoman = `${"Assalam-o-Alaikum! Main Omni hoon, aap ki dost. ".repeat(18)} Aaj main aap ki kya madad kar sakti hoon?`;
+    speakOmniText(twoChunkRoman, {
+      voiceLang: "auto",
+      voiceType: "default",
+      voiceRate: 0.9,
+      voiceRateCustomized: false,
+      onStart: (info) => {
+        cloudStartedInfo = info;
+      },
+      onEnd: () => {
+        cloudEnded = true;
+      },
+      onError: () => {
+        cloudErrored = true;
+      },
+    });
+
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(cloudStartedInfo, { source: "cloud", voiceName: "Kore" });
+    assert.equal(cloudErrored, false);
+    assert.equal(cloudRequests.length, 2, "Chunk 2 should be prefetched while Chunk 1 is playing");
+    assert.equal(cloudRequests[0].voiceType, "default");
+    assert.equal(cloudRequests[0].language, "ur-PK");
+    assert.ok(!/[\u0600-\u06FF]/.test(cloudRequests[0].text), "Cloud TTS sends original Roman Urdu");
+    assert.equal(createdAudioInstances.length, 1);
+    assert.equal(createdAudioInstances[0].playbackRate, 1.0, "Default cloud playbackRate is 1.0");
+
+    // Finish chunk 1 -> chunk 2 plays immediately -> finish chunk 2 -> onEnd fires
+    createdAudioInstances[0].onended?.();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(createdAudioInstances.length, 2);
+    createdAudioInstances[1].onended?.();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(cloudEnded, true);
+    assert.equal(revokedUrls.length, 2);
+
+    // Case I: stopOmniSpeech during Cloud TTS playback aborts fetches, pauses audio, fires onCancel, never triggers fallback
+    let abortedSeen = false;
+    globalThis.fetch = ((_url: unknown, init?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          abortedSeen = true;
+          reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+        });
+      })) as typeof fetch;
+
+    let cancelFired = false;
+    let errOnStop = false;
+    speakOmniText("Assalam-o-Alaikum! Test stop handling.", {
+      voiceLang: "auto",
+      voiceType: "man",
+      onCancel: () => {
+        cancelFired = true;
+      },
+      onError: () => {
+        errOnStop = true;
+      },
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    stopOmniSpeech();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(cancelFired, true);
+    assert.equal(abortedSeen, true);
+    assert.equal(errOnStop, false);
+
+    // Case J: Cloud TTS fails -> automatically falls back to browser TTS seamlessly without user action
+    activeMockVoices = [{ name: "Google US English", lang: "en-US" }];
+    spoken.length = 0;
+    globalThis.fetch = (async () =>
+      ({
+        ok: false,
+        status: 502,
+        headers: { get: () => "application/json" },
+        json: async () => ({ error: "Cloud unavailable" }),
+      }) as unknown as Response) as typeof fetch;
+
+    let fbStart: SpeechPlaybackInfo | null = null;
+    let fbEnded = false;
+    speakOmniText("Assalam-o-Alaikum! Main Omni hoon.", {
+      voiceLang: "auto",
+      voiceType: "default",
+      voiceRate: 0.9,
+      onStart: (info) => {
+        fbStart = info;
+      },
+      onEnd: () => {
+        fbEnded = true;
+      },
+    });
+    await new Promise((r) => setTimeout(r, 95));
+    assert.equal(spoken.length, 1, "Cloud failure must automatically fall back to browser TTS");
+    assert.equal(spoken[0].lang, "en-US");
+    spoken[0].onstart?.();
+    assert.equal((fbStart as SpeechPlaybackInfo | null)?.source, "browser");
+    spoken[0].onend?.();
+    assert.equal(fbEnded, true);
+  } finally {
+    globalThis.fetch = origFetch;
+    (globalThis as unknown as { Audio?: unknown }).Audio = origAudio;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  }
 
   console.log("ALL TTS TRANSLITERATION & VOICE TESTS PASSED!");
 }

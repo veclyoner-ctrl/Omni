@@ -42,8 +42,8 @@ import {
   OMNI_MODELS,
 } from "../types";
 import {
-  DEFAULT_URDU_VOICE_RATE,
-  resolveUrduPlaybackPlan,
+  getCloudPlaybackRate,
+  getCloudVoiceName,
   speakOmniText,
   stopOmniSpeech,
 } from "../utils/tts";
@@ -140,31 +140,9 @@ export function SettingsView({
   const [cleared, setCleared] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   const [testingVoice, setTestingVoice] = useState(false);
+  const [voiceTestStatus, setVoiceTestStatus] = useState("");
   const [voiceTestNote, setVoiceTestNote] = useState("");
-  const [deviceVoices, setDeviceVoices] = useState<SpeechSynthesisVoice[]>(() =>
-    typeof window !== "undefined" && "speechSynthesis" in window
-      ? window.speechSynthesis.getVoices() || []
-      : []
-  );
   const [toneStatus, setToneStatus] = useState("");
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    const syncVoices = () => {
-      try {
-        setDeviceVoices(window.speechSynthesis.getVoices() || []);
-      } catch {
-        // ignore
-      }
-    };
-    syncVoices();
-    const synth = window.speechSynthesis;
-    if (typeof synth.addEventListener === "function") {
-      synth.addEventListener("voiceschanged", syncVoices);
-      return () => synth.removeEventListener("voiceschanged", syncVoices);
-    }
-    return undefined;
-  }, []);
   const [notifPermission, setNotifPermission] = useState<string>(() =>
     typeof window !== "undefined" && "Notification" in window
       ? Notification.permission
@@ -220,6 +198,7 @@ export function SettingsView({
     if (testingVoice) {
       stopOmniSpeech();
       setTestingVoice(false);
+      setVoiceTestStatus("");
       return;
     }
     setVoiceTestNote("");
@@ -227,17 +206,42 @@ export function SettingsView({
       settings.voiceLang === "en-US"
         ? "Hello! I am Omni, your assistant. How can I help you today?"
         : "Assalam-o-Alaikum! Main Omni hoon, aap ki dost. Aaj main aap ki kya madad kar sakti hoon?";
+    const expectedCloudVoice = getCloudVoiceName(settings.voiceType);
     setTestingVoice(true);
+    setVoiceTestStatus(`Preparing Omni cloud voice (${expectedCloudVoice})...`);
     speakOmniText(sample, {
       voiceLang: settings.voiceLang,
       voiceType: settings.voiceType,
-      voiceRate: settings.voiceRate ?? DEFAULT_URDU_VOICE_RATE,
+      voiceRate: settings.voiceRate,
       voiceRateCustomized: settings.voiceRateCustomized,
-      onEnd: () => setTestingVoice(false),
-      onCancel: () => setTestingVoice(false),
+      onStart: (info) => {
+        if (info.source === "cloud") {
+          setVoiceTestStatus(
+            `Speaking with Omni cloud voice (${info.voiceName || expectedCloudVoice})`
+          );
+        } else {
+          setVoiceTestStatus("");
+          setVoiceTestNote(
+            `Cloud voice unavailable — speaking with browser fallback${
+              info.voiceName ? ` (${info.voiceName})` : ""
+            }.`
+          );
+        }
+      },
+      onEnd: () => {
+        setTestingVoice(false);
+        setVoiceTestStatus("");
+      },
+      onCancel: () => {
+        setTestingVoice(false);
+        setVoiceTestStatus("");
+      },
       onError: () => {
         setTestingVoice(false);
-        setVoiceTestNote("Speech synthesis could not start in this browser. Check device audio permissions.");
+        setVoiceTestStatus("");
+        setVoiceTestNote(
+          "Could not play voice audio right now. Check device sound output and try again."
+        );
       },
     });
   };
@@ -514,12 +518,11 @@ export function SettingsView({
             )}
 
             {tab === "voice" && (() => {
-              const urduPlan = resolveUrduPlaybackPlan(
-                deviceVoices,
-                settings.voiceType || "default",
-                0
+              const cloudVoiceName = getCloudVoiceName(settings.voiceType || "default");
+              const displayedRate = getCloudPlaybackRate(
+                settings.voiceRate,
+                settings.voiceRateCustomized
               );
-              const displayedRate = settings.voiceRate ?? DEFAULT_URDU_VOICE_RATE;
               return (
               <div>
                 <div className={rowClass}>
@@ -609,13 +612,13 @@ export function SettingsView({
                     </div>
                     <div className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
                       {displayedRate.toFixed(2)}x
-                      {!settings.voiceRateCustomized ? " (Urdu clear default)" : ""}
+                      {!settings.voiceRateCustomized ? " (Natural cloud default)" : ""}
                     </div>
                   </div>
                   <input
                     type="range"
-                    min={0.7}
-                    max={1.4}
+                    min={0.8}
+                    max={1.15}
                     step={0.05}
                     value={displayedRate}
                     onChange={(e) =>
@@ -664,13 +667,8 @@ export function SettingsView({
                     )}
                   </button>
                   <p className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                    {urduPlan.tier === 0 && urduPlan.voice
-                      ? `Urdu voice ready: ${urduPlan.voice.name} (${urduPlan.lang}). Roman Urdu speaks naturally in Urdu.`
-                      : urduPlan.tier === 1 && urduPlan.voice
-                      ? `No Urdu voice is installed on this device — speaking Roman Urdu clearly using Hindi voice: ${urduPlan.voice.name} (${urduPlan.lang}).`
-                      : urduPlan.tier === 2 && urduPlan.voice
-                      ? `No Urdu voice is installed on this device — speaking Roman Urdu using fallback voice: ${urduPlan.voice.name} (${urduPlan.lang}).`
-                      : "Browser voice list is still loading — Omni will speak automatically using the best available voice."}
+                    {voiceTestStatus ||
+                      `Omni Cloud Voice ready (${cloudVoiceName}) — speaks Roman Urdu, Urdu & English naturally on all devices.`}
                   </p>
                   {voiceTestNote && (
                     <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">

@@ -703,7 +703,7 @@ export default function App() {
   };
 
   const speakIfEnabled = (text: string) => {
-    if (!settings.voiceReplies || !text.trim() || !("speechSynthesis" in window)) return;
+    if (!settings.voiceReplies || !text.trim()) return;
     speakOmniText(text, {
       voiceLang: settings.voiceLang,
       voiceType: settings.voiceType || "default",

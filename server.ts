@@ -5,6 +5,14 @@ import crypto from "crypto";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
 import { createServer as createViteServer } from "vite";
+import {
+  buildCloudTtsPrompt,
+  cleanTextForCloudTts,
+  isWavBytes,
+  mapCloudTtsVoice,
+  parsePcmSampleRate,
+  wrapPcmAsWav,
+} from "./functions/api/tts.ts";
 
 dotenv.config();
 
@@ -2533,33 +2541,136 @@ async function startServer() {
     }
   });
 
-  // --- Optional Voice Replies TTS ---
+  // --- Cloud Voice Replies TTS (Gemini TTS primary + Express parity with functions/api/tts.ts) ---
   app.post("/api/tts", async (req, res) => {
-    const { text = "" } = req.body ?? {};
-    const cleanText = String(text || "").trim().slice(0, 1200);
-    if (!cleanText) {
-      res.status(400).json({ error: "No text provided." });
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(500).json({ error: "Missing GEMINI_API_KEY." });
       return;
     }
+
+    const { text = "", language = "auto", voiceType = "default" } = req.body ?? {};
+    const langStr = typeof language === "string" ? language.trim() : "auto";
+    const cleanText = cleanTextForCloudTts(String(text || ""), langStr);
+    if (!cleanText) {
+      res.status(400).json({ error: "No readable text provided." });
+      return;
+    }
+
+    const { voiceName, isChild } = mapCloudTtsVoice(
+      typeof voiceType === "string" ? voiceType : "default"
+    );
+    const ttsPrompt = buildCloudTtsPrompt(cleanText, { language: langStr, isChild });
+
+    // 1) Primary: gemini-2.5-flash-preview-tts (parity with functions/api/tts.ts)
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 16000);
+      try {
+        const resp = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: ttsPrompt }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName },
+                  },
+                },
+              },
+            }),
+          }
+        );
+
+        if (resp.ok) {
+          const data = (await resp.json()) as {
+            candidates?: Array<{
+              content?: {
+                parts?: Array<{
+                  inlineData?: { mimeType?: string; data?: string };
+                }>;
+              };
+            }>;
+          };
+          const audioPart = (data.candidates?.[0]?.content?.parts ?? []).find(
+            (p) => typeof p?.inlineData?.data === "string" && p.inlineData.data.length > 0
+          );
+          if (audioPart?.inlineData?.data) {
+            const rawBytes = new Uint8Array(Buffer.from(audioPart.inlineData.data, "base64"));
+            if (rawBytes.byteLength > 0) {
+              const sampleRate = parsePcmSampleRate(audioPart.inlineData.mimeType);
+              const wavBytes =
+                audioPart.inlineData.mimeType?.toLowerCase().includes("wav") ||
+                isWavBytes(rawBytes)
+                  ? rawBytes
+                  : wrapPcmAsWav(rawBytes, sampleRate, 1, 16);
+              res
+                .status(200)
+                .set({
+                  "Content-Type": "audio/wav",
+                  "Cache-Control": "no-store",
+                  "X-Content-Type-Options": "nosniff",
+                  "X-Omni-TTS-Voice": voiceName,
+                  "X-Omni-TTS-Provider": "gemini",
+                  "Access-Control-Expose-Headers": "X-Omni-TTS-Voice, X-Omni-TTS-Provider",
+                })
+                .send(Buffer.from(wavBytes));
+              return;
+            }
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      // fall through to Interactions audioAi backup
+    }
+
+    // 2) Secondary server backup via audioAi (gemini-3.8-flash-lite-tts)
     try {
       const interaction = await audioAi.interactions.create({
         model: "gemini-3.8-flash-lite-tts",
         input: cleanText,
         response_format: { type: "audio" },
+        generation_config: {
+          speech_config: [{ voice: voiceName }],
+        },
         store: false,
       });
       const audio = interaction.output_audio;
-      if (!audio?.data) {
-        res.status(502).json({ error: "No audio generated." });
+      if (audio?.data) {
+        const rawBytes = new Uint8Array(Buffer.from(audio.data, "base64"));
+        const sampleRate = parsePcmSampleRate(audio.mime_type);
+        const wavBytes =
+          audio.mime_type?.toLowerCase().includes("wav") || isWavBytes(rawBytes)
+            ? rawBytes
+            : wrapPcmAsWav(rawBytes, sampleRate, 1, 16);
+        res
+          .status(200)
+          .set({
+            "Content-Type": "audio/wav",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Omni-TTS-Voice": voiceName,
+            "X-Omni-TTS-Provider": "gemini",
+            "Access-Control-Expose-Headers": "X-Omni-TTS-Voice, X-Omni-TTS-Provider",
+          })
+          .send(Buffer.from(wavBytes));
         return;
       }
-      res.json({
-        dataUrl: `data:${audio.mime_type || "audio/wav"};base64,${audio.data}`,
-      });
     } catch (err) {
       console.error("TTS error:", err);
-      res.status(500).json({ error: "Voice reply unavailable." });
     }
+
+    res.status(502).json({ error: "Voice reply unavailable." });
   });
 
   // --- Mount Vite in dev, static dist in prod ---

@@ -151,28 +151,24 @@ export function VoiceCallModal({
 
   const speakText = (text: string) => {
     if (!activeRef.current) return;
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      setStatus("Speaking");
-      speakOmniText(text, {
-        voiceLang,
-        voiceType,
-        voiceRate,
-        voiceRateCustomized,
-        onEnd: () => {
-          if (activeRef.current && !muted) {
-            setStatus("Listening");
-            startListening();
-          } else if (activeRef.current) {
-            setStatus("Ready");
-          }
-        },
-        onError: () => {
-          if (activeRef.current) setStatus("Ready");
-        },
-      });
-    } else {
-      setStatus("Ready");
-    }
+    setStatus("Speaking");
+    speakOmniText(text, {
+      voiceLang,
+      voiceType,
+      voiceRate,
+      voiceRateCustomized,
+      onEnd: () => {
+        if (activeRef.current && !muted) {
+          setStatus("Listening");
+          startListening();
+        } else if (activeRef.current) {
+          setStatus("Ready");
+        }
+      },
+      onError: () => {
+        if (activeRef.current) setStatus("Ready");
+      },
+    });
   };
 
   const sendVoiceTurn = async (text: string) => {

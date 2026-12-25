@@ -79,7 +79,6 @@ function SpeakButton({
 }) {
   const [speaking, setSpeaking] = useState(false);
   const handle = () => {
-    if (!("speechSynthesis" in window)) return;
     if (speaking) {
       stopOmniSpeech();
       setSpeaking(false);

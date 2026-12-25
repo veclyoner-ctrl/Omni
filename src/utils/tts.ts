@@ -1320,21 +1320,124 @@ export function prepareTextForSpeech(
   };
 }
 
+export const DEFAULT_CLOUD_VOICE_RATE = 1.0;
+
+export function getCloudVoiceName(voiceType: VoiceType = "default"): "Kore" | "Charon" | "Leda" {
+  switch (voiceType) {
+    case "man":
+      return "Charon";
+    case "child":
+      return "Leda";
+    case "woman":
+    case "default":
+    default:
+      return "Kore";
+  }
+}
+
+export function getCloudPlaybackRate(
+  baseRate?: number,
+  voiceRateCustomized?: boolean
+): number {
+  if (!voiceRateCustomized) return DEFAULT_CLOUD_VOICE_RATE;
+  const raw = Number(baseRate);
+  if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_CLOUD_VOICE_RATE;
+  return Number(Math.min(1.15, Math.max(0.8, raw)).toFixed(2));
+}
+
+export interface PreparedCloudSpeech {
+  text: string;
+  chunks: string[];
+  lang: string;
+  isRomanUrdu: boolean;
+}
+
+export function prepareCloudSpeechChunks(
+  rawText: string,
+  preferredLang: VoiceLang = "auto",
+  maxChunkLen = 750
+): PreparedCloudSpeech {
+  const { lang, isRomanUrdu } = detectTtsLanguage(rawText, preferredLang);
+  // Send ORIGINAL Roman Urdu (no Urdu-script transliteration) so Gemini pronounces it naturally
+  const cleanText = formatTextForNaturalSpeech(rawText, {
+    preserveLatinRomanUrdu: true,
+  });
+  const chunks = splitSpeechChunks(cleanText, maxChunkLen);
+  return {
+    text: cleanText,
+    chunks,
+    lang: isRomanUrdu ? "ur-PK" : lang,
+    isRomanUrdu,
+  };
+}
+
+export interface SpeechPlaybackInfo {
+  source: "cloud" | "browser";
+  voiceName?: string;
+}
+
+export interface SpeakOmniOptions {
+  voiceLang: VoiceLang;
+  voiceType: VoiceType;
+  voiceRate?: number;
+  voiceRateCustomized?: boolean;
+  onStart?: (info: SpeechPlaybackInfo) => void;
+  onEnd?: () => void;
+  onError?: () => void;
+  onCancel?: () => void;
+}
+
 let activePlaybackId = 0;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 let activeOnCancel: (() => void) | null = null;
 let activeSpeakTimer: ReturnType<typeof setTimeout> | null = null;
 let activeStartWatchdog: ReturnType<typeof setTimeout> | null = null;
 let activeVoicesCleanup: (() => void) | null = null;
+let activeAudioEl: HTMLAudioElement | null = null;
+const activeFetchControllers = new Set<AbortController>();
+const activeObjectUrls = new Set<string>();
 let lastCancelAt = 0;
 
-// Pre-warm Chrome/Safari voice list silently so first tap already sees installed voices
+// Pre-warm Chrome/Safari voice list silently so fallback voices are ready if needed
 if (typeof window !== "undefined" && "speechSynthesis" in window) {
   try {
     window.speechSynthesis.getVoices();
   } catch {
     // ignore
   }
+}
+
+function releaseActiveAudio(): void {
+  if (activeAudioEl) {
+    try {
+      activeAudioEl.onended = null;
+      activeAudioEl.onerror = null;
+      activeAudioEl.onplay = null;
+      activeAudioEl.pause();
+      activeAudioEl.currentTime = 0;
+      activeAudioEl.removeAttribute?.("src");
+      activeAudioEl.src = "";
+    } catch {
+      // ignore
+    }
+    activeAudioEl = null;
+  }
+  for (const url of activeObjectUrls) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // ignore
+    }
+  }
+  activeObjectUrls.clear();
+  for (const ctrl of activeFetchControllers) {
+    try {
+      ctrl.abort();
+    } catch {
+      // ignore
+    }
+  }
+  activeFetchControllers.clear();
 }
 
 function clearPlaybackResources(): void {
@@ -1350,6 +1453,7 @@ function clearPlaybackResources(): void {
     activeVoicesCleanup();
     activeVoicesCleanup = null;
   }
+  releaseActiveAudio();
   activeUtterance = null;
 }
 
@@ -1372,83 +1476,39 @@ function safeCancelSynthesis(): void {
   }
 }
 
-export function speakOmniText(
-  rawText: string,
-  options: {
-    voiceLang: VoiceLang;
-    voiceType: VoiceType;
-    voiceRate?: number;
-    voiceRateCustomized?: boolean;
-    onEnd?: () => void;
-    onError?: () => void;
-    onCancel?: () => void;
-  }
-): boolean {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    options.onError?.();
-    return false;
-  }
-
-  const prepared = prepareTextForSpeech(rawText, options.voiceLang);
-  if (!prepared.chunks.length && !prepared.originalChunks.length) {
+export function speakOmniText(rawText: string, options: SpeakOmniOptions): boolean {
+  const cloudPrepared = prepareCloudSpeechChunks(rawText, options.voiceLang, 750);
+  if (!cloudPrepared.chunks.length) {
     options.onEnd?.();
     return false;
   }
 
-  // Notify any previously active UI caller (e.g., another Read Aloud button) that it was superseded
+  // Cancel any prior cloud or browser playback cleanly
   const prevCancel = activeOnCancel;
   activeOnCancel = null;
   clearPlaybackResources();
   const playbackId = ++activePlaybackId;
   prevCancel?.();
 
-  const synth = window.speechSynthesis;
-  const wasBusy =
-    Boolean(synth.speaking) ||
-    Boolean(synth.pending) ||
-    Date.now() - lastCancelAt < 75;
-
-  if (synth.speaking || synth.pending) {
-    safeCancelSynthesis();
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      safeCancelSynthesis();
+    }
   }
-
-  const isUrduPlayback =
-    prepared.isRomanUrdu ||
-    prepared.isUrduScript ||
-    prepared.lang.toLowerCase().startsWith("ur");
-
-  const preset = getVoicePreset(options.voiceType, options.voiceRate, {
-    isUrduOrRomanUrdu: isUrduPlayback,
-    voiceRateCustomized: options.voiceRateCustomized,
-  });
 
   let settled = false;
-  let utterToken = 0;
-  let fallbackRetried = false;
-  let latestVoices = safeGetVoices();
-
-  // Keep listening passively for voiceschanged so subsequent chunks or fallback retries get real voices
-  const handleVoicesChanged = () => {
-    latestVoices = safeGetVoices();
-  };
-  try {
-    if (typeof synth.addEventListener === "function") {
-      synth.addEventListener("voiceschanged", handleVoicesChanged);
-      activeVoicesCleanup = () => {
-        try {
-          synth.removeEventListener("voiceschanged", handleVoicesChanged);
-        } catch {
-          // ignore
-        }
-      };
-    }
-  } catch {
-    // ignore
-  }
+  let notifiedStart = false;
 
   activeOnCancel = () => {
     settled = true;
     options.onCancel?.();
+  };
+
+  const notifyStart = (info: SpeechPlaybackInfo) => {
+    if (settled || playbackId !== activePlaybackId || notifiedStart) return;
+    notifiedStart = true;
+    options.onStart?.(info);
   };
 
   const finishSuccess = () => {
@@ -1467,179 +1527,398 @@ export function speakOmniText(
     options.onError?.();
   };
 
-  const startPlaybackWithTier = (minTier: 0 | 1 | 2 | 3, delayMs: number) => {
+  // --- Fallback: Browser SpeechSynthesis chain (Urdu -> Hindi Roman -> English Roman) ---
+  const startBrowserFallback = (fallbackRawText: string) => {
     if (settled || playbackId !== activePlaybackId) return;
-
-    const currentVoices = safeGetVoices();
-    if (currentVoices.length > 0) latestVoices = currentVoices;
-
-    let activeVoice: SpeechSynthesisVoice | null = null;
-    let activeLang = prepared.lang;
-    let activeChunks = prepared.chunks;
-    let resolvedTier: 0 | 1 | 2 | 3 = minTier;
-
-    if (isUrduPlayback) {
-      const plan = resolveUrduPlaybackPlan(latestVoices, options.voiceType, minTier);
-      resolvedTier = plan.tier;
-      activeVoice = plan.voice;
-      activeLang = plan.lang;
-      activeChunks = plan.useRomanText ? prepared.originalChunks : prepared.chunks;
-    } else if (minTier === 0) {
-      activeVoice = selectBestVoice(latestVoices, prepared.lang, options.voiceType, false);
-      activeLang = activeVoice?.lang || prepared.lang;
-      activeChunks = prepared.chunks;
-    } else {
-      // Fallback for non-Urdu text: drop voice pin so browser picks default voice safely
-      activeVoice = null;
-      activeLang = "en-US";
-      activeChunks = prepared.originalChunks;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      finishError();
+      return;
     }
 
-    if (!activeChunks.length) {
+    const prepared = prepareTextForSpeech(fallbackRawText, options.voiceLang);
+    if (!prepared.chunks.length && !prepared.originalChunks.length) {
       finishSuccess();
       return;
     }
 
-    let idx = 0;
+    const synth = window.speechSynthesis;
+    const wasBusy =
+      Boolean(synth.speaking) ||
+      Boolean(synth.pending) ||
+      Date.now() - lastCancelAt < 75;
 
-    const triggerFallbackRetry = () => {
-      if (settled || playbackId !== activePlaybackId) return;
-      if (fallbackRetried) {
-        finishError();
-        return;
-      }
-      fallbackRetried = true;
-      utterToken++;
-      if (activeStartWatchdog) {
-        clearTimeout(activeStartWatchdog);
-        activeStartWatchdog = null;
-      }
+    if (synth.speaking || synth.pending) {
       safeCancelSynthesis();
-      const nextTier = (resolvedTier >= 3 ? 3 : resolvedTier + 1) as 0 | 1 | 2 | 3;
-      startPlaybackWithTier(nextTier, 65);
-    };
+    }
 
-    const speakNextChunk = () => {
+    const isUrduPlayback =
+      prepared.isRomanUrdu ||
+      prepared.isUrduScript ||
+      prepared.lang.toLowerCase().startsWith("ur");
+
+    const preset = getVoicePreset(options.voiceType, options.voiceRate, {
+      isUrduOrRomanUrdu: isUrduPlayback,
+      voiceRateCustomized: options.voiceRateCustomized,
+    });
+
+    let utterToken = 0;
+    let fallbackRetried = false;
+    let latestVoices = safeGetVoices();
+
+    const handleVoicesChanged = () => {
+      latestVoices = safeGetVoices();
+    };
+    try {
+      if (typeof synth.addEventListener === "function") {
+        synth.addEventListener("voiceschanged", handleVoicesChanged);
+        activeVoicesCleanup = () => {
+          try {
+            synth.removeEventListener("voiceschanged", handleVoicesChanged);
+          } catch {
+            // ignore
+          }
+        };
+      }
+    } catch {
+      // ignore
+    }
+
+    const startPlaybackWithTier = (minTier: 0 | 1 | 2 | 3, delayMs: number) => {
       if (settled || playbackId !== activePlaybackId) return;
-      if (idx >= activeChunks.length) {
+
+      const currentVoices = safeGetVoices();
+      if (currentVoices.length > 0) latestVoices = currentVoices;
+
+      let activeVoice: SpeechSynthesisVoice | null = null;
+      let activeLang = prepared.lang;
+      let activeChunks = prepared.chunks;
+      let resolvedTier: 0 | 1 | 2 | 3 = minTier;
+
+      if (isUrduPlayback) {
+        const plan = resolveUrduPlaybackPlan(latestVoices, options.voiceType, minTier);
+        resolvedTier = plan.tier;
+        activeVoice = plan.voice;
+        activeLang = plan.lang;
+        activeChunks = plan.useRomanText ? prepared.originalChunks : prepared.chunks;
+      } else if (minTier === 0) {
+        activeVoice = selectBestVoice(latestVoices, prepared.lang, options.voiceType, false);
+        activeLang = activeVoice?.lang || prepared.lang;
+        activeChunks = prepared.chunks;
+      } else {
+        activeVoice = null;
+        activeLang = "en-US";
+        activeChunks = prepared.originalChunks;
+      }
+
+      if (!activeChunks.length) {
         finishSuccess();
         return;
       }
 
-      const chunkIdx = idx++;
-      const chunkText = activeChunks[chunkIdx];
-      const currentToken = ++utterToken;
-      let chunkStarted = false;
+      let idx = 0;
 
-      // Refresh voice dynamically on subsequent chunks if voices arrived asynchronously
-      if (chunkIdx > 0 && latestVoices.length > 0 && !activeVoice) {
-        if (isUrduPlayback) {
-          const refreshed = resolveUrduPlaybackPlan(latestVoices, options.voiceType, resolvedTier);
-          if (refreshed.tier === resolvedTier && refreshed.voice) {
-            activeVoice = refreshed.voice;
-            activeLang = refreshed.lang;
-          }
-        } else {
-          activeVoice = selectBestVoice(latestVoices, prepared.lang, options.voiceType, false);
-        }
-      }
-
-      const utter = new SpeechSynthesisUtterance(chunkText);
-      if (activeVoice) {
-        utter.voice = activeVoice;
-        utter.lang = resolvedTier === 0 && isUrduPlayback ? "ur-PK" : activeVoice.lang || activeLang;
-      } else {
-        utter.lang = activeLang;
-      }
-      utter.volume = 1;
-      utter.pitch = preset.pitch;
-      utter.rate = preset.rate;
-
-      // Hold strong module reference to prevent Chrome/Safari GC from dropping mid-utterance
-      activeUtterance = utter;
-
-      if (activeStartWatchdog) {
-        clearTimeout(activeStartWatchdog);
-        activeStartWatchdog = null;
-      }
-      if (chunkIdx === 0 && !fallbackRetried) {
-        activeStartWatchdog = setTimeout(() => {
-          if (
-            !settled &&
-            playbackId === activePlaybackId &&
-            currentToken === utterToken &&
-            !chunkStarted
-          ) {
-            triggerFallbackRetry();
-          }
-        }, 1200);
-      }
-
-      utter.onstart = () => {
-        if (settled || playbackId !== activePlaybackId || currentToken !== utterToken) return;
-        chunkStarted = true;
-        if (activeStartWatchdog) {
-          clearTimeout(activeStartWatchdog);
-          activeStartWatchdog = null;
-        }
-      };
-
-      utter.onend = () => {
-        if (settled || playbackId !== activePlaybackId || currentToken !== utterToken) return;
-        if (activeStartWatchdog) {
-          clearTimeout(activeStartWatchdog);
-          activeStartWatchdog = null;
-        }
-        speakNextChunk();
-      };
-
-      utter.onerror = (ev?: { error?: string }) => {
-        if (settled || playbackId !== activePlaybackId || currentToken !== utterToken) return;
-        if (activeStartWatchdog) {
-          clearTimeout(activeStartWatchdog);
-          activeStartWatchdog = null;
-        }
-        const errCode = (ev?.error || "").toLowerCase();
-        // Never treat our own cancel() / interruption as an error UI event
-        if (errCode === "canceled" || errCode === "interrupted") {
-          return;
-        }
-        const recoverable =
-          errCode === "language-unavailable" ||
-          errCode === "voice-unavailable" ||
-          errCode === "synthesis-failed" ||
-          errCode === "synthesis-unavailable" ||
-          !chunkStarted;
-        if (recoverable && !fallbackRetried) {
-          triggerFallbackRetry();
-          return;
-        }
-        finishError();
-      };
-
-      try {
-        synth.resume?.();
-        synth.speak(utter);
-      } catch {
-        if (!fallbackRetried) {
-          triggerFallbackRetry();
-        } else {
+      const triggerFallbackRetry = () => {
+        if (settled || playbackId !== activePlaybackId) return;
+        if (fallbackRetried) {
           finishError();
+          return;
         }
+        fallbackRetried = true;
+        utterToken++;
+        if (activeStartWatchdog) {
+          clearTimeout(activeStartWatchdog);
+          activeStartWatchdog = null;
+        }
+        safeCancelSynthesis();
+        const nextTier = (resolvedTier >= 3 ? 3 : resolvedTier + 1) as 0 | 1 | 2 | 3;
+        startPlaybackWithTier(nextTier, 65);
+      };
+
+      const speakNextChunk = () => {
+        if (settled || playbackId !== activePlaybackId) return;
+        if (idx >= activeChunks.length) {
+          finishSuccess();
+          return;
+        }
+
+        const chunkIdx = idx++;
+        const chunkText = activeChunks[chunkIdx];
+        const currentToken = ++utterToken;
+        let chunkStarted = false;
+
+        if (chunkIdx > 0 && latestVoices.length > 0 && !activeVoice) {
+          if (isUrduPlayback) {
+            const refreshed = resolveUrduPlaybackPlan(latestVoices, options.voiceType, resolvedTier);
+            if (refreshed.tier === resolvedTier && refreshed.voice) {
+              activeVoice = refreshed.voice;
+              activeLang = refreshed.lang;
+            }
+          } else {
+            activeVoice = selectBestVoice(latestVoices, prepared.lang, options.voiceType, false);
+          }
+        }
+
+        const utter = new SpeechSynthesisUtterance(chunkText);
+        if (activeVoice) {
+          utter.voice = activeVoice;
+          utter.lang = resolvedTier === 0 && isUrduPlayback ? "ur-PK" : activeVoice.lang || activeLang;
+        } else {
+          utter.lang = activeLang;
+        }
+        utter.volume = 1;
+        utter.pitch = preset.pitch;
+        utter.rate = preset.rate;
+
+        activeUtterance = utter;
+
+        if (activeStartWatchdog) {
+          clearTimeout(activeStartWatchdog);
+          activeStartWatchdog = null;
+        }
+        if (chunkIdx === 0 && !fallbackRetried) {
+          activeStartWatchdog = setTimeout(() => {
+            if (
+              !settled &&
+              playbackId === activePlaybackId &&
+              currentToken === utterToken &&
+              !chunkStarted
+            ) {
+              triggerFallbackRetry();
+            }
+          }, 1200);
+        }
+
+        utter.onstart = () => {
+          if (settled || playbackId !== activePlaybackId || currentToken !== utterToken) return;
+          chunkStarted = true;
+          if (activeStartWatchdog) {
+            clearTimeout(activeStartWatchdog);
+            activeStartWatchdog = null;
+          }
+          notifyStart({
+            source: "browser",
+            voiceName: activeVoice?.name || utter.lang,
+          });
+        };
+
+        utter.onend = () => {
+          if (settled || playbackId !== activePlaybackId || currentToken !== utterToken) return;
+          if (activeStartWatchdog) {
+            clearTimeout(activeStartWatchdog);
+            activeStartWatchdog = null;
+          }
+          speakNextChunk();
+        };
+
+        utter.onerror = (ev?: { error?: string }) => {
+          if (settled || playbackId !== activePlaybackId || currentToken !== utterToken) return;
+          if (activeStartWatchdog) {
+            clearTimeout(activeStartWatchdog);
+            activeStartWatchdog = null;
+          }
+          const errCode = (ev?.error || "").toLowerCase();
+          if (errCode === "canceled" || errCode === "interrupted") {
+            return;
+          }
+          const recoverable =
+            errCode === "language-unavailable" ||
+            errCode === "voice-unavailable" ||
+            errCode === "synthesis-failed" ||
+            errCode === "synthesis-unavailable" ||
+            !chunkStarted;
+          if (recoverable && !fallbackRetried) {
+            triggerFallbackRetry();
+            return;
+          }
+          finishError();
+        };
+
+        try {
+          synth.resume?.();
+          synth.speak(utter);
+        } catch {
+          if (!fallbackRetried) {
+            triggerFallbackRetry();
+          } else {
+            finishError();
+          }
+        }
+      };
+
+      if (delayMs > 0) {
+        activeSpeakTimer = setTimeout(() => {
+          activeSpeakTimer = null;
+          speakNextChunk();
+        }, delayMs);
+      } else {
+        speakNextChunk();
       }
     };
 
-    if (delayMs > 0) {
-      activeSpeakTimer = setTimeout(() => {
-        activeSpeakTimer = null;
-        speakNextChunk();
-      }, delayMs);
-    } else {
-      speakNextChunk();
-    }
+    startPlaybackWithTier(0, wasBusy ? 60 : 0);
   };
 
-  startPlaybackWithTier(0, wasBusy ? 60 : 0);
+  // --- Primary: Cloud TTS (/api/tts) with prefetching & seamless browser fallback ---
+  const canUseCloudAudio =
+    typeof fetch === "function" &&
+    typeof Audio !== "undefined" &&
+    typeof URL !== "undefined" &&
+    typeof URL.createObjectURL === "function";
+
+  if (!canUseCloudAudio) {
+    startBrowserFallback(rawText);
+    return true;
+  }
+
+  // Create Audio element synchronously during click gesture for reliable Safari/Chrome playback
+  const audioEl = new Audio();
+  activeAudioEl = audioEl;
+  const cloudRate = getCloudPlaybackRate(options.voiceRate, options.voiceRateCustomized);
+  const voiceType = options.voiceType || "default";
+  const defaultVoiceName = getCloudVoiceName(voiceType);
+  const chunkPromises = new Map<number, Promise<{ blob: Blob; voiceName: string }>>();
+
+  const fetchChunkAudio = (idx: number): Promise<{ blob: Blob; voiceName: string }> => {
+    const cached = chunkPromises.get(idx);
+    if (cached) return cached;
+
+    const promise = (async () => {
+      const ctrl = new AbortController();
+      activeFetchControllers.add(ctrl);
+      const timer = setTimeout(() => ctrl.abort(), 16000);
+      try {
+        const resp = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            text: cloudPrepared.chunks[idx],
+            language: cloudPrepared.lang,
+            voiceType,
+          }),
+        });
+        if (!resp.ok) {
+          throw new Error(`Cloud TTS HTTP ${resp.status}`);
+        }
+        const contentType = (resp.headers.get("content-type") || "").toLowerCase();
+        if (contentType && !contentType.includes("audio/")) {
+          throw new Error(`Unexpected TTS content-type: ${contentType}`);
+        }
+        const blob = await resp.blob();
+        if (!blob || blob.size <= 44) {
+          throw new Error("Empty cloud TTS audio");
+        }
+        const voiceName = resp.headers.get("X-Omni-TTS-Voice") || defaultVoiceName;
+        return { blob, voiceName };
+      } finally {
+        clearTimeout(timer);
+        activeFetchControllers.delete(ctrl);
+      }
+    })();
+
+    chunkPromises.set(idx, promise);
+    return promise;
+  };
+
+  const playBlobOnAudio = (blob: Blob, voiceName: string): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if (settled || playbackId !== activePlaybackId) {
+        reject(new Error("aborted"));
+        return;
+      }
+
+      const objectUrl = URL.createObjectURL(blob);
+      activeObjectUrls.add(objectUrl);
+      let chunkDone = false;
+
+      const cleanupUrl = () => {
+        if (activeObjectUrls.has(objectUrl)) {
+          activeObjectUrls.delete(objectUrl);
+          try {
+            URL.revokeObjectURL(objectUrl);
+          } catch {
+            // ignore
+          }
+        }
+      };
+
+      const finishChunk = () => {
+        if (chunkDone) return;
+        chunkDone = true;
+        audioEl.onended = null;
+        audioEl.onerror = null;
+        audioEl.onplay = null;
+        cleanupUrl();
+        resolve();
+      };
+
+      const failChunk = (reason: unknown) => {
+        if (chunkDone) return;
+        chunkDone = true;
+        audioEl.onended = null;
+        audioEl.onerror = null;
+        audioEl.onplay = null;
+        cleanupUrl();
+        reject(reason instanceof Error ? reason : new Error(String(reason || "Audio error")));
+      };
+
+      audioEl.onplay = () => {
+        if (!settled && playbackId === activePlaybackId) {
+          notifyStart({ source: "cloud", voiceName });
+        }
+      };
+      audioEl.onended = () => finishChunk();
+      audioEl.onerror = () => failChunk(new Error("Audio element playback error"));
+
+      try {
+        audioEl.src = objectUrl;
+        audioEl.defaultPlaybackRate = cloudRate;
+        audioEl.playbackRate = cloudRate;
+        audioEl.volume = 1;
+        const playResult = audioEl.play();
+        if (playResult && typeof (playResult as Promise<void>).then === "function") {
+          (playResult as Promise<void>)
+            .then(() => {
+              if (!settled && playbackId === activePlaybackId) {
+                notifyStart({ source: "cloud", voiceName });
+              }
+            })
+            .catch((err) => failChunk(err));
+        } else {
+          notifyStart({ source: "cloud", voiceName });
+        }
+      } catch (err) {
+        failChunk(err);
+      }
+    });
+
+  void (async () => {
+    let currentIndex = 0;
+    try {
+      for (currentIndex = 0; currentIndex < cloudPrepared.chunks.length; currentIndex++) {
+        if (settled || playbackId !== activePlaybackId) return;
+        const { blob, voiceName } = await fetchChunkAudio(currentIndex);
+        if (settled || playbackId !== activePlaybackId) return;
+        // Prefetch next chunk cleanly while current chunk plays
+        if (currentIndex + 1 < cloudPrepared.chunks.length) {
+          void fetchChunkAudio(currentIndex + 1).catch(() => {
+            // handled if/when awaited
+          });
+        }
+        await playBlobOnAudio(blob, voiceName);
+      }
+      finishSuccess();
+    } catch {
+      if (settled || playbackId !== activePlaybackId) return;
+      releaseActiveAudio();
+      const remainingText =
+        currentIndex === 0
+          ? rawText
+          : cloudPrepared.chunks.slice(currentIndex).join(" ");
+      startBrowserFallback(remainingText);
+    }
+  })();
+
   return true;
 }
 
@@ -1651,4 +1930,5 @@ export function stopOmniSpeech(): void {
   safeCancelSynthesis();
   prevCancel?.();
 }
+
 
