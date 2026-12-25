@@ -331,6 +331,40 @@
   border-top: 1px solid var(--omni-border);
 }
 
+/* Subtle reply status animation (small, calm, professional) */
+@keyframes omniStatusFloat {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes omniStatusShimmer {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.omni-status-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  line-height: 1;
+  animation: omniStatusFloat 1.5s ease-in-out infinite;
+}
+
+.omni-status-text {
+  animation: omniStatusShimmer 1.6s ease-in-out infinite;
+}
+
 /* Safe area padding for mobile bottom bar */
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
@@ -338,7 +372,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-omni-in,
-  .voice-bar {
+  .voice-bar,
+  .omni-status-emoji,
+  .omni-status-text {
     animation: none !important;
   }
 }

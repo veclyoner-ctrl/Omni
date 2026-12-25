@@ -25,6 +25,7 @@ import { DataChartCard } from "./DataChartCard";
 import { WorkflowCard } from "./WorkflowCard";
 import { GoogleGIcon, OmniLogo } from "./OmniLogo";
 import { speakOmniText, stopOmniSpeech } from "../utils/tts";
+import { getStatusDisplayFromText } from "../utils/replyStatus";
 
 interface MessageListProps {
   messages: ChatMessage[];
@@ -510,12 +511,29 @@ export function MessageList({
             <OmniLogo className="w-7 h-7 shrink-0 mt-0.5" />
 
             <div className="flex-1 min-w-0">
-              {/* Immediate subtle status while generating */}
-              {msg.statusText && !msg.content && !msg.image && !msg.mcq && (
-                <div className="text-sm text-zinc-500 dark:text-zinc-400 py-1">
-                  {msg.statusText}
-                </div>
-              )}
+              {/* Immediate subtle status while generating (same first-line height -> zero layout jump) */}
+              {msg.statusText && !msg.content && !msg.image && !msg.mcq && (() => {
+                const statusInfo = getStatusDisplayFromText(msg.statusText);
+                if (!statusInfo) return null;
+                return (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1.5 min-h-[28px] py-0.5 text-sm text-zinc-600 dark:text-zinc-300 animate-omni-in"
+                  >
+                    <span className="omni-status-emoji" aria-hidden="true">
+                      {statusInfo.emoji}
+                    </span>
+                    <span className="omni-status-text font-medium tracking-tight">
+                      {statusInfo.text}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="inline-block w-1.5 h-1.5 rounded-full bg-current opacity-55 animate-pulse ml-0.5"
+                    />
+                  </div>
+                );
+              })()}
 
               {/* Text / Markdown content */}
               {msg.content && (

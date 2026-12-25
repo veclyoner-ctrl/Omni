@@ -121,7 +121,7 @@ export async function streamChatWithRetry(
     headers = { "Content-Type": "application/json" },
     signal,
     maxAttempts = 3,
-    attemptTimeoutMs = 28_000,
+    attemptTimeoutMs = 22_000,
     fetchFn = fetch,
     sleepFn = defaultSleep,
     callbacks = {},
@@ -144,7 +144,6 @@ export async function streamChatWithRetry(
       if (signal?.aborted) {
         return { text: accumulated, receivedImage, sawTerminalEvent, aborted: true };
       }
-      callbacks.onStatus?.("Thinking...");
     }
 
     const attemptCtrl = new AbortController();

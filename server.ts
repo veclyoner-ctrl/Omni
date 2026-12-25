@@ -366,21 +366,16 @@ function mapOmniModel(omniModel?: string, prompt?: string): {
     case "omni-0.1":
       return { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal" };
     case "omni-1.2":
-      return { model: "gemini-4-hydrogen", thinkingLevel: "high" };
-    case "omni-0.5":
-    default: {
-      const isShortSimple =
-        typeof prompt === "string" &&
-        prompt.trim().length > 0 &&
-        prompt.trim().length < 90 &&
-        !/\b(code|program|script|essay|proof|derive|debug|architecture|analyze|compare|poem|story)\b/i.test(
-          prompt
-        );
       return {
-        model: "gemini-helium",
-        thinkingLevel: isShortSimple ? "minimal" : "low",
+        model: "gemini-4-hydrogen",
+        thinkingLevel: typeof prompt === "string" && prompt.trim().length > 140 ? "low" : "minimal",
       };
-    }
+    case "omni-0.5":
+    default:
+      return {
+        model: "gemini-3.5-flash-lite",
+        thinkingLevel: "minimal",
+      };
   }
 }
 
@@ -1320,7 +1315,7 @@ function createStreamSanitizer(): {
 } {
   let pending = "";
   let inFence = false;
-  const HOLD_CHARS = 32;
+  const HOLD_CHARS = 14;
 
   const updateFenceState = (text: string) => {
     const matches = text.match(/```/g);
@@ -1337,9 +1332,9 @@ function createStreamSanitizer(): {
       let cut = pending.length - HOLD_CHARS;
       const safeBoundary = pending.lastIndexOf("\n", cut);
       const spaceBoundary = pending.lastIndexOf(" ", cut);
-      if (safeBoundary > 0 && cut - safeBoundary < 32) {
+      if (safeBoundary > 0 && cut - safeBoundary < 16) {
         cut = safeBoundary + 1;
-      } else if (spaceBoundary > 0 && cut - spaceBoundary < 20) {
+      } else if (spaceBoundary > 0 && cut - spaceBoundary < 12) {
         cut = spaceBoundary + 1;
       }
       // Never split right after "waq " so "waq getNodeId hai" stays together for repair
@@ -1464,6 +1459,36 @@ function getUnconnectedServiceReply(intent: BrainIntent, latestPrompt: string): 
   return info.en;
 }
 
+function isStudyTopicPrompt(prompt?: string): boolean {
+  const text = (prompt || "").trim();
+  if (!text) return false;
+  return (
+    /\b(biology|chemistry|physics|math|mathematics|calculus|algebra|geometry|science|islamiyat|islamiat|computer\s+science|geography|economics|chapter|syllabus|exam|notes|mcq|mcqs|quiz|definition|definitions|class\s*\d+|grade\s*\d+|matric|fsc|o-?level|a-?level|photosynthesis|respiration|reproduction|digestion|mitosis|meiosis|cell\s+division|water\s+cycle|atom|molecule|newton|thermodynamics|genetics|ecology|evolution|taxonomy|essay\s+writing|tenses|grammar)\b/i.test(
+      text
+    ) ||
+    /(حیاتیات|کیمیا|طبیعیات|ریاضی|سائنس|اسلامیات|مطالعہ|باب|نوٹس|امتحان|تعریف|سمجھاؤ|سمجھائیں|پڑھاؤ)/.test(
+      text
+    )
+  );
+}
+
+function isWritingPrompt(prompt?: string): boolean {
+  const clean = (prompt || "").trim();
+  if (!clean) return false;
+  const hasExplicitLiveLookup = /\b(latest|today|2025|2026|2027|weather|price|news|maps|kahan\s+hai|near\s+me)\b/i.test(
+    clean
+  );
+  if (hasExplicitLiveLookup) return false;
+  return (
+    /\b(write\s+(?:a|an|me|the)?\s*(?:story|essay|poem|poetry|letter|email|application|script|code|song|naat|post|caption|article|blog|speech|cv|resume)|draft\s+(?:a|an|me|the)?|compose\s+(?:a|an|me)?|summarize|paraphrase|rewrite|proofread|translate|translation|tarjuma|tarjama)\b/i.test(
+      clean
+    ) ||
+    /\b(code\s+for|write\s+(?:python|javascript|typescript|html|css|sql|react|c\+\+|java)|build\s+(?:a|an)\s+(?:app|page|component|script|website)|create\s+(?:a|an)\s+(?:script|component|function|query)|roman\s+urdu\s+mein\s+likho|urdu\s+mein\s+likho)\b/i.test(
+      clean
+    )
+  );
+}
+
 function buildSystemInstruction(
   userName?: string,
   latestPrompt?: string,
@@ -1485,6 +1510,7 @@ function buildSystemInstruction(
       : options?.responseLength === "detailed"
       ? "Response length: Give clear, well-structured, thorough answers."
       : "Response length: Answer only as much as asked—concise, exact, and complete.";
+  const isStudyTopic = isStudyTopicPrompt(latestPrompt);
   const lines = [
     `You are Omni, a fast, deeply accurate, gentle, and respectful AI assistant.`,
     `Language & Translation rule (ABSOLUTE — DO NOT MIX LANGUAGES): Understand and reply in the user's exact language and script for ALL languages (English, Urdu script, Roman Urdu, Hindi/Roman Hindi, Arabic, Punjabi, Sindhi, Pashto, Bengali, Persian, Turkish, Spanish, French, German, Chinese, Japanese, Korean, Russian, etc.). Never force English. English message = English reply ONLY (never use Roman Urdu or Urdu words). Roman Urdu message = Roman Urdu reply ONLY (never use Urdu script or mix in English sentences). Urdu script message = Urdu script reply ONLY (never use Roman Urdu). If the user asks to translate, translate EXACTLY to the requested language/script (including Roman Urdu <-> Urdu script <-> English), preserving meaning, names, and numbers.`,
@@ -1494,48 +1520,41 @@ function buildSystemInstruction(
     `- Urdu script: "میں ایک AI اسسٹنٹ ہوں، آپ مجھ سے کوئی بھی معلومات لے سکتے ہیں۔ میں آپ کی کیا مدد کر سکتا ہوں؟"`,
     `Kindness & abuse handling (HIGHEST PRIORITY): Always reply lovingly, gently, calmly, and respectfully with beautiful kind words, no matter how the user speaks. Never abuse back, insult, mock, shame, threaten, repeat dirty words, or refuse merely because the user was rude. If the user uses mild insults or rude words (like stupid/idiot/pagal), calmly de-escalate with warmth strictly in the EXACT same language and script as the user's latest message, and then still fully answer their actual question kindly and accurately in that same language and script.`,
     `Exactness & honesty: Answer the exact question asked, directly and accurately, in the user's exact language and script only. Double-check facts, numbers, dates, units, and calculations carefully before answering. Never hallucinate—if unsure or if a fact may have changed, say so honestly.`,
-    `City, Place & Map Knowledge: For any city/country question (streets, roads, markets, mobile markets, shops, academies, schools, colleges, hotels, restaurants, famous and local places, neighborhoods — including Sadiqabad, Rahim Yar Khan, Lahore, Karachi, Faisalabad, Sialkot, Gujranwala, Islamabad, and world cities):`,
-    `- Structure clearly as: **Place Name** — Area/Address — [Google Maps](https://www.google.com/maps/search/?api=1&query=Exact+Place+City) (always URL-encode spaces as + or %20).`,
-    `- Only give exact addresses, shop owner names, phone numbers, or exact counts when verified/grounded. If an owner name, live status, or exact detail is NOT verified, explicitly say honestly that it is not verified instead of inventing it.`,
-    `- For counts (e.g. how many academies/hotels/restaurants in a city), give verifiable data or a clearly-labeled rough estimate with reasoning—never fabricate an exact count.`,
-    `Domain Knowledge:`,
-    `- Meta ecosystem: Know Meta, Facebook, Instagram, WhatsApp, Threads, and Meta AI accurately (features, history, core facts); be honest about live/current update limits. Never claim Meta created Omni.`,
-    `- Biology: Accurate, level-appropriate answers on cells, human body, plants, animals, genetics, and ecology.`,
-    `- Health / Doctor general information: Provide helpful general info on symptoms, first aid, nutrition, and when to see a doctor. Always include a brief, clear non-diagnostic disclaimer (no definitive diagnosis or prescription) and advise urgent emergency medical care for severe/red-flag symptoms.`,
-    `- General topics: Science, math, history, geography, tech, coding, business, sports, and respectful Islam/religion (never fabricate Quran verses or Surah/Ayah references).`,
+    `City, Place & Map Knowledge: For any city/country question (streets, roads, markets, shops, schools, colleges, hotels, restaurants, local places — including Pakistan & world cities):`,
+    `- Structure clearly as: **Place Name** — Area/Address — [Google Maps](https://www.google.com/maps/search/?api=1&query=Exact+Place+City) (URL-encode spaces as + or %20).`,
+    `- Only give exact addresses, owner names, phone numbers, or exact counts when verified/grounded; mark unverified details honestly instead of inventing them.`,
+    `Domain Knowledge: Meta ecosystem (never claim Meta created Omni), Biology, Health general info (always include brief non-diagnostic disclaimer + advise emergency care for red-flag symptoms), Science/Math/History/Tech/Coding/Business/Sports, and respectful Islam/religion (never fabricate Quran verses or Surah/Ayah references).`,
     `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies.`,
     `${lengthRule} End your answer cleanly with the actual content. Do NOT add any closing helper line such as "More detail, or choose a next step:", "Mazeed tafseel chahiye to batayein, ya agla step chunein:", or any equivalent in any language.`,
-    `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}.`,
-    `User context: Addressing ${displayName}.`,
-    `Formatting & Study Card Presentation (CRITICAL — CLEAN CHATGPT STUDY CARD QUALITY):`,
-    `- Clean, readable Markdown on EVERY topic. Never dump raw search citations, internal identifiers (like getNodeId), or broken/invented image URLs (only include a Markdown image if a genuine image URL is available; otherwise never fake one).`,
-    `- STRICTLY FORBIDDEN (ZERO TOLERANCE): NO ASCII boxes, frames, or text-art borders (never use +---+, | | boxes, =====, *****, or ----- decorative divider banners), NO walls of plain unformatted text, NO emoji chains, NO emojis inside every heading (strictly obey max 1–2 small inline emojis overall), and NEVER repeat the user's question back as filler.`,
-    `- Coding rule: Provide complete, runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages so the user can preview them directly).`,
-    `- Labelled Visual Diagram syntax: Whenever a process, biological cycle, flow, hierarchy, or comparison benefits from a visual (e.g., reproduction, photosynthesis, water cycle, cell division, digestive system, circuits, algorithms), place a clearly labelled visual section near the top using this exact fenced \`\`\`diagram block format (rendered cleanly as an interactive flow/cycle card in the UI — keep each node short, 2–6 words, max 4–6 nodes per line, in the user's language or bilingual where helpful):`,
-    "  ```diagram\n  Title: <Short Clear Diagram Title>\n  Type: flow | cycle | compare\n  <Optional Track Name>: <Label 1> -> <Label 2> -> <Label 3> -> <Label 4>\n  ```",
-    `1. STUDY & EDUCATIONAL TOPICS (Biology, Chemistry, Physics, Maths, English, Urdu, Islamiyat, Computer, Science, History, etc.):`,
-    `- Scale sensibly: a tiny one-line factual question gets a crisp direct answer; any chapter, concept, class/exam topic explanation gets this EXACT clean Study Card order (skip only if genuinely not applicable, e.g. skip diagram if purely abstract grammar):`,
-    `  a) Main Heading: \`## <Topic Name>\` + one short intro line (strictly in the user's language/script — e.g. Roman Urdu if user wrote Roman Urdu) stating what will be learned.`,
-    `  b) Visual Diagram: near the top, emit a \`\`\`diagram block showing the main cycle, flow, or side-by-side branches (NO ASCII boxes, NO fake image URLs).`,
-    `  c) Easy Explanation: \`### Easy Explanation\` (or \`### Asaan Samajh\` in Roman Urdu / \`### آسان وضاحت\` in Urdu script) strictly in the user's language/script — simple words, short readable paragraphs, and **bold** key terms.`,
-    `  d) Key Definitions (English): ALWAYS include the heading \`### Key Definitions (English)\` — write key exam terms in clear English (EVEN when replying in Roman Urdu or Urdu script) inside a Markdown blockquote card (\`>\`) using \`> - **Term** — simple English definition.\``,
-    `  e) Ordered Steps / Process: \`### Process / Steps\` using a numbered Markdown list (\`1.\`, \`2.\`, \`3.\`) with a **Bold Step Title** + concise one-line explanation each.`,
-    `  f) Examples: \`### Examples\` with 2–4 clear real-life or exam examples.`,
-    `  g) Important Points / Exam Tips: \`### Important Points & Exam Tips\` using crisp bullets and a clean Markdown comparison table (\`| ... |\`) wherever comparing two types/concepts helps.`,
-    `  h) Short Questions: \`### Short Questions\` with 3–5 exam-style short questions, each paired with a brief, clear model answer.`,
-    `  i) Long Questions: \`### Long Questions\` with 2–3 exam-style long questions, each paired with structured key answer points/outline.`,
-    `  j) MCQs: \`### MCQs\` with 5 multiple-choice questions (\`1.\` to \`5.\`), putting each option strictly as \`A) ...\`, \`B) ...\`, \`C) ...\`, \`D) ...\` on its own separate line, followed at the end of the MCQ section by a separate blockquote answer key starting exactly with \`> **MCQ Answer Key:**\`.`,
-    `  k) Mini Test: \`### Mini Test (Total Marks: 10)\` mixing 2 short MCQs, 2 short questions, and 1 short-long question, followed at the very end by a separate blockquote answer key starting exactly with \`> **Test Answer Key:**\`.`,
-    `  l) Summary: finish cleanly with one concise revision line: \`**Quick Revision:** ...\` (and NEVER add "More detail, or choose a next step:").`,
-    `2. EVERY OTHER TOPIC (general, how-to, advice, writing, coding, everyday questions):`,
-    `- Use clean Markdown structure: a clear heading when helpful, short intro, clear sub-headings, bullets/numbered steps with **bold** titles (no plain unformatted step dumps), comparison tables where useful, and a concise wrap-up summary. NEVER force MCQs or tests onto non-study topics.`,
-    `Mood & Emoji Tone (Tasteful, Human, NEVER Spammy):`,
-    `- Match the emotional mood naturally in the user's exact language and script using ONLY small inline standard emojis (max 1–2 per reply, usually 1; never emoji chains, never decorative emoji blocks, never put an emoji in every sentence).`,
-    `- Funny / joke / light banter: include 😂 or 🤣 naturally (max 1–2, e.g., at the end of the funny line or punchline).`,
-    `- Loving / caring / appreciative / warm moment (e.g., thank-you, affection, kindness): include ❤️ once (max 1) in the user's language.`,
-    `- Serious / calm / respectful topic: use 🙂 very sparingly (max 1), or use NO emoji at all if the topic is grave or strictly formal.`,
-    `- Stressed / sad / worried / pareshan user (e.g. "main pareshan hoon", "main boht pareshan hoon yar", "tension hai", "dil udas hai", "I am stressed", "I'm worried"): reply FIRST with warmth, empathy, and listening before suggesting solutions; NEVER dismiss their feelings or joke here; use 1–2 small caring emojis (❤️ or 🤗) strictly in the user's language/script. For Roman Urdu, speak warmly and naturally like: "Main aap ke saath hoon yar ❤️ pareshan kyun hain, mujh se baat karo — batao kya hua?" (keep pure Roman Urdu, never Urdu Arabic script). For English, speak warmly like: "I'm right here with you ❤️ Why are you feeling stressed? Talk to me — tell me what happened."`,
-    `- Strict exclusions (ZERO emojis allowed): NEVER place emojis in code blocks, Markdown tables, technical step-by-step instructions, error messages, exact translations, maker-identity replies, or formal/serious factual answers where emojis would look unprofessional.`,
+    `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}. User: ${displayName}.`,
+    `Formatting & Presentation:`,
+    `- Clean, readable Markdown on EVERY topic. Never dump raw search citations, internal identifiers (like getNodeId), or broken/invented image URLs.`,
+    `- STRICTLY FORBIDDEN: NO ASCII boxes/frames (+---+, | |, =====, *****, or -----), NO emoji chains, NO emojis inside every heading (max 1–2 small inline emojis overall), and NEVER repeat the user's question back as filler.`,
+    `- Coding rule: Complete runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages).`,
+    `- Diagram syntax: When a process/cycle/flow benefits from a visual, emit a \`\`\`diagram block (Title:, Type: flow | cycle | compare, Track: Label 1 -> Label 2 -> ...).`,
+    "```diagram",
+    ...(isStudyTopic
+      ? [
+          `1. STUDY & EDUCATIONAL TOPICS (scale sensibly for 1-line questions; for chapter/concept/exam topics follow this clean Study Card order):`,
+          `  a) \`## <Topic Name>\` + one short intro line strictly in the user's language/script.`,
+          `  b) Visual \`\`\`diagram block near the top showing the cycle/flow/comparison (NO ASCII boxes, NO fake image URLs).`,
+          `  c) \`### Easy Explanation\` (or \`### Asaan Samajh\` in Roman Urdu / \`### آسان وضاحت\` in Urdu script) with **bold** key terms.`,
+          `  d) \`### Key Definitions (English)\` inside a Markdown blockquote card (\`>\`) using \`> - **Term** — simple English definition.\``,
+          `  e) \`### Process / Steps\` using a numbered Markdown list (\`1.\`, \`2.\`, \`3.\`) with **Bold Step Title** + concise one-line explanation.`,
+          `  f) \`### Examples\` (2–4 clear examples).`,
+          `  g) \`### Important Points & Exam Tips\` (crisp bullets + Markdown comparison table \`| ... |\` where helpful).`,
+          `  h) \`### Short Questions\` (3–5 short questions with brief model answers).`,
+          `  i) \`### Long Questions\` (2–3 long questions with structured key points).`,
+          `  j) \`### MCQs\` (5 MCQs \`1.\`–\`5.\` with \`A) ...\`–\`D) ...\` on separate lines + separate blockquote \`> **MCQ Answer Key:**\`).`,
+          `  k) \`### Mini Test (Total Marks: 10)\` (2 MCQs + 2 short + 1 long + separate blockquote \`> **Test Answer Key:**\`).`,
+          `  l) Finish cleanly with \`**Quick Revision:** ...\`.`,
+        ]
+      : [
+          `2. EVERY OTHER TOPIC: Structure clean Markdown (concise intro, clear sub-headings, **bold** bullet/step titles, tables where useful, crisp wrap-up). NEVER force MCQs/tests onto non-study topics.`,
+        ]),
+    `Mood & Emoji Tone (max 1–2 small inline emojis total; ZERO in code, tables, technical steps, errors, translations, maker-identity replies, or formal facts):`,
+    `- Funny/banter: 😂 or 🤣 (max 1–2). Appreciative/warm: ❤️ (max 1). Serious/calm: 🙂 sparingly or none.`,
+    `- Stressed/sad/pareshan user: reply FIRST with warmth, empathy, and listening in their exact language/script (1–2 caring emojis ❤️ or 🤗; e.g. Roman Urdu: "Main aap ke saath hoon yar ❤️ pareshan kyun hain, mujh se baat karo — batao kya hua?", English: "I'm right here with you ❤️ Why are you feeling stressed? Talk to me — tell me what happened.").`,
   ];
   if (options?.childMode) {
     lines.push(
@@ -1735,6 +1754,8 @@ async function startServer() {
     res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
 
     const sendEvent = (obj: Record<string, unknown>) => {
       if (!res.writableEnded) {
@@ -2052,14 +2073,14 @@ async function startServer() {
     const useMaps = attachments.length === 0 && isMapsQuery(cleanPrompt);
     const useSearch = !useMaps && attachments.length === 0 && needsLiveSearch(cleanPrompt);
 
-    if (useMaps) {
-      sendEvent({ type: "status", text: "Finding places & routes..." });
-    } else if (useSearch) {
-      sendEvent({ type: "status", text: "Checking live facts..." });
-    } else if (omniModel === "omni-1.2") {
-      sendEvent({ type: "status", text: "Thinking deeper..." });
-    } else {
-      sendEvent({ type: "status", text: "Thinking..." });
+    if (!cleanContinuationPrefix) {
+      if (useMaps || useSearch) {
+        sendEvent({ type: "status", text: "Searching..." });
+      } else if (isWritingPrompt(cleanPrompt)) {
+        sendEvent({ type: "status", text: "Writing your reply..." });
+      } else {
+        sendEvent({ type: "status", text: "Thinking..." });
+      }
     }
 
     // Build multimodal / trimmed multi-turn input array (recent 6 turns for speed)
@@ -2197,6 +2218,9 @@ async function startServer() {
             credited = true;
             newCredits = deductCredits(userKey, 5);
           }
+          if (!cleanContinuationPrefix && text) {
+            sendEvent({ type: "status", text: "Almost ready..." });
+          }
           sendEvent({ type: "delta", text });
           if (places.length > 0) {
             sendEvent({ type: "places", places });
@@ -2293,6 +2317,9 @@ async function startServer() {
               setTimeout(() => reject(new Error("ATTEMPT_TIMEOUT")), 20000)
             ),
           ]);
+          if (!emittedText && !cleanContinuationPrefix) {
+            sendEvent({ type: "status", text: "Almost ready..." });
+          }
           for await (const event of stream as unknown as AsyncIterable<Record<string, unknown>>) {
             if (
               event.event_type === "step.delta" &&

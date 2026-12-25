@@ -81,6 +81,13 @@ import {
   getLocalizedChatFallback,
   streamChatWithRetry,
 } from "./utils/chatStream";
+import {
+  createInitialReplyStatus,
+  transitionReplyStatus,
+  type ReplyStatusState,
+} from "./utils/replyStatus";
+
+let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
 interface StoredSession {
   profile: UserProfile;
@@ -596,7 +603,8 @@ export default function App() {
   const updateAssistantMessage = (
     chatId: string,
     msgId: string,
-    updater: (m: ChatMessage) => ChatMessage
+    updater: (m: ChatMessage) => ChatMessage,
+    skipPersist = false
   ) => {
     setChats((prev) => {
       const next = prev.map((c) => {
@@ -607,7 +615,9 @@ export default function App() {
           messages: c.messages.map((m) => (m.id === msgId ? updater(m) : m)),
         };
       });
-      saveJson(STORAGE_KEYS.chats, next);
+      if (!skipPersist) {
+        saveJson(STORAGE_KEYS.chats, next);
+      }
       return next;
     });
   };
@@ -895,6 +905,11 @@ export default function App() {
       attachments: sentAtts.length > 0 ? sentAtts : undefined,
     };
 
+    let replyStatusState: ReplyStatusState = createInitialReplyStatus(
+      text,
+      sentAtts.length > 0
+    );
+
     const assistantId = crypto.randomUUID();
     const assistantMsg: ChatMessage = {
       id: assistantId,
@@ -903,7 +918,7 @@ export default function App() {
       content: "",
       timestamp: now + 1,
       model: settings.model,
-      statusText: "Thinking...",
+      statusText: replyStatusState.text,
     };
 
     let updatedChats: ChatThread[];
@@ -926,8 +941,8 @@ export default function App() {
       const baseMessages = baseMessagesOverride ?? target.messages;
       existingHistory = baseMessages
         .filter((m) => m.content)
-        .slice(-10)
-        .map((m) => ({ role: m.role, content: m.content }));
+        .slice(-6)
+        .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
       userMsg.chatId = chatId;
       assistantMsg.chatId = chatId;
       updatedChats = chats.map((c) =>
@@ -1137,24 +1152,40 @@ export default function App() {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    // Optional geolocation for nearby Maps queries
+    // Optional geolocation for nearby Maps queries (cached 5m, max 600ms so we never stall reply start)
     let location: { latitude: number; longitude: number } | null = null;
     if (/near me|nearby|directions|how far/i.test(text) && navigator.geolocation) {
-      location = await new Promise((resolve) => {
-        navigator.geolocation.getCurrentPosition(
-          (pos) =>
-            resolve({
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-            }),
-          () => resolve(null),
-          { timeout: 2000 }
-        );
-      });
+      if (cachedGeoLocation && Date.now() - cachedGeoLocation.fetchedAt < 5 * 60 * 1000) {
+        location = cachedGeoLocation.coords;
+      } else {
+        location = await new Promise((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const coords = {
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude,
+              };
+              cachedGeoLocation = { coords, fetchedAt: Date.now() };
+              resolve(coords);
+            },
+            () => resolve(null),
+            { timeout: 600, maximumAge: 300_000 }
+          );
+        });
+      }
     }
 
     const activeToken = overrideToken ?? getValidIdToken();
     let streamedAccumulated = "";
+    let hasPaintedFirstDelta = false;
+    let deltaRafId: number | null = null;
+    const cancelScheduledDelta = () => {
+      if (deltaRafId !== null) {
+        cancelAnimationFrame(deltaRafId);
+        deltaRafId = null;
+      }
+    };
+
     try {
       const result = await streamChatWithRetry({
         url: "/api/chat",
@@ -1163,7 +1194,7 @@ export default function App() {
         },
         signal: controller.signal,
         maxAttempts: 3,
-        attemptTimeoutMs: 28_000,
+        attemptTimeoutMs: 22_000,
         body: {
           prompt: text,
           history: existingHistory,
@@ -1179,20 +1210,62 @@ export default function App() {
         },
         callbacks: {
           onStatus: (statusStr) => {
-            updateAssistantMessage(chatId, assistantId, (m) => ({
-              ...m,
-              statusText: statusStr,
-            }));
+            if (hasPaintedFirstDelta || streamedAccumulated) return;
+            const nextStatus = transitionReplyStatus(replyStatusState, {
+              type: "server_status",
+              text: statusStr,
+            });
+            if (nextStatus.text && nextStatus.text !== replyStatusState.text) {
+              replyStatusState = nextStatus;
+              updateAssistantMessage(
+                chatId,
+                assistantId,
+                (m) => ({
+                  ...m,
+                  statusText: m.content ? undefined : nextStatus.text,
+                }),
+                true
+              );
+            }
           },
           onDelta: (_delta, fullText) => {
             streamedAccumulated = fullText;
-            updateAssistantMessage(chatId, assistantId, (m) => ({
-              ...m,
-              statusText: undefined,
-              content: fullText,
-            }));
+            if (!hasPaintedFirstDelta) {
+              hasPaintedFirstDelta = true;
+              replyStatusState = transitionReplyStatus(replyStatusState, {
+                type: "first_chunk",
+              });
+              updateAssistantMessage(
+                chatId,
+                assistantId,
+                (m) => ({
+                  ...m,
+                  statusText: undefined,
+                  content: fullText,
+                }),
+                true
+              );
+              return;
+            }
+            if (deltaRafId === null) {
+              deltaRafId = requestAnimationFrame(() => {
+                deltaRafId = null;
+                updateAssistantMessage(
+                  chatId,
+                  assistantId,
+                  (m) => ({
+                    ...m,
+                    statusText: undefined,
+                    content: streamedAccumulated,
+                  }),
+                  true
+                );
+              });
+            }
           },
           onImage: (ev) => {
+            cancelScheduledDelta();
+            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
@@ -1206,6 +1279,8 @@ export default function App() {
             }));
           },
           onLoginRequired: (ev) => {
+            cancelScheduledDelta();
+            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             const msgText =
               ev.message ||
               "Please sign in with Google to use this feature. Plain text chat stays free anytime.";
@@ -1231,6 +1306,8 @@ export default function App() {
             setAuthOpen(true);
           },
           onImageLimit: (ev) => {
+            cancelScheduledDelta();
+            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             const limitedUntil =
               typeof ev.limitedUntil === "number"
                 ? ev.limitedUntil
@@ -1252,6 +1329,8 @@ export default function App() {
             }));
           },
           onMcq: (ev) => {
+            cancelScheduledDelta();
+            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
@@ -1260,16 +1339,24 @@ export default function App() {
             }));
           },
           onPlaces: (places) => {
-            updateAssistantMessage(chatId, assistantId, (m) => ({
-              ...m,
-              places: places as ChatMessage["places"],
-            }));
+            updateAssistantMessage(
+              chatId,
+              assistantId,
+              (m) => ({
+                ...m,
+                places: places as ChatMessage["places"],
+              }),
+              true
+            );
           },
           onTriggerImage: async (imgPrompt) => {
+            cancelScheduledDelta();
             pendingRequestRef.current = { text, attachments: sentAtts };
             await triggerInlineImage(chatId, assistantId, imgPrompt, activeToken);
           },
           onDone: (ev) => {
+            cancelScheduledDelta();
+            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             if (
               typeof ev.credits === "number" &&
               user &&
@@ -1283,9 +1370,10 @@ export default function App() {
               ...m,
               statusText: undefined,
               content:
-                !streamedAccumulated && typeof ev.text === "string" && ev.text
+                streamedAccumulated ||
+                (!streamedAccumulated && typeof ev.text === "string" && ev.text
                   ? ev.text
-                  : m.content,
+                  : m.content),
               showNextStepLine: false,
             }));
           },
@@ -1329,12 +1417,13 @@ export default function App() {
         });
       }
     } catch (err: unknown) {
+      cancelScheduledDelta();
       if ((err as { name?: string })?.name !== "AbortError") {
         const localized = getLocalizedChatFallback(text, settings.languagePreference || "auto");
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: m.content || localized,
+          content: streamedAccumulated || m.content || localized,
           showNextStepLine: false,
         }));
       } else {
@@ -1344,6 +1433,7 @@ export default function App() {
         }));
       }
     } finally {
+      cancelScheduledDelta();
       setIsStreaming(false);
       abortRef.current = null;
     }
