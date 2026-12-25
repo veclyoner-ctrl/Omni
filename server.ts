@@ -717,16 +717,17 @@ function isRateLimitOrUnavailableErr(err: unknown): boolean {
   );
 }
 
-function shouldFallbackModelErr(err: unknown): boolean {
-  if (isRateLimitOrUnavailableErr(err)) return true;
-  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  return (
-    msg.includes("404") ||
-    msg.includes("not_found") ||
-    msg.includes("not found") ||
-    (msg.includes("model") &&
-      (msg.includes("not supported") || msg.includes("invalid") || msg.includes("unknown")))
+function extractErrStatus(err: unknown): { status: number | null; errorStatus: string } {
+  const rec = err && typeof err === "object" ? (err as Record<string, unknown>) : null;
+  const status = typeof rec?.status === "number" ? rec.status : null;
+  const msg = err instanceof Error ? err.message : String(err);
+  const statusMatch = msg.match(/\b(400|401|403|404|429|500|502|503|504)\b/);
+  const resolvedStatus = status ?? (statusMatch ? Number(statusMatch[1]) : null);
+  const codeMatch = msg.match(
+    /\b(INVALID_ARGUMENT|UNAUTHENTICATED|PERMISSION_DENIED|NOT_FOUND|RESOURCE_EXHAUSTED|INTERNAL|UNAVAILABLE|DEADLINE_EXCEEDED|API_KEY_INVALID)\b/
   );
+  const errorStatus = codeMatch ? codeMatch[1] : resolvedStatus ? `HTTP_${resolvedStatus}` : "ERROR";
+  return { status: resolvedStatus, errorStatus };
 }
 
 function detectLanguageDirective(latestPrompt?: string): string {
@@ -1294,10 +1295,17 @@ async function startServer() {
             // Never retry another model after partial streaming (avoid duplicate text)
             break;
           }
+          const { status, errorStatus } = extractErrStatus(candidateErr);
+          console.error("[omni/chat] model failed", {
+            model: candidateModel,
+            status: status ?? 0,
+            errorStatus,
+          });
           if (isRateLimitOrUnavailableErr(candidateErr)) {
             sawRateLimit = true;
           }
-          if (shouldFallbackModelErr(candidateErr) && hasNextCandidate) {
+          // Fall back immediately on ANY error before any chunk is streamed
+          if (hasNextCandidate) {
             continue;
           }
           throw candidateErr;

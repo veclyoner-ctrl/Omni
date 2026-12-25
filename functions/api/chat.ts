@@ -554,21 +554,29 @@ function needsLiveSearch(text: string): boolean {
   return searchKeywords.some((k) => n.includes(k));
 }
 
+const PUBLIC_GEMINI_CHAIN = [
+  "gemini-flash-lite-latest",
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+  "gemini-2.0-flash-lite",
+] as const;
+
 function resolveModel(requested?: string): string {
   const clean = (requested || "").trim();
   switch (clean) {
-    case "omni-0.1":
-      return "gemini-3.5-flash-lite";
     case "omni-1.2":
-      return "gemini-4-hydrogen";
+      return "gemini-3.5-flash-lite";
+    case "omni-0.1":
     case "omni-0.5":
     case "":
-      return "gemini-helium";
+      return "gemini-flash-lite-latest";
     default:
-      if (/^gemini-[a-z0-9.-]+$/i.test(clean)) {
+      if ((PUBLIC_GEMINI_CHAIN as readonly string[]).includes(clean)) {
         return clean;
       }
-      return "gemini-helium";
+      return "gemini-flash-lite-latest";
   }
 }
 
@@ -601,14 +609,7 @@ function getRateLimitReply(latestPrompt?: string): string {
 }
 
 function buildModelCandidates(requestedModel: string): string[] {
-  const all = [
-    requestedModel,
-    "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
-    "gemini-helium",
-    "gemini-4-hydrogen",
-  ];
-  return Array.from(new Set(all));
+  return Array.from(new Set([requestedModel, ...PUBLIC_GEMINI_CHAIN]));
 }
 
 function detectLanguageDirective(latestPrompt?: string): string {
@@ -770,37 +771,34 @@ function buildContents(
   return contents;
 }
 
-function isModelError(status: number, message: string): boolean {
-  const m = message.toLowerCase();
-  if (status === 404) return true;
-  if (
-    status === 400 &&
-    m.includes("model") &&
-    (m.includes("not found") ||
-      m.includes("not supported") ||
-      m.includes("invalid") ||
-      m.includes("unknown"))
-  ) {
-    return true;
+function extractErrorStatus(rawText: string, httpStatus: number): string {
+  try {
+    const parsed = JSON.parse(rawText) as GeminiResponse;
+    if (typeof parsed?.error?.status === "string" && parsed.error.status.trim()) {
+      return parsed.error.status.trim();
+    }
+  } catch {
+    // ignore non-JSON body
   }
-  return false;
+  return `HTTP_${httpStatus}`;
 }
 
-function isRateLimitOrUnavailable(status: number, message: string): boolean {
+function isRateLimitOrUnavailable(status: number, errorStatus: string): boolean {
   if (status === 429 || status === 503) return true;
-  const m = message.toLowerCase();
+  const m = errorStatus.toLowerCase();
   return (
     m.includes("resource_exhausted") ||
-    m.includes("rate limit") ||
+    m.includes("rate_limit") ||
     m.includes("quota") ||
-    m.includes("overloaded") ||
     m.includes("unavailable") ||
-    m.includes("too many requests")
+    m.includes("overloaded")
   );
 }
 
-function shouldFallbackModel(status: number, message: string): boolean {
-  return isModelError(status, message) || isRateLimitOrUnavailable(status, message);
+function isAuthStatus(status: number, errorStatus: string): boolean {
+  if (status === 401) return true;
+  const m = errorStatus.toLowerCase();
+  return m.includes("unauthenticated") || m.includes("api_key_invalid");
 }
 
 function extractText(data: GeminiResponse, shouldTrim = true): string {
@@ -817,7 +815,7 @@ async function callGenerateContent(
   apiKey: string,
   model: string,
   payload: Record<string, unknown>
-): Promise<{ ok: boolean; status: number; data: GeminiResponse; errorText: string }> {
+): Promise<{ ok: boolean; status: number; data: GeminiResponse; errorStatus: string }> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const resp = await fetch(endpoint, {
     method: "POST",
@@ -837,8 +835,8 @@ async function callGenerateContent(
     data = {};
   }
 
-  const errorText = data.error?.message || rawText.slice(0, 300) || `HTTP ${resp.status}`;
-  return { ok: resp.ok, status: resp.status, data, errorText };
+  const errorStatus = resp.ok ? "" : extractErrorStatus(rawText, resp.status);
+  return { ok: resp.ok, status: resp.status, data, errorStatus };
 }
 
 export async function onRequestOptions(context: EventContext): Promise<Response> {
@@ -961,70 +959,33 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     const requestedModel = resolveModel(body.model);
     const modelCandidates = buildModelCandidates(requestedModel);
 
-    const useSearch =
-      body.webSearch === true ||
-      (body.webSearch !== false &&
-        attachments.length === 0 &&
-        !body.image &&
-        needsLiveSearch(cleanPrompt));
-
     const isLongCreativeOrCode =
       /\b(code|html|css|javascript|typescript|python|react|app|website|script|story|essay|cv|resume|workout|recipe|podcast|naat|lyrics|poem|poetry|guide|detailed)\b/i.test(
         cleanPrompt
       );
     const maxOutputTokens = isLongCreativeOrCode ? 4096 : 1536;
 
-    const isSimplePrompt =
-      cleanPrompt.length < 90 && !isLongCreativeOrCode && !body.thinking;
-
-    const buildPayload = (
-      model: string,
-      includeSearch: boolean,
-      includeTemp: boolean,
-      includeThinking: boolean
-    ): Record<string, unknown> => {
-      const genConfig: Record<string, unknown> = {
+    // Minimal, strictly public-API-compatible v1beta payload (no thinkingConfig, no tools)
+    const minimalPayload: Record<string, unknown> = {
+      systemInstruction: {
+        parts: [{ text: systemText }],
+      },
+      contents,
+      generationConfig: {
+        temperature: 0.25,
         maxOutputTokens,
-      };
-      if (includeTemp) {
-        genConfig.temperature = 0.25;
-      }
-      if (includeThinking) {
-        if (typeof body.thinkingLevel === "string" && body.thinkingLevel.trim()) {
-          genConfig.thinkingConfig = {
-            thinkingLevel: body.thinkingLevel.trim().toLowerCase(),
-          };
-        } else if (model === "gemini-3.5-flash-lite") {
-          genConfig.thinkingConfig = { thinkingLevel: "minimal" };
-        } else if (model === "gemini-helium" && isSimplePrompt) {
-          genConfig.thinkingConfig = { thinkingLevel: "minimal" };
-        } else if (model === "gemini-helium") {
-          genConfig.thinkingConfig = { thinkingLevel: "low" };
-        }
-      }
-
-      const payload: Record<string, unknown> = {
-        systemInstruction: {
-          parts: [{ text: systemText }],
-        },
-        contents,
-        generationConfig: genConfig,
-      };
-      if (includeSearch) {
-        payload.tools = [{ google_search: {} }];
-      }
-      return payload;
+      },
     };
 
-    let lastError = "Unable to generate a response right now.";
+    let lastErrorStatus = "UNKNOWN_ERROR";
     let sawRateLimit = false;
+    let sawAuthError = false;
 
     for (let i = 0; i < modelCandidates.length; i++) {
       const model = modelCandidates[i];
       const hasNextCandidate = i < modelCandidates.length - 1;
       const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
 
-      // Try true SSE streaming first for lowest latency
       let streamResp: Response | null = null;
       try {
         streamResp = await fetch(streamUrl, {
@@ -1033,29 +994,16 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
             "Content-Type": "application/json",
             "x-goog-api-key": apiKey,
           },
-          body: JSON.stringify(buildPayload(model, useSearch, true, true)),
+          body: JSON.stringify(minimalPayload),
         });
-
-        // If rejected with 400 (e.g. temperature, thinkingConfig, or google_search unsupported), retry minimally
-        if (streamResp.status === 400) {
-          const errPreview = await streamResp.text();
-          if (!isModelError(400, errPreview)) {
-            streamResp = await fetch(streamUrl, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "x-goog-api-key": apiKey,
-              },
-              body: JSON.stringify(buildPayload(model, false, false, false)),
-            });
-          } else {
-            lastError = errPreview.slice(0, 300);
-            streamResp = null;
-            if (hasNextCandidate) continue;
-          }
-        }
       } catch (e) {
-        lastError = e instanceof Error ? e.message : "Network error.";
+        const errName = e instanceof Error ? e.name : "NETWORK_ERROR";
+        lastErrorStatus = errName;
+        console.error("[omni/chat] stream fetch error", {
+          model,
+          status: 0,
+          errorStatus: errName,
+        });
         streamResp = null;
       }
 
@@ -1136,11 +1084,14 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
               }
             } catch (streamErr) {
               // Never retry after partial streaming to avoid duplicate text
+              console.error("[omni/chat] stream read error", {
+                model,
+                status: 200,
+                errorStatus: streamErr instanceof Error ? streamErr.name : "STREAM_INTERRUPTED",
+              });
               const msg =
                 fullText ||
-                `Omni hit a temporary issue (${
-                  streamErr instanceof Error ? streamErr.message : "stream interrupted"
-                }). Please try again.`;
+                "Omni hit a temporary connection issue. Please try again.";
               if (!fullText) {
                 emitLine({ type: "delta", text: msg });
               }
@@ -1166,95 +1117,95 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       }
 
       if (streamResp && !streamResp.ok) {
-        const errText = await streamResp.text().catch(() => `HTTP ${streamResp.status}`);
-        lastError = errText.slice(0, 300);
+        const rawErr = await streamResp.text().catch(() => "");
+        const errorStatus = extractErrorStatus(rawErr, streamResp.status);
+        lastErrorStatus = errorStatus;
+        console.error("[omni/chat] stream failed", {
+          model,
+          status: streamResp.status,
+          errorStatus,
+        });
 
-        if (isRateLimitOrUnavailable(streamResp.status, lastError)) {
+        if (isRateLimitOrUnavailable(streamResp.status, errorStatus)) {
           sawRateLimit = true;
         }
-        if (shouldFallbackModel(streamResp.status, lastError)) {
-          if (hasNextCandidate) {
-            continue;
-          }
-          if (sawRateLimit) {
-            return errorNdjson(getRateLimitReply(cleanPrompt), request);
-          }
+        if (isAuthStatus(streamResp.status, errorStatus)) {
+          sawAuthError = true;
         }
-        if (
-          streamResp.status === 401 ||
-          streamResp.status === 403 ||
-          lastError.includes("API_KEY_INVALID") ||
-          lastError.includes("PERMISSION_DENIED")
-        ) {
-          return errorNdjson(
-            "Omni couldn't authenticate with the AI service. Please verify GEMINI_API_KEY in Cloudflare Pages settings.",
-            request
-          );
-        }
-      }
 
-      // Safe non-streaming fallback for this model (only reached on non-fallback errors or network hiccup)
-      let attempt = await callGenerateContent(
-        apiKey,
-        model,
-        buildPayload(model, false, true, false)
-      );
-      if (!attempt.ok && attempt.status === 400 && !isModelError(attempt.status, attempt.errorText)) {
-        attempt = await callGenerateContent(apiKey, model, buildPayload(model, false, false, false));
-      }
-
-      if (attempt.ok) {
-        const answer = extractText(attempt.data);
-        if (answer) {
-          return ndjsonResponse(
-            [
-              { type: "delta", text: answer },
-              {
-                type: "done",
-                text: answer,
-                showNextStepLine: true,
-                creditDeducted: 0,
-              },
-            ],
-            request
-          );
-        }
-        lastError =
-          "Omni received an empty response for that prompt. Please rephrase and try again.";
-        if (hasNextCandidate) continue;
-      }
-
-      lastError = attempt.errorText;
-      if (isRateLimitOrUnavailable(attempt.status, lastError)) {
-        sawRateLimit = true;
-      }
-      if (shouldFallbackModel(attempt.status, lastError)) {
+        // Fall back immediately on ANY non-OK response (400, 403, 404, 429, 500, 503, etc.) before any chunk is streamed
         if (hasNextCandidate) {
           continue;
         }
-        if (sawRateLimit) {
-          return errorNdjson(getRateLimitReply(cleanPrompt), request);
-        }
+        break;
       }
-      if (
-        attempt.status === 401 ||
-        attempt.status === 403 ||
-        lastError.includes("API_KEY_INVALID") ||
-        lastError.includes("PERMISSION_DENIED")
-      ) {
-        return errorNdjson(
-          "Omni couldn't authenticate with the AI service. Please verify GEMINI_API_KEY in Cloudflare Pages settings.",
-          request
-        );
+
+      // Network failure on stream fetch: try non-streaming fallback with exact minimal payload, else move to next model
+      try {
+        const attempt = await callGenerateContent(apiKey, model, minimalPayload);
+        if (attempt.ok) {
+          const answer = extractText(attempt.data);
+          if (answer) {
+            return ndjsonResponse(
+              [
+                { type: "delta", text: answer },
+                {
+                  type: "done",
+                  text: answer,
+                  showNextStepLine: true,
+                  creditDeducted: 0,
+                },
+              ],
+              request
+            );
+          }
+          lastErrorStatus = "EMPTY_RESPONSE";
+          console.error("[omni/chat] generateContent empty", {
+            model,
+            status: attempt.status,
+            errorStatus: "EMPTY_RESPONSE",
+          });
+        } else {
+          lastErrorStatus = attempt.errorStatus;
+          console.error("[omni/chat] generateContent failed", {
+            model,
+            status: attempt.status,
+            errorStatus: attempt.errorStatus,
+          });
+          if (isRateLimitOrUnavailable(attempt.status, attempt.errorStatus)) {
+            sawRateLimit = true;
+          }
+          if (isAuthStatus(attempt.status, attempt.errorStatus)) {
+            sawAuthError = true;
+          }
+        }
+      } catch (e) {
+        const errName = e instanceof Error ? e.name : "NETWORK_ERROR";
+        lastErrorStatus = errName;
+        console.error("[omni/chat] generateContent fetch error", {
+          model,
+          status: 0,
+          errorStatus: errName,
+        });
+      }
+
+      if (hasNextCandidate) {
+        continue;
       }
     }
 
     if (sawRateLimit) {
       return errorNdjson(getRateLimitReply(cleanPrompt), request);
     }
+    if (sawAuthError) {
+      return errorNdjson(
+        "Omni couldn't authenticate with the AI service. Please verify GEMINI_API_KEY in Cloudflare Pages settings.",
+        request
+      );
+    }
 
     return errorNdjson(
-      `Omni hit an error while generating an answer (${lastError}). Please try again.`,
+      `Omni couldn't complete that request right now (${lastErrorStatus}). Please try again.`,
       request
     );
   } catch (err: unknown) {
