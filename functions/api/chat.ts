@@ -977,7 +977,7 @@ export function isImageCreateIntent(text: string): boolean {
   const n = normalizeSimpleText(trimmed);
 
   // Avoid matching pure how-to / code / factual questions about design
-  if (/\b(how\s+to|prompt\s+for|script|code|html|css|tutorial|what\s+is|who\s+designed|meaning\s+of)\b/i.test(n)) {
+  if (/\b(prompt\s+for|script\s+for|code\s+for|html|css|tutorial\s+steps|steps\s+to|what\s+is|who\s+designed|meaning\s+of)\b/i.test(n)) {
     return false;
   }
 
@@ -1012,14 +1012,14 @@ export function isImageCreateIntent(text: string): boolean {
   ).test(n);
   if (nounFirst) return true;
 
-  // Short explicit prompt prefix
+  if (hasMediaNoun && /\b(chahiye|chahye|chahta|chahti|need|want|please|plz|for|ke\s+liye|k\s+liye|mere\s+liye|mujhe|mje|de\s+do|dedo|kr\s+do|kar\s+do|karo|design|ready|bana|bna|kaise|how)\b/i.test(n)) return true; if (/^(?:please\s+|plz\s+)?(?:a\s+|an\s+|the\s+|my\s+|ek\s+|aik\s+)?(?:[a-z0-9-]+\s+){0,3}(?:thumbnail|poster|image|photo|picture|pic|banner|logo|flyer|cover|dp|wallpaper)s?[.!?]*$/i.test(n)) return true; // Short explicit prompt prefix
   if (/^(generate|create|draw|paint|design|make)\s+(image|picture|photo|logo|poster|banner|thumbnail|flyer|cover|dp|icon|card)\b/i.test(n)) {
     return true;
   }
   return false;
 }
 
-function isVideoIntent(text: string): boolean {
+function isVideoIntent(text: string): boolean { if (isImageCreateIntent(text)) return false;
   const trimmed = text.trim();
   const n = normalizeSimpleText(trimmed);
   // Keep video/reel script or prompt writing free as plain text chat
@@ -2017,13 +2017,13 @@ const { request, env } = context;
           (typeof att?.dataUrl === "string" && att.dataUrl.startsWith("data:image/"))
       );
     const hasPersonalAttachment = attachments.length > 0 || Boolean(body.image);
-    const vagueImage = !hasPersonalAttachment && isVagueImageRequest(cleanPrompt);
+    const vagueImage = false;
     const imageEdit = isImageEditIntent(cleanPrompt, hasImageAttachment);
-    const imageCreate = !imageEdit && (vagueImage || isImageCreateIntent(cleanPrompt));
+    const recentContext = JSON.stringify(history).slice(-3000); const followUpImage = /\b(thumbnail|poster|image|photo|picture|banner|logo|flyer)\b/i.test(recentContext) && cleanPrompt.trim().split(/\s+/).length <= 10 && /\b(bna|bana|banao|bnao|kr\s+do|kar\s+do|karo|yes|ok|okay|please|plz|de\s+do|dedo|ready|design|create|make|generate|chahiye|chahye)\b/i.test(cleanPrompt); const imageCreate = !imageEdit && (vagueImage || followUpImage || isImageCreateIntent(cleanPrompt));
     const videoAction = isVideoIntent(cleanPrompt);
 
     if (hasPersonalAttachment || imageEdit || imageCreate || videoAction) {
-      const actionType: "image" | "edit" | "video" | "file" = videoAction
+      const actionType: "image" | "edit" | "video" | "file" = imageCreate ? "image" : videoAction
         ? "video"
         : imageEdit
         ? "edit"
