@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type { AppView, ChatThread, ProjectItem, UserAllowances, UserProfile } from "../types";
 import { formatAllowanceSummary } from "../utils/allowances";
-import { getInstallActionLabel, shouldShowInstallOption } from "../utils/pwaInstall";
+import { shouldShowInstallOption } from "../utils/pwaInstall";
 import { OmniLogo } from "./OmniLogo";
 
 interface SidebarProps {
@@ -361,7 +361,7 @@ export function Sidebar({
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4 text-zinc-500" />
-                    <span>{getInstallActionLabel(isInstalled)}</span>
+                    <span>Install Omni</span>
                   </button>
                 )}
                 <button
@@ -420,7 +420,7 @@ export function Sidebar({
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <Download className="w-4 h-4 text-zinc-500" />
-                <span>{getInstallActionLabel(isInstalled)}</span>
+                <span>Install Omni</span>
               </button>
             )}
             <div className="flex items-center gap-1">

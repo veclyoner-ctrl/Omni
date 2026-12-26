@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   PanelLeftOpen,
   SquarePen,
@@ -42,13 +42,9 @@ import { VoiceCallModal } from "./components/VoiceCallModal";
 import { GoogleGIcon, OmniLogo } from "./components/OmniLogo";
 import { speakOmniText } from "./utils/tts";
 import {
-  detectStandaloneMode,
-  executeInstallPrompt,
-  getInitialInstalledState,
-  persistInstalledFlag,
+  pwaInstallStore,
   shouldShowInstallOption,
   shouldShowTopInstallButton,
-  type BeforeInstallPromptLike,
   type InstallPromptResult,
 } from "./utils/pwaInstall";
 import {
@@ -196,110 +192,26 @@ function loadValidSession(): StoredSession | null {
 export default function App() {
   const sendLockRef = useRef(false);
   const lastSendRef = useRef("");
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptLike | null>(
-    null
+  const pwaState = useSyncExternalStore(
+    pwaInstallStore.subscribe,
+    pwaInstallStore.getSnapshot,
+    pwaInstallStore.getServerSnapshot
   );
+  const isInstalled = pwaState.isInstalled;
   const [installModalOpen, setInstallModalOpen] = useState(false);
-  const [isInstalled, setIsInstalled] = useState<boolean>(() =>
-    getInitialInstalledState()
-  );
 
-  useEffect(() => {
-    const win = window as unknown as {
-      __omniDeferredInstallPrompt?: BeforeInstallPromptLike;
-    };
-    const adoptDeferredPrompt = (evt: BeforeInstallPromptLike) => {
-      setInstallPrompt(evt);
-      // Browser only fires beforeinstallprompt when the app is NOT currently installed
-      if (!detectStandaloneMode()) {
-        setIsInstalled(false);
-        persistInstalledFlag(false);
-      }
-    };
-    if (win.__omniDeferredInstallPrompt) {
-      adoptDeferredPrompt(win.__omniDeferredInstallPrompt);
-      delete win.__omniDeferredInstallPrompt;
-    }
-    const onBip = (e: Event) => {
-      e.preventDefault();
-      adoptDeferredPrompt(e as unknown as BeforeInstallPromptLike);
-    };
-    const markInstalled = () => {
-      setIsInstalled(true);
-      setInstallPrompt(null);
-      setInstallModalOpen(false);
-      persistInstalledFlag(true);
-    };
-    const mediaQuery =
-      typeof window.matchMedia === "function"
-        ? window.matchMedia("(display-mode: standalone)")
-        : null;
-    const onDisplayModeChange = (e: MediaQueryListEvent) => {
-      if (e.matches) {
-        markInstalled();
-      }
-    };
-    window.addEventListener("beforeinstallprompt", onBip);
-    window.addEventListener("appinstalled", markInstalled);
-    if (mediaQuery) {
-      if (typeof mediaQuery.addEventListener === "function") {
-        mediaQuery.addEventListener("change", onDisplayModeChange);
-      } else if (typeof mediaQuery.addListener === "function") {
-        mediaQuery.addListener(onDisplayModeChange);
-      }
-    }
-    if (detectStandaloneMode()) {
-      markInstalled();
-    }
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBip);
-      window.removeEventListener("appinstalled", markInstalled);
-      if (mediaQuery) {
-        if (typeof mediaQuery.removeEventListener === "function") {
-          mediaQuery.removeEventListener("change", onDisplayModeChange);
-        } else if (typeof mediaQuery.removeListener === "function") {
-          mediaQuery.removeListener(onDisplayModeChange);
-        }
-      }
-    };
-  }, []);
-
-  const handleConfirmInstallDialog = async (): Promise<InstallPromptResult> => {
-    const result = await executeInstallPrompt(installPrompt);
-    if (result.outcome === "accepted") {
-      setIsInstalled(true);
-      persistInstalledFlag(true);
-      setInstallPrompt(null);
-    } else if (result.outcome === "dismissed") {
-      setIsInstalled(false);
-      setInstallPrompt(null);
-    }
-    return result;
+  const openInstallSheet = () => {
+    pwaInstallStore.prepareSheet();
+    setInstallModalOpen(true);
   };
 
-  const handleInstall = async () => {
-    if (isInstalled) {
-      try {
-        persistInstalledFlag(false);
-        if ("serviceWorker" in navigator) {
-          const regs = await navigator.serviceWorker.getRegistrations();
-          await Promise.all(regs.map((r) => r.unregister()));
-        }
-        if (window.caches) {
-          const keys = await caches.keys();
-          await Promise.all(keys.map((k) => caches.delete(k)));
-        }
-      } catch {
-        // ignore
-      }
-      setIsInstalled(false);
-      showToast("To finish uninstalling: open your browser menu and choose Uninstall Omni.");
-      return;
-    }
-    setInstallModalOpen(true);
+  const handleConfirmInstallDialog = (): Promise<InstallPromptResult> => {
+    return pwaInstallStore.confirmInstall();
+  };
+
+  const handleInstall = () => {
+    if (isInstalled) return;
+    openInstallSheet();
   };
   const initialSession = loadValidSession();
   const [user, setUser] = useState<UserProfile | null>(
@@ -2172,7 +2084,7 @@ export default function App() {
             }) && (
               <button
                 type="button"
-                onClick={() => setInstallModalOpen(true)}
+                onClick={openInstallSheet}
                 aria-label="Install Omni"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -2584,6 +2496,7 @@ export default function App() {
               onClose={() => setActiveView("chat")}
               allowances={allowances}
               isInstalled={isInstalled}
+              isStandalone={pwaState.isStandalone}
               onInstallOrUninstall={
                 shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) })
                   ? handleInstall
@@ -2742,6 +2655,7 @@ export default function App() {
 
       <InstallModal
         open={installModalOpen}
+        installState={pwaState}
         onClose={() => setInstallModalOpen(false)}
         onConfirmInstall={handleConfirmInstallDialog}
       />

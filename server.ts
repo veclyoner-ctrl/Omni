@@ -2678,6 +2678,51 @@ async function startServer() {
     });
   });
 
+  // --- Explicit PWA assets (never blocked by auth or SPA HTML fallback) ---
+  const resolvePublicOrDistAsset = (filename: string): string | null => {
+    const distCandidate = path.resolve(process.cwd(), "dist", filename);
+    const publicCandidate = path.resolve(process.cwd(), "public", filename);
+    if (process.env.NODE_ENV === "production" && fs.existsSync(distCandidate)) {
+      return distCandidate;
+    }
+    if (fs.existsSync(publicCandidate)) return publicCandidate;
+    if (fs.existsSync(distCandidate)) return distCandidate;
+    return null;
+  };
+
+  app.get(["/manifest.json", "/manifest.webmanifest"], (_req, res) => {
+    const file = resolvePublicOrDistAsset("manifest.json");
+    if (!file) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.sendFile(file);
+  });
+
+  app.get("/sw.js", (_req, res) => {
+    const file = resolvePublicOrDistAsset("sw.js");
+    if (!file) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+    res.setHeader("Service-Worker-Allowed", "/");
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.sendFile(file);
+  });
+
+  app.get("/offline.html", (_req, res) => {
+    const file = resolvePublicOrDistAsset("offline.html");
+    if (!file) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.sendFile(file);
+  });
+
   // --- Mount Vite in dev, static dist in prod ---
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
@@ -2688,7 +2733,16 @@ async function startServer() {
   } else {
     const distDir = path.resolve(process.cwd(), "dist");
     app.use(express.static(distDir));
-    app.get("*", (_req, res) => {
+    app.get("*", (req, res) => {
+      if (
+        req.path.startsWith("/api/") ||
+        /\.(?:js|mjs|css|json|webmanifest|png|jpg|jpeg|webp|svg|ico|woff2?|map)$/i.test(
+          req.path
+        )
+      ) {
+        res.status(404).end();
+        return;
+      }
       res.sendFile(path.join(distDir, "index.html"));
     });
   }

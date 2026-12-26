@@ -94,6 +94,7 @@ interface SettingsViewProps {
   onClose?: () => void;
   allowances?: UserAllowances | null;
   isInstalled?: boolean;
+  isStandalone?: boolean;
   onInstallOrUninstall?: () => void;
 }
 
@@ -144,10 +145,11 @@ export function SettingsView({
   onClose,
   allowances = null,
   isInstalled = false,
+  isStandalone = false,
   onInstallOrUninstall,
 }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>("general");
-  const showInstallOption =
+  const showInstallButton =
     Boolean(onInstallOrUninstall) &&
     shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) });
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -1423,26 +1425,47 @@ export function SettingsView({
                   </div>
                 )}
 
-                {showInstallOption && onInstallOrUninstall && (
+                {(isInstalled || showInstallButton) && (
                   <div className={rowClass}>
                     <div className="min-w-0">
                       <div className="text-sm text-zinc-900 dark:text-zinc-100">
                         Omni app
                       </div>
                       <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                        {isInstalled
-                          ? "Installed on this device"
-                          : "Install Omni as a standalone app"}
+                        {isStandalone
+                          ? "Installed · Running in standalone app"
+                          : isInstalled
+                            ? "Installed on this device"
+                            : "Install Omni as a standalone app"}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={onInstallOrUninstall}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{getInstallActionLabel(isInstalled)}</span>
-                    </button>
+                    {isInstalled ? (
+                      isStandalone ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shrink-0">
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{getInstallActionLabel(true, true)}</span>
+                        </span>
+                      ) : (
+                        <a
+                          href="/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 shrink-0 transition-colors"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{getInstallActionLabel(true, false)}</span>
+                        </a>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onInstallOrUninstall}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{getInstallActionLabel(false)}</span>
+                      </button>
+                    )}
                   </div>
                 )}
 

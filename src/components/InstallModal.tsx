@@ -1,153 +1,206 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Download } from "lucide-react";
-import type { InstallPromptResult, ManualInstallInstructions } from "../utils/pwaInstall";
+import React, { useEffect, useRef } from "react";
+import { Check, Loader2 } from "lucide-react";
+import { OmniLogo } from "./OmniLogo";
+import type {
+  InstallPromptResult,
+  InstallStateSnapshot,
+} from "../utils/pwaInstall";
 
 interface InstallModalProps {
   open: boolean;
+  installState: InstallStateSnapshot;
   onClose: () => void;
   onConfirmInstall: () => Promise<InstallPromptResult>;
 }
 
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function InstallModal({
   open,
+  installState,
   onClose,
   onConfirmInstall,
 }: InstallModalProps) {
-  const [busy, setBusy] = useState(false);
-  const [manualInfo, setManualInfo] = useState<ManualInstallInstructions | null>(null);
-  const installBtnRef = useRef<HTMLButtonElement>(null);
-  const gotItBtnRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const primaryBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const isInstalling = installState.status === "installing";
+  const isInstalled = installState.status === "installed" || installState.isInstalled;
+  const isDismissed = installState.status === "dismissed";
+  const hasNativePrompt =
+    !isInstalled && !isDismissed && installState.hasNativePrompt;
 
   useEffect(() => {
     if (!open) {
-      setBusy(false);
-      setManualInfo(null);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === "function") {
+        previousFocusRef.current.focus();
+      }
+      previousFocusRef.current = null;
       return;
     }
-    const timer = window.setTimeout(() => {
-      installBtnRef.current?.focus();
+
+    previousFocusRef.current =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    const focusTimer = window.setTimeout(() => {
+      primaryBtnRef.current?.focus();
     }, 0);
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (!isInstalling) {
+          e.preventDefault();
+          onClose();
+        }
+        return;
+      }
+      if (e.key !== "Tab") return;
+
+      const container = sheetRef.current;
+      if (!container) return;
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+      ).filter((el) => el.offsetParent !== null || container.contains(el));
+
+      if (focusables.length === 0) {
         e.preventDefault();
-        onClose();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !container.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !container.contains(active)) {
+        e.preventDefault();
+        first.focus();
       }
     };
+
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.clearTimeout(timer);
+      window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, isInstalling, onClose]);
 
   useEffect(() => {
-    if (manualInfo) {
-      gotItBtnRef.current?.focus();
+    if (open && (isInstalled || isDismissed)) {
+      primaryBtnRef.current?.focus();
     }
-  }, [manualInfo]);
+  }, [open, isInstalled, isDismissed]);
 
   if (!open) return null;
 
-  const handleInstallClick = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const result = await onConfirmInstall();
-      if (result.outcome === "manual" && result.manualInstructions) {
-        setManualInfo(result.manualInstructions);
-      } else {
-        onClose();
-      }
-    } finally {
-      setBusy(false);
-    }
+  const handleConfirm = () => {
+    if (isInstalling) return;
+    // Invoke synchronously inside this click gesture so browser preserves user activation
+    void onConfirmInstall();
   };
+
+  let description =
+    "Add Omni to your device for faster launch and a clean full-screen experience.";
+  if (isInstalled) {
+    description = "Omni is installed on this device and ready to launch anytime.";
+  } else if (isDismissed) {
+    description = "Install canceled. You can install Omni anytime from the menu.";
+  } else if (!hasNativePrompt && !isInstalling) {
+    description = installState.fallbackMessage;
+  }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] px-4"
-      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-[2px] sm:p-4"
+      onClick={() => {
+        if (!isInstalling) onClose();
+      }}
     >
       <div
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="omni-install-dialog-title"
         aria-describedby="omni-install-dialog-desc"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 animate-omni-in"
+        className="w-full max-w-md rounded-t-[28px] sm:rounded-3xl bg-[#171717] text-zinc-100 border-t sm:border border-zinc-800/90 shadow-2xl px-6 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 animate-omni-sheet"
       >
-        {manualInfo ? (
-          <>
-            <h2
-              id="omni-install-dialog-title"
-              className="text-lg font-semibold text-zinc-900 dark:text-zinc-100"
+        <div
+          aria-hidden="true"
+          className="sm:hidden w-10 h-1 rounded-full bg-zinc-700/80 mx-auto mb-5"
+        />
+
+        <div className="flex flex-col items-center text-center">
+          <div className="relative flex items-center justify-center w-14 h-14 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-lg shadow-blue-600/15">
+            <OmniLogo className="w-10 h-10" />
+            {isInstalled && (
+              <span className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2 ring-[#171717]">
+                <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+              </span>
+            )}
+          </div>
+
+          <h2
+            id="omni-install-dialog-title"
+            className="mt-4 text-xl font-semibold tracking-tight text-white"
+          >
+            {isInstalled ? "Omni Installed" : "Install Omni"}
+          </h2>
+
+          <p
+            id="omni-install-dialog-desc"
+            className="mt-2 text-sm text-zinc-400 leading-relaxed max-w-xs"
+          >
+            {description}
+          </p>
+        </div>
+
+        <div className="mt-6 flex flex-col-reverse sm:flex-row items-stretch gap-2.5">
+          {isInstalled || isDismissed || (!hasNativePrompt && !isInstalling) ? (
+            <button
+              ref={primaryBtnRef}
+              type="button"
+              onClick={onClose}
+              className="w-full min-h-[48px] px-5 py-3 rounded-full text-[15px] font-semibold bg-blue-600 text-white hover:bg-blue-500 active:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 transition-colors cursor-pointer"
             >
-              {manualInfo.title}
-            </h2>
-            <p
-              id="omni-install-dialog-desc"
-              className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400"
-            >
-              Follow these steps to add Omni as an app on this device:
-            </p>
-            <ol className="mt-3 space-y-2 text-sm text-zinc-800 dark:text-zinc-200 list-decimal pl-5">
-              {manualInfo.steps.map((step, idx) => (
-                <li key={idx} className="leading-snug">
-                  {step}
-                </li>
-              ))}
-            </ol>
-            <div className="mt-6 flex justify-end">
-              <button
-                ref={gotItBtnRef}
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-full text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
-              >
-                Got it
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                <Download className="w-4.5 h-4.5" />
-              </div>
-              <h2
-                id="omni-install-dialog-title"
-                className="text-lg font-semibold text-zinc-900 dark:text-zinc-100"
-              >
-                Install Omni?
-              </h2>
-            </div>
-            <p
-              id="omni-install-dialog-desc"
-              className="mt-3 text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed"
-            >
-              Install Omni as an app on your device for faster access and a clean standalone window.
-            </p>
-            <div className="mt-6 flex items-center justify-end gap-2.5">
+              {isInstalled || isDismissed ? "Done" : "Got it"}
+            </button>
+          ) : (
+            <>
               <button
                 type="button"
                 onClick={onClose}
-                disabled={busy}
-                className="px-4 py-2 rounded-full text-sm font-medium text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                disabled={isInstalling}
+                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full text-[15px] font-medium text-zinc-300 bg-zinc-800/90 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700/70 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-400 transition-colors cursor-pointer"
               >
-                Cancel
+                Not now
               </button>
               <button
-                ref={installBtnRef}
+                ref={primaryBtnRef}
                 type="button"
-                onClick={handleInstallClick}
-                disabled={busy}
-                className="px-4 py-2 rounded-full text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800 disabled:opacity-60 transition-colors cursor-pointer"
+                onClick={handleConfirm}
+                disabled={isInstalling}
+                className="w-full sm:flex-1 min-h-[48px] px-5 py-3 rounded-full text-[15px] font-semibold bg-blue-600 text-white hover:bg-blue-500 active:bg-blue-700 disabled:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                {busy ? "Installing..." : "Install"}
+                {isInstalling ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Installing...</span>
+                  </>
+                ) : (
+                  <span>OK, Install</span>
+                )}
               </button>
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

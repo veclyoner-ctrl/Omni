@@ -14,10 +14,22 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
     <script>
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        window.__omniDeferredInstallPrompt = e;
-      });
+      (function () {
+        window.__omniDeferredInstallPrompt = window.__omniDeferredInstallPrompt || null;
+        window.__omniAppInstalled = window.__omniAppInstalled || false;
+        window.addEventListener('beforeinstallprompt', function (e) {
+          e.preventDefault();
+          window.__omniDeferredInstallPrompt = e;
+          window.__omniAppInstalled = false;
+        });
+        window.addEventListener('appinstalled', function () {
+          window.__omniAppInstalled = true;
+          window.__omniDeferredInstallPrompt = null;
+        });
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+        }
+      })();
     </script>
     <meta property="og:title" content="Omni" />
     <meta property="og:description" content="Omni — fast, intelligent AI assistant for chat, images, coding, MCQ quizzes, smart tools, and voice." />
