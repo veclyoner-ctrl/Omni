@@ -16,14 +16,15 @@ import {
   StopCircle,
 } from "lucide-react";
 import type { Attachment, DataChartSpec, OmniModelId, VoiceLang } from "../types";
+import type { OmniBrainTool } from "../utils/omniBrain";
 import { OMNI_MODELS } from "../types";
 import { parseUploadedFile } from "../utils/files";
 import {
   formatCountdown,
-  formatPillTime,
   formatReturnTime,
   type ImageLimitState,
 } from "../utils/imageLimit";
+import type { ActiveLimitPill } from "../utils/allowances";
 
 interface ComposerBarProps {
   value: string;
@@ -46,6 +47,10 @@ interface ComposerBarProps {
   onRequireAuth: (reason: string) => void;
   imageLimit?: ImageLimitState | null;
   onImageLimitExpired?: () => void;
+  activeLimitPill?: ActiveLimitPill | null;
+  onLimitPillExpired?: () => void;
+  activeTool?: OmniBrainTool | null;
+  onClearActiveTool?: () => void;
 }
 
 interface SpeechRecognitionInstance {
@@ -80,25 +85,35 @@ export function ComposerBar({
   onRequireAuth,
   imageLimit = null,
   onImageLimitExpired,
+  activeLimitPill = null,
+  onLimitPillExpired,
+  activeTool = null,
+  onClearActiveTool,
 }: ComposerBarProps) {
   const [plusOpen, setPlusOpen] = useState(false);
   const [thinkOpen, setThinkOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
+  const activePillUntil =
+    activeLimitPill && activeLimitPill.limitedUntil > 0
+      ? activeLimitPill.limitedUntil
+      : imageLimit?.limitedUntil ?? null;
+
   useEffect(() => {
-    if (!imageLimit) return;
+    if (!activePillUntil) return;
     setNowTick(Date.now());
     const id = window.setInterval(() => {
       const current = Date.now();
       setNowTick(current);
-      if (current >= imageLimit.limitedUntil) {
+      if (current >= activePillUntil) {
         window.clearInterval(id);
-        onImageLimitExpired?.();
+        if (activeLimitPill) onLimitPillExpired?.();
+        if (imageLimit && current >= imageLimit.limitedUntil) onImageLimitExpired?.();
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [imageLimit, onImageLimitExpired]);
+  }, [activePillUntil, activeLimitPill, imageLimit, onLimitPillExpired, onImageLimitExpired]);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -319,6 +334,29 @@ export function ComposerBar({
         }}
       />
 
+      {/* Active Omni Brain tool indicator */}
+      {activeTool && (
+        <div className="mb-2 px-3 py-1.5 rounded-xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 flex items-center justify-between gap-2 text-xs text-blue-800 dark:text-blue-200">
+          <div className="min-w-0 truncate">
+            <span className="font-semibold">{activeTool.name}</span>
+            <span className="opacity-75"> · {activeTool.inputHint}</span>
+            <span className="ml-1.5 opacity-70 tabular-nums">
+              ({activeTool.creditCost === 0 ? "Free" : `${activeTool.creditCost} cr`})
+            </span>
+          </div>
+          {onClearActiveTool && (
+            <button
+              type="button"
+              onClick={onClearActiveTool}
+              aria-label={`Clear tool ${activeTool.name}`}
+              className="p-0.5 rounded-full hover:bg-blue-200/60 dark:hover:bg-blue-900/60 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Attachment preview strip */}
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-2 mb-2 px-1">
@@ -350,15 +388,18 @@ export function ComposerBar({
         </div>
       )}
 
-      {/* Small black pill above Ask Omni box: ONLY the return time (no visible words) */}
-      {imageLimit && nowTick < imageLimit.limitedUntil && (() => {
-        const remainingMs = Math.max(0, imageLimit.limitedUntil - nowTick);
-        const { hhmmss, minutesLeft } = formatCountdown(remainingMs);
-        const pillTime = formatPillTime(imageLimit.limitedUntil);
-        const returnFull = formatReturnTime(imageLimit.limitedUntil);
-        const a11yText = imageLimit.isEstimated
-          ? `Image limit full. Estimated return around ${returnFull} (up to 24 hours, ${hhmmss} / ${minutesLeft} min left)`
-          : `Image limit full. Resets at ${returnFull} (${hhmmss} / ${minutesLeft} min left)`;
+      {/* Small black pill above Ask Omni box: ONLY the ticking refill countdown HH:MM:SS (no visible words) */}
+      {activePillUntil && nowTick < activePillUntil && (() => {
+        const remainingMs = Math.max(0, activePillUntil - nowTick);
+        const { hhmmss } = formatCountdown(remainingMs);
+        const returnFull = formatReturnTime(activePillUntil);
+        const poolLabel =
+          activeLimitPill?.pool === "video"
+            ? "Video editing"
+            : activeLimitPill?.pool === "chat"
+            ? "Chat"
+            : "Image";
+        const a11yText = `${poolLabel} refill countdown: ${hhmmss} remaining (refills at ${returnFull})`;
         return (
           <div className="mb-2 flex justify-center">
             <span
@@ -368,7 +409,7 @@ export function ComposerBar({
               title={a11yText}
               className="inline-flex items-center justify-center rounded-full bg-black text-white px-3 py-1 text-xs font-medium tabular-nums tracking-tight shadow-xs select-none"
             >
-              {pillTime}
+              {hhmmss}
             </span>
           </div>
         );

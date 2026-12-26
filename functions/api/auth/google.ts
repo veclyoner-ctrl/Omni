@@ -1,6 +1,8 @@
 interface Env {
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
 }
 
 interface EventContext {
@@ -18,6 +20,8 @@ interface GoogleTokenInfo {
   picture?: string;
   exp?: string | number;
 }
+
+const NEW_USER_CREDITS = 10000;
 
 function getCorsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin");
@@ -46,6 +50,129 @@ function jsonResponse(body: Record<string, unknown>, status: number, request: Re
       ...getCorsHeaders(request),
     },
   });
+}
+
+const REFILL_INTERVAL_MS = 15 * 60 * 60 * 1000;
+const NEW_USER_ALLOWANCE_DEFAULTS = {
+  imagesLimit: 10,
+  videoLimit: 4,
+  chatLimit: 200,
+};
+
+interface AllowancePayload {
+  imagesRemaining: number;
+  imagesLimit: number;
+  videoRemaining: number;
+  videoLimit: number;
+  chatRemaining: number;
+  chatLimit: number;
+  lastRefillAt: number;
+  nextRefillAt: number;
+  source: "supabase" | "guest-local";
+}
+
+function defaultStatelessAllowances(): AllowancePayload {
+  const now = Date.now();
+  return {
+    imagesRemaining: NEW_USER_ALLOWANCE_DEFAULTS.imagesLimit,
+    imagesLimit: NEW_USER_ALLOWANCE_DEFAULTS.imagesLimit,
+    videoRemaining: NEW_USER_ALLOWANCE_DEFAULTS.videoLimit,
+    videoLimit: NEW_USER_ALLOWANCE_DEFAULTS.videoLimit,
+    chatRemaining: NEW_USER_ALLOWANCE_DEFAULTS.chatLimit,
+    chatLimit: NEW_USER_ALLOWANCE_DEFAULTS.chatLimit,
+    lastRefillAt: now,
+    nextRefillAt: now + REFILL_INTERVAL_MS,
+    source: "guest-local",
+  };
+}
+
+async function ensureSupabaseAllowances(
+  env: Env,
+  user: { id: string; email: string; name: string; avatarUrl?: string }
+): Promise<{
+  allowances: AllowancePayload;
+  isNewUser: boolean;
+  createdAt: number;
+  source: "supabase";
+} | null> {
+  const baseUrl = (env?.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const serviceKey = (env?.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!baseUrl || !serviceKey) return null;
+
+  try {
+    const resp = await fetch(`${baseUrl}/rest/v1/rpc/ensure_new_user_allowances`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+      body: JSON.stringify({
+        p_user_id: user.id,
+        p_email: user.email,
+        p_name: user.name,
+        p_avatar_url: user.avatarUrl || null,
+      }),
+    });
+    if (!resp.ok) {
+      console.error("[omni/auth] supabase allowances rpc failed", { status: resp.status });
+      return null;
+    }
+    const raw = (await resp.json()) as
+      | Array<{
+          images_remaining?: number;
+          images_limit?: number;
+          video_remaining?: number;
+          video_limit?: number;
+          chat_remaining?: number;
+          chat_limit?: number;
+          last_refill_at?: string;
+          next_refill_at?: string;
+          is_new_user?: boolean;
+          created_at?: string;
+        }>
+      | {
+          images_remaining?: number;
+          images_limit?: number;
+          video_remaining?: number;
+          video_limit?: number;
+          chat_remaining?: number;
+          chat_limit?: number;
+          last_refill_at?: string;
+          next_refill_at?: string;
+          is_new_user?: boolean;
+          created_at?: string;
+        };
+    const row = Array.isArray(raw) ? raw[0] : raw;
+    if (row && typeof row.images_remaining === "number") {
+      const now = Date.now();
+      const parsedLast = row.last_refill_at ? Date.parse(row.last_refill_at) : now;
+      const parsedNext = row.next_refill_at ? Date.parse(row.next_refill_at) : now + REFILL_INTERVAL_MS;
+      const parsedCreated = row.created_at ? Date.parse(row.created_at) : now;
+      return {
+        allowances: {
+          imagesRemaining: row.images_remaining,
+          imagesLimit: row.images_limit ?? NEW_USER_ALLOWANCE_DEFAULTS.imagesLimit,
+          videoRemaining: row.video_remaining ?? NEW_USER_ALLOWANCE_DEFAULTS.videoLimit,
+          videoLimit: row.video_limit ?? NEW_USER_ALLOWANCE_DEFAULTS.videoLimit,
+          chatRemaining: row.chat_remaining ?? NEW_USER_ALLOWANCE_DEFAULTS.chatLimit,
+          chatLimit: row.chat_limit ?? NEW_USER_ALLOWANCE_DEFAULTS.chatLimit,
+          lastRefillAt: Number.isFinite(parsedLast) ? parsedLast : now,
+          nextRefillAt: Number.isFinite(parsedNext) ? parsedNext : now + REFILL_INTERVAL_MS,
+          source: "supabase",
+        },
+        isNewUser: Boolean(row.is_new_user),
+        createdAt: Number.isFinite(parsedCreated) ? parsedCreated : now,
+        source: "supabase",
+      };
+    }
+    return null;
+  } catch (err) {
+    console.error("[omni/auth] supabase allowances rpc error", {
+      error: err instanceof Error ? err.name : "NETWORK_ERROR",
+    });
+    return null;
+  }
 }
 
 export async function onRequestOptions(context: EventContext): Promise<Response> {
@@ -107,6 +234,19 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   const cleanName =
     (typeof info.name === "string" && info.name.trim()) ||
     cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  const avatarUrl =
+    typeof info.picture === "string" && info.picture.startsWith("https://")
+      ? info.picture
+      : undefined;
+
+  const supa = await ensureSupabaseAllowances(env, {
+    id: info.sub,
+    email: cleanEmail,
+    name: cleanName,
+    avatarUrl,
+  });
+
+  const allowances = supa ? supa.allowances : defaultStatelessAllowances();
 
   return jsonResponse(
     {
@@ -114,10 +254,14 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
         id: info.sub,
         name: cleanName,
         email: cleanEmail,
-        avatarUrl: typeof info.picture === "string" && info.picture.startsWith("https://") ? info.picture : undefined,
-        credits: 10000,
-        createdAt: Date.now(),
+        avatarUrl,
+        credits: NEW_USER_CREDITS,
+        creditSource: supa ? supa.source : "stateless-default",
+        isNewUser: supa ? supa.isNewUser : false,
+        allowances,
+        createdAt: supa ? supa.createdAt : Date.now(),
       },
+      allowances,
       expiresAt: expMs,
     },
     200,

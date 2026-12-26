@@ -43,6 +43,9 @@ interface IncomingChatBody {
   memoryContext?: string;
   enabledTools?: string[];
   continuationPrefix?: string;
+  activeToolId?: string;
+  toolContext?: string;
+  toolCreditCost?: number;
 }
 
 interface GeminiPart {
@@ -945,8 +948,52 @@ function isPlainImageQuestion(text: string): boolean {
   return true;
 }
 
+export function isMediaNegationOrExplainOnly(text: string): boolean {
+  const trimmed = (text || "").trim();
+  if (!trimmed) return false;
+  const n = normalizeSimpleText(trimmed);
+
+  // Explicit English negation of making/generating media
+  if (
+    /\b(do\s+not|don'?t|dont|never|without)\s+(make|making|generate|generating|create|creating|draw|drawing|design|designing|edit|editing|render|rendering|produce)\b/i.test(n) ||
+    /\b(no|without)\s+(image|images|poster|posters|photo|photos|picture|pictures|banner|logo|thumbnail|video|videos|reel|clip)\b/i.test(n)
+  ) {
+    return true;
+  }
+
+  // Explicit Roman Urdu negation / explain-only
+  if (
+    /\b(image|images|tasveer|tasweer|photo|pic|picture|poster|banner|logo|thumbnail|video|reel|clip)\s+(nahi|nahin|nhi|na|mat)\s*(banao|bnao|bana|banani|banana|bna|generate|create|edit|karo|krna|karna)?\b/i.test(n) ||
+    /\b(nahi|nahin|nhi|mat)\s+(banao|bnao|bana\s*do|bana\s*de|generate\s*karo|create\s*karo|edit\s*karo)\b/i.test(n) ||
+    /\b(sirf|just|only)\s+(samjhao|samjha\s*do|batao|bata\s*do|likho|explain|text|guide|steps|describe)\b/i.test(n)
+  ) {
+    return true;
+  }
+
+  // Explicit Urdu script negation / explain-only
+  if (
+    /(ترتیب\s*سے|صرف\s*سمجھاؤ|صرف\s*بتاؤ|صرف\s*لکھو|(?:تصویر|فوٹو|پوسٹر|بینر|لوگو|تھمب\s*نیل|ویڈیو|ریل)\s*(?:نہ|مت|نہیں)\s*(?:بناؤ|بنانا|بنا\s*دو|بنا\s*دیں|ایڈٹ))/.test(
+      trimmed
+    )
+  ) {
+    return true;
+  }
+
+  // Ordered / step-by-step explanation requests
+  if (
+    /\b(explain\s+in\s+order|in\s+order\s+(?:how|explain|list|show)|step[\s-]+by[\s-]+step\s+(?:explain|guide|how|tutorial)|explain\s+step[\s-]+by[\s-]+step|tartib\s*se|tarteeb\s*se|how\s+to\s+(?:make|create|design|edit|build)|prompt\s+for|script\s+for|code\s+for|html|css|tutorial\s+steps|steps\s+to|what\s+is|who\s+designed|meaning\s+of|kaise\s+banate|kaise\s+banayein|kaise\s+banaen|kaise\s+edit)\b/i.test(
+      n
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export function isImageEditIntent(text: string, hasImageAttachment: boolean): boolean {
   const trimmed = text.trim();
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
   const n = normalizeSimpleText(trimmed);
   const editKeywordsEn =
     /\b(remove\s+(the\s+)?background|replace\s+(the\s+)?background|change\s+(the\s+)?background|swap\s+(the\s+)?background|new\s+background|put\s+.+\s+background|background\s+(remove|replace|change|blur)|bg\s+(remove|change)|beautify|enhance\s+(this\s+)?(photo|image|pic|picture|poster|banner)|retouch|edit\s+(this\s+)?(photo|image|pic|picture|poster|banner|logo)|change\s+(the\s+)?outfit|replace\s+(the\s+)?outfit|change\s+(my|her|his|their)\s+(clothes|dress|shirt|outfit)|restore\s+(this\s+)?(photo|image)|upscale\s+(this\s+)?(photo|image)|colorize\s+(this\s+)?(photo|image))\b/i.test(
@@ -974,12 +1021,9 @@ const IMAGE_MEDIA_NOUN_PATTERN =
 export function isImageCreateIntent(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
-  const n = normalizeSimpleText(trimmed);
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
 
-  // Avoid matching pure how-to / code / factual questions about design
-  if (/\b(prompt\s+for|script\s+for|code\s+for|html|css|tutorial\s+steps|steps\s+to|what\s+is|who\s+designed|meaning\s+of)\b/i.test(n)) {
-    return false;
-  }
+  const n = normalizeSimpleText(trimmed);
 
   // Urdu script creation request
   if (
@@ -1012,15 +1056,18 @@ export function isImageCreateIntent(text: string): boolean {
   ).test(n);
   if (nounFirst) return true;
 
-  if (hasMediaNoun && /\b(chahiye|chahye|chahta|chahti|need|want|please|plz|for|ke\s+liye|k\s+liye|mere\s+liye|mujhe|mje|de\s+do|dedo|kr\s+do|kar\s+do|karo|design|ready|bana|bna|kaise|how)\b/i.test(n)) return true; if (/^(?:please\s+|plz\s+)?(?:a\s+|an\s+|the\s+|my\s+|ek\s+|aik\s+)?(?:[a-z0-9-]+\s+){0,3}(?:thumbnail|poster|image|photo|picture|pic|banner|logo|flyer|cover|dp|wallpaper)s?[.!?]*$/i.test(n)) return true; // Short explicit prompt prefix
+  if (hasMediaNoun && /\b(chahiye|chahye|chahta|chahti|need|want|please|plz|for|ke\s+liye|k\s+liye|mere\s+liye|mujhe|mje|de\s+do|dedo|kr\s+do|kar\s+do|karo|design|ready|bana|bna)\b/i.test(n)) return true;
+  if (/^(?:please\s+|plz\s+)?(?:a\s+|an\s+|the\s+|my\s+|ek\s+|aik\s+)?(?:[a-z0-9-]+\s+){0,3}(?:thumbnail|poster|image|photo|picture|pic|banner|logo|flyer|cover|dp|wallpaper)s?[.!?]*$/i.test(n)) return true;
   if (/^(generate|create|draw|paint|design|make)\s+(image|picture|photo|logo|poster|banner|thumbnail|flyer|cover|dp|icon|card)\b/i.test(n)) {
     return true;
   }
   return false;
 }
 
-function isVideoIntent(text: string): boolean { if (isImageCreateIntent(text)) return false;
+export function isVideoIntent(text: string): boolean {
   const trimmed = text.trim();
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
+  if (isImageCreateIntent(trimmed)) return false;
   const n = normalizeSimpleText(trimmed);
   // Keep video/reel script or prompt writing free as plain text chat
   if (/\b(script|hook|hooks|prompt|prompts|idea|ideas|caption|title|description|how\s+to)\b/i.test(n)) {
@@ -1179,12 +1226,12 @@ function getImageErrorReply(latestPrompt: string, status: number, errorStatus: s
   const lang = detectLanguage(latestPrompt);
   const code = status > 0 ? `${status} ${errorStatus}` : errorStatus;
   if (lang === "urdu") {
-    return `اس وقت تصویر نہیں بن سکی (${code})۔ برائے مہربانی تھوڑی دیر بعد دوبارہ کوشش کریں۔`;
+    return `اس وقت امیج پرووائیڈر میں عارضی مسئلہ آیا ہے (${code})۔ آپ کا پرامپٹ محفوظ ہے — اومنی میں دوبارہ کوشش کریں۔`;
   }
   if (lang === "roman-urdu") {
-    return `Is waqt image tayar nahi ho saki (${code}). Meharbani karke thodi der baad dobara koshish karein.`;
+    return `Abhi image provider mein aarzi masla aya hai (${code}). Aap ka prompt mehfooz hai — Omni mein Retry par tap karein.`;
   }
-  return `I couldn't generate or edit that image right now (${code}). Please try again in a moment.`;
+  return `Image generation hit a temporary provider issue (${code}). Your prompt is kept — tap Retry to try again in Omni.`;
 }
 
 function resolveModel(requested?: string): string {
@@ -1620,7 +1667,7 @@ function buildSystemInstruction(
     `${lengthRule} End your answer cleanly with the actual content. Do NOT add any closing helper line such as "More detail, or choose a next step:", "Mazeed tafseel chahiye to batayein, ya agla step chunein:", or any equivalent in any language.`,
     `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}. User: ${displayName}.`,
     `Formatting & Presentation:`,
-    `- Clean, readable Markdown on EVERY topic. Never dump raw search citations, internal identifiers (like getNodeId), or broken/invented image URLs.`,
+    `- Clean, executive, well-ordered Markdown on EVERY answer. Use clear \`##\` / \`###\` headings for main sections, numbered lists (\`1.\`, \`2.\`, \`3.\`) for ordered steps, **bold** for key terms only, short readable paragraphs, and Markdown tables when comparing options. Never dump raw search citations, internal identifiers (like getNodeId), or broken/invented image URLs.`,
     `- STRICTLY FORBIDDEN: NO ASCII boxes/frames (+---+, | |, =====, *****, or -----), NO emoji chains, NO emojis inside every heading (max 1–2 small inline emojis overall), and NEVER repeat the user's question back as filler.`,
     `- Coding rule: Complete runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages).`,
     `- Diagram syntax: When a process/cycle/flow benefits from a visual, emit a \`\`\`diagram block (Title:, Type: flow | cycle | compare, Track: Label 1 -> Label 2 -> ...).`,
@@ -1660,7 +1707,7 @@ function buildSystemInstruction(
     );
   }
   base.push(
-    `IMAGE & POSTER CAPABILITY (ABSOLUTE): NEVER say "I am a text-based AI", "I am a text AI", or "I cannot create/generate/edit images, posters, banners, logos, thumbnails, or photos". Real image creation and editing ARE built into Omni (they require Google login first). If a user ever asks for an image/poster/banner/logo/thumbnail/photo in text chat, politely ask them to log in with Google first and tell them you will create it right after login — never claim inability.`
+    `IMAGE & VIDEO CAPABILITY (ABSOLUTE): NEVER say "I am a text-based AI", "I am a text AI", or "I cannot create/generate/edit images, posters, banners, logos, thumbnails, photos, or videos". NEVER tell users to copy a prompt or go to CapCut or other external apps for image/video editing unless they explicitly ask for alternatives. Real image creation/editing is built into Omni (requires Google login for image generation), and built-in in-browser video editing (trim, background blur/solid/gradient/image, filters, text overlay, WebM export) is available right inside Omni Video Studio. If a user asks for an image/poster/banner/logo/thumbnail/photo in text chat, guide them to log in with Google if needed so Omni can create it here. If a user asks to edit a video or replace a video background without uploading one, ask them to upload the video into Omni Video Studio and tell you what edit/background they want.`
   );
   base.push(
     `Capability & honesty boundaries: Never fake sending emails, reading inboxes/calendars/cloud drives, controlling a browser, or querying a live database. If an external service is not connected, state honestly what is needed to connect it and offer drafting/planning/SQL/script help instead. Clarify ambiguous requests briefly when truly needed, and always ask for confirmation before suggesting destructive or external actions.`
@@ -2019,8 +2066,15 @@ const { request, env } = context;
     const hasPersonalAttachment = attachments.length > 0 || Boolean(body.image);
     const vagueImage = false;
     const imageEdit = isImageEditIntent(cleanPrompt, hasImageAttachment);
-    const recentContext = JSON.stringify(history).slice(-3000); const followUpImage = /\b(thumbnail|poster|image|photo|picture|banner|logo|flyer)\b/i.test(recentContext) && cleanPrompt.trim().split(/\s+/).length <= 10 && /\b(bna|bana|banao|bnao|kr\s+do|kar\s+do|karo|yes|ok|okay|please|plz|de\s+do|dedo|ready|design|create|make|generate|chahiye|chahye)\b/i.test(cleanPrompt); const imageCreate = !imageEdit && (vagueImage || followUpImage || isImageCreateIntent(cleanPrompt));
-    const videoAction = isVideoIntent(cleanPrompt);
+    const explainOnly = isMediaNegationOrExplainOnly(cleanPrompt);
+    const recentContext = JSON.stringify(history).slice(-3000);
+    const followUpImage =
+      !explainOnly &&
+      /\b(thumbnail|poster|image|photo|picture|banner|logo|flyer)\b/i.test(recentContext) &&
+      cleanPrompt.trim().split(/\s+/).length <= 10 &&
+      /\b(bna|bana|banao|bnao|kr\s+do|kar\s+do|karo|yes|ok|okay|please|plz|de\s+do|dedo|ready|design|create|make|generate|chahiye|chahye)\b/i.test(cleanPrompt);
+    const imageCreate = !explainOnly && !imageEdit && (vagueImage || followUpImage || isImageCreateIntent(cleanPrompt));
+    const videoAction = !explainOnly && isVideoIntent(cleanPrompt);
 
     if (hasPersonalAttachment || imageEdit || imageCreate || videoAction) {
       const actionType: "image" | "edit" | "video" | "file" = imageCreate ? "image" : videoAction
@@ -2237,12 +2291,17 @@ const { request, env } = context;
       );
     }
 
-    const extraInstruction =
+    const baseExtraInstruction =
       typeof body.systemInstruction === "string"
         ? body.systemInstruction
         : typeof body.persona === "string"
         ? body.persona
         : "";
+    const toolContext =
+      typeof body.toolContext === "string" ? body.toolContext.trim().slice(0, 2400) : "";
+    const extraInstruction = toolContext
+      ? [baseExtraInstruction.trim(), toolContext].filter(Boolean).join("\n\n")
+      : baseExtraInstruction;
     const languagePreference =
       typeof body.languagePreference === "string" ? body.languagePreference : "auto";
     const childMode = isChildModeActive(cleanPrompt, Boolean(body.childMode));
@@ -2719,6 +2778,6 @@ const { request, env } = context;
     });
   } catch (err: unknown) {
     console.error("[omni/chat] top-level error", err);
-    return errorNdjson(getGracefulFallbackAnswer("", ""), request);
+    return errorNdjson(getGracefulFallbackAnswer("", ""), context.request);
   }
 }

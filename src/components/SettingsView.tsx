@@ -20,6 +20,7 @@ import {
   Plug,
   AlertTriangle,
   ExternalLink,
+  Download,
 } from "lucide-react";
 import type {
   AppSettings,
@@ -30,6 +31,7 @@ import type {
   ReminderItem,
   ReminderRecurrence,
   ResponseLength,
+  UserAllowances,
   UserProfile,
   VoiceLang,
   VoiceType,
@@ -41,6 +43,7 @@ import {
   LANGUAGE_OPTIONS,
   OMNI_MODELS,
 } from "../types";
+import { formatAllowanceSummary } from "../utils/allowances";
 import {
   getCloudPlaybackRate,
   getCloudVoiceName,
@@ -87,6 +90,9 @@ interface SettingsViewProps {
   onLogout: () => void;
   onClearHistory: () => void;
   onClose?: () => void;
+  allowances?: UserAllowances | null;
+  isInstalled?: boolean;
+  onInstallOrUninstall?: () => void;
 }
 
 type SettingsTab =
@@ -134,6 +140,9 @@ export function SettingsView({
   onLogout,
   onClearHistory,
   onClose,
+  allowances = null,
+  isInstalled = false,
+  onInstallOrUninstall,
 }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>("general");
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -1381,6 +1390,42 @@ export function SettingsView({
                     </button>
                   )}
                 </div>
+
+                {allowances && (
+                  <div className={rowClass}>
+                    <div className="min-w-0">
+                      <div className="text-sm text-zinc-900 dark:text-zinc-100">
+                        Usage allowances (15h refill)
+                      </div>
+                      <div className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                        {formatAllowanceSummary(allowances)}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {onInstallOrUninstall && (
+                  <div className={rowClass}>
+                    <div className="min-w-0">
+                      <div className="text-sm text-zinc-900 dark:text-zinc-100">
+                        Omni app
+                      </div>
+                      <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                        {isInstalled
+                          ? "Installed on this device"
+                          : "Install Omni as a standalone app"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onInstallOrUninstall}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{isInstalled ? "Uninstall Omni" : "Install Omni"}</span>
+                    </button>
+                  </div>
+                )}
 
                 {user && (
                   <div className={rowClass}>

@@ -47,6 +47,29 @@ interface StoredShare {
   createdAt: number;
 }
 
+const NEW_USER_CREDITS = 10000;
+const REFILL_INTERVAL_MS = 15 * 60 * 60 * 1000;
+const ALLOWANCE_DEFAULTS = { images: 10, video: 4, chat: 200 } as const;
+
+interface StoredAllowances {
+  imagesRemaining: number;
+  imagesLimit: number;
+  videoRemaining: number;
+  videoLimit: number;
+  chatRemaining: number;
+  chatLimit: number;
+  lastRefillAt: number;
+  nextRefillAt: number;
+  source: "local-store";
+}
+
+interface CreditGrantRecord {
+  userId: string;
+  grantKey: string;
+  amount: number;
+  grantedAt: number;
+}
+
 interface OmniStore {
   profiles: Record<string, StoredProfile>;
   projects: Record<string, unknown[]>;
@@ -54,6 +77,8 @@ interface OmniStore {
   library: Record<string, unknown[]>;
   settings: Record<string, unknown>;
   shares: Record<string, StoredShare>;
+  creditGrants: Record<string, CreditGrantRecord>;
+  allowances: Record<string, StoredAllowances>;
 }
 
 const DEFAULT_STORE: OmniStore = {
@@ -63,6 +88,8 @@ const DEFAULT_STORE: OmniStore = {
   library: {},
   settings: {},
   shares: {},
+  creditGrants: {},
+  allowances: {},
 };
 
 function readStore(): OmniStore {
@@ -82,10 +109,50 @@ function readStore(): OmniStore {
       library: parsed.library ?? {},
       settings: parsed.settings ?? {},
       shares: parsed.shares ?? {},
+      creditGrants: parsed.creditGrants ?? {},
+      allowances: parsed.allowances ?? {},
     };
   } catch {
     return structuredClone(DEFAULT_STORE);
   }
+}
+
+function ensureUserAllowances(store: OmniStore, userKey: string, now = Date.now()): StoredAllowances {
+  if (!store.allowances) store.allowances = {};
+  const existing = store.allowances[userKey];
+  if (!existing) {
+    const initial: StoredAllowances = {
+      imagesRemaining: ALLOWANCE_DEFAULTS.images,
+      imagesLimit: ALLOWANCE_DEFAULTS.images,
+      videoRemaining: ALLOWANCE_DEFAULTS.video,
+      videoLimit: ALLOWANCE_DEFAULTS.video,
+      chatRemaining: ALLOWANCE_DEFAULTS.chat,
+      chatLimit: ALLOWANCE_DEFAULTS.chat,
+      lastRefillAt: now,
+      nextRefillAt: now + REFILL_INTERVAL_MS,
+      source: "local-store",
+    };
+    store.allowances[userKey] = initial;
+    return initial;
+  }
+  if (now >= existing.nextRefillAt) {
+    const periods = Math.floor((now - existing.nextRefillAt) / REFILL_INTERVAL_MS) + 1;
+    const nextRefillAt = existing.nextRefillAt + periods * REFILL_INTERVAL_MS;
+    const refreshed: StoredAllowances = {
+      imagesRemaining: ALLOWANCE_DEFAULTS.images,
+      imagesLimit: ALLOWANCE_DEFAULTS.images,
+      videoRemaining: ALLOWANCE_DEFAULTS.video,
+      videoLimit: ALLOWANCE_DEFAULTS.video,
+      chatRemaining: ALLOWANCE_DEFAULTS.chat,
+      chatLimit: ALLOWANCE_DEFAULTS.chat,
+      lastRefillAt: nextRefillAt - REFILL_INTERVAL_MS,
+      nextRefillAt,
+      source: "local-store",
+    };
+    store.allowances[userKey] = refreshed;
+    return refreshed;
+  }
+  return existing;
 }
 
 function writeStore(store: OmniStore): void {
@@ -1104,8 +1171,48 @@ function isPlainImageQuestion(text: string): boolean {
   return true;
 }
 
+function isMediaNegationOrExplainOnly(text: string): boolean {
+  const trimmed = (text || "").trim();
+  if (!trimmed) return false;
+  const n = normalizeSimpleText(trimmed);
+
+  if (
+    /\b(do\s+not|don'?t|dont|never|without)\s+(make|making|generate|generating|create|creating|draw|drawing|design|designing|edit|editing|render|rendering|produce)\b/i.test(n) ||
+    /\b(no|without)\s+(image|images|poster|posters|photo|photos|picture|pictures|banner|logo|thumbnail|video|videos|reel|clip)\b/i.test(n)
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(image|images|tasveer|tasweer|photo|pic|picture|poster|banner|logo|thumbnail|video|reel|clip)\s+(nahi|nahin|nhi|na|mat)\s*(banao|bnao|bana|banani|banana|bna|generate|create|edit|karo|krna|karna)?\b/i.test(n) ||
+    /\b(nahi|nahin|nhi|mat)\s+(banao|bnao|bana\s*do|bana\s*de|generate\s*karo|create\s*karo|edit\s*karo)\b/i.test(n) ||
+    /\b(sirf|just|only)\s+(samjhao|samjha\s*do|batao|bata\s*do|likho|explain|text|guide|steps|describe)\b/i.test(n)
+  ) {
+    return true;
+  }
+
+  if (
+    /(ترتیب\s*سے|صرف\s*سمجھاؤ|صرف\s*بتاؤ|صرف\s*لکھو|(?:تصویر|فوٹو|پوسٹر|بینر|لوگو|تھمب\s*نیل|ویڈیو|ریل)\s*(?:نہ|مت|نہیں)\s*(?:بناؤ|بنانا|بنا\s*دو|بنا\s*دیں|ایڈٹ))/.test(
+      trimmed
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(explain\s+in\s+order|in\s+order\s+(?:how|explain|list|show)|step[\s-]+by[\s-]+step\s+(?:explain|guide|how|tutorial)|explain\s+step[\s-]+by[\s-]+step|tartib\s*se|tarteeb\s*se|how\s+to\s+(?:make|create|design|edit|build)|prompt\s+for|script\s+for|code\s+for|html|css|tutorial\s+steps|steps\s+to|what\s+is|who\s+designed|meaning\s+of|kaise\s+banate|kaise\s+banayein|kaise\s+banaen|kaise\s+edit)\b/i.test(
+      n
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function isImageEditIntent(text: string, hasImageAttachment: boolean): boolean {
   const trimmed = text.trim();
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
   const n = normalizeSimpleText(trimmed);
   const editKeywordsEn =
     /\b(remove\s+(the\s+)?background|replace\s+(the\s+)?background|change\s+(the\s+)?background|swap\s+(the\s+)?background|new\s+background|put\s+.+\s+background|background\s+(remove|replace|change|blur)|bg\s+(remove|change)|beautify|enhance\s+(this\s+)?(photo|image|pic|picture)|retouch|edit\s+(this\s+)?(photo|image|pic|picture)|change\s+(the\s+)?outfit|replace\s+(the\s+)?outfit|change\s+(my|her|his|their)\s+(clothes|dress|shirt|outfit)|restore\s+(this\s+)?(photo|image)|upscale\s+(this\s+)?(photo|image)|colorize\s+(this\s+)?(photo|image))\b/i.test(
@@ -1133,11 +1240,9 @@ const IMAGE_MEDIA_NOUN_PATTERN =
 function isImageCreateIntent(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
-  const n = normalizeSimpleText(trimmed);
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
 
-  if (/\b(how\s+to|prompt\s+for|script|code|html|css|tutorial|what\s+is|who\s+designed|meaning\s+of)\b/i.test(n)) {
-    return false;
-  }
+  const n = normalizeSimpleText(trimmed);
 
   if (
     /[\u0600-\u06FF]/.test(trimmed) &&
@@ -1174,6 +1279,8 @@ function isImageCreateIntent(text: string): boolean {
 
 function isVideoIntent(text: string): boolean {
   const trimmed = text.trim();
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
+  if (isImageCreateIntent(trimmed)) return false;
   const n = normalizeSimpleText(trimmed);
   if (/\b(script|hook|hooks|prompt|prompts|idea|ideas|caption|title|description|how\s+to)\b/i.test(n)) {
     return false;
@@ -1263,12 +1370,12 @@ function getImageErrorReply(latestPrompt: string, status: number, errorStatus: s
   const lang = detectLanguage(latestPrompt);
   const code = status > 0 ? `${status} ${errorStatus}` : errorStatus;
   if (lang === "urdu") {
-    return `اس وقت تصویر نہیں بن سکی (${code})۔ برائے مہربانی تھوڑی دیر بعد دوبارہ کوشش کریں۔`;
+    return `اس وقت امیج پرووائیڈر میں عارضی مسئلہ آیا ہے (${code})۔ آپ کا پرامپٹ محفوظ ہے — اومنی میں دوبارہ کوشش کریں۔`;
   }
   if (lang === "roman-urdu") {
-    return `Is waqt image tayar nahi ho saki (${code}). Meharbani karke thodi der baad dobara koshish karein.`;
+    return `Abhi image provider mein aarzi masla aya hai (${code}). Aap ka prompt mehfooz hai — Omni mein Retry par tap karein.`;
   }
-  return `I couldn't generate or edit that image right now (${code}). Please try again in a moment.`;
+  return `Image generation hit a temporary provider issue (${code}). Your prompt is kept — tap Retry to try again in Omni.`;
 }
 
 function isTranslationRequest(input?: string): boolean {
@@ -1379,7 +1486,7 @@ export function getGracefulFallbackAnswer(prompt?: string, userName?: string): s
     }
     return firstName
       ? `${firstName}, main aap ki baat samajh gaya hoon. Is topic par behtareen aur step-by-step rahnumai ke liye, batayein ke aap kis khas point ya hisse se shuru karna chahte hain?`
-      : "Main aap ki baat samajh گیا hoon. Is topic par behtareen aur step-by-step rahnumai ke liye, batayein ke aap kis khas point ya hisse se shuru karna chahte hain?";
+      : "Main aap ki baat samajh gaya hoon. Is topic par behtareen aur step-by-step rahnumai ke liye, batayein ke aap kis khas point ya hisse se shuru karna chahte hain?";
   }
 
   // English default
@@ -1432,11 +1539,11 @@ function stripContinuationOverlap(alreadyEmitted: string, continuation: string):
 function buildModelCandidates(primaryModel: string): string[] {
   const all = [
     primaryModel,
+    "gemini-flash-lite-latest",
     "gemini-3.5-flash-lite",
-    "gemini-helium",
     "gemini-3.1-flash-lite",
     "gemini-3.5-flash",
-    "gemini-4-hydrogen",
+    "gemini-flash-latest",
   ];
   return Array.from(new Set(all));
 }
@@ -1708,6 +1815,7 @@ function buildSystemInstruction(
     isPlaceQuery?: boolean;
     memoryContext?: string;
     intent?: BrainIntent;
+    toolContext?: string;
   }
 ): string {
   const currentYear = new Date().getFullYear();
@@ -1737,7 +1845,7 @@ function buildSystemInstruction(
     `${lengthRule} End your answer cleanly with the actual content. Do NOT add any closing helper line such as "More detail, or choose a next step:", "Mazeed tafseel chahiye to batayein, ya agla step chunein:", or any equivalent in any language.`,
     `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}. User: ${displayName}.`,
     `Formatting & Presentation:`,
-    `- Clean, readable Markdown on EVERY topic. Never dump raw search citations, internal identifiers (like getNodeId), or broken/invented image URLs.`,
+    `- Clean, executive, well-ordered Markdown on EVERY answer. Use clear \`##\` / \`###\` headings for main sections, numbered lists (\`1.\`, \`2.\`, \`3.\`) for ordered steps, **bold** for key terms only, short readable paragraphs, and Markdown tables when comparing options. Never dump raw search citations, internal identifiers (like getNodeId), or broken/invented image URLs.`,
     `- STRICTLY FORBIDDEN: NO ASCII boxes/frames (+---+, | |, =====, *****, or -----), NO emoji chains, NO emojis inside every heading (max 1–2 small inline emojis overall), and NEVER repeat the user's question back as filler.`,
     `- Coding rule: Complete runnable code inside fenced code blocks with language tags (use \`\`\`html for single-file web apps/pages).`,
     `- Diagram syntax: When a process/cycle/flow benefits from a visual, emit a \`\`\`diagram block (Title:, Type: flow | cycle | compare, Track: Label 1 -> Label 2 -> ...).`,
@@ -1776,13 +1884,16 @@ function buildSystemInstruction(
     );
   }
   lines.push(
-    `IMAGE & POSTER CAPABILITY (ABSOLUTE): NEVER say "I am a text-based AI", "I am a text AI", or "I cannot create/generate/edit images, posters, banners, logos, thumbnails, or photos". Real image creation and editing ARE built into Omni (they require Google login first). If a user ever asks for an image/poster/banner/logo/thumbnail/photo in text chat, politely ask them to log in with Google first and tell them you will create it right after login — never claim inability.`
+    `IMAGE & VIDEO CAPABILITY (ABSOLUTE): NEVER say "I am a text-based AI", "I am a text AI", or "I cannot create/generate/edit images, posters, banners, logos, thumbnails, photos, or videos". NEVER tell users to copy a prompt or go to CapCut or other external apps for image/video editing unless they explicitly ask for alternatives. Real image creation/editing is built into Omni (requires Google login for image generation), and built-in in-browser video editing (trim, background blur/solid/gradient/image, filters, text overlay, WebM export) is available right inside Omni Video Studio. If a user asks for an image/poster/banner/logo/thumbnail/photo in text chat, guide them to log in with Google if needed so Omni can create it here. If a user asks to edit a video or replace a video background without uploading one, ask them to upload the video into Omni Video Studio and tell you what edit/background they want.`
   );
   lines.push(
     `Capability & honesty boundaries: Never fake sending emails, reading inboxes/calendars/cloud drives, controlling a browser, or querying a live database. If an external service is not connected, state honestly what is needed to connect it and offer drafting/planning/SQL/script help instead. Always ask for confirmation before suggesting destructive or external actions.`
   );
   if (options?.intent && options.intent !== "chat") {
     lines.push(`Detected intent for this turn: ${options.intent}. Tailor your response directly to this task.`);
+  }
+  if (options?.toolContext && options.toolContext.trim()) {
+    lines.push(options.toolContext.trim().slice(0, 2400));
   }
   if (options?.memoryContext && options.memoryContext.trim()) {
     lines.push(
@@ -1839,10 +1950,18 @@ async function startServer() {
 
     const cleanEmail = verified.email;
     const store = readStore();
+    if (!store.creditGrants) {
+      store.creditGrants = {};
+    }
     const existing = store.profiles[cleanEmail];
+    const grantKey = `signup:${verified.sub}`;
+    const alreadyGranted = Boolean(store.creditGrants[grantKey]);
+    let isNewUser = false;
+
     const profile: StoredProfile = existing
       ? {
           ...existing,
+          id: existing.id || verified.sub,
           name: verified.name || existing.name,
           avatarUrl: verified.picture || existing.avatarUrl,
         }
@@ -1851,14 +1970,35 @@ async function startServer() {
           name: verified.name,
           email: cleanEmail,
           avatarUrl: verified.picture,
-          credits: 10000,
+          credits: alreadyGranted ? 0 : NEW_USER_CREDITS,
           createdAt: Date.now(),
         };
+
+    // Idempotent one-time signup grant: never duplicates on refresh/re-login/double callbacks
+    if (!existing && !alreadyGranted) {
+      isNewUser = true;
+      store.creditGrants[grantKey] = {
+        userId: verified.sub,
+        grantKey,
+        amount: NEW_USER_CREDITS,
+        grantedAt: Date.now(),
+      };
+    }
+
+    const allowances = ensureUserAllowances(store, cleanEmail);
     store.profiles[cleanEmail] = profile;
     writeStore(store);
 
     res.json({
-      profile,
+      profile: {
+        ...profile,
+        creditSource: "local-store",
+        isNewUser,
+        allowances,
+      },
+      allowances,
+      creditSource: "local-store",
+      isNewUser,
       expiresAt: verified.expMs,
       projects: store.projects[cleanEmail] ?? [],
       chats: store.chats[cleanEmail] ?? [],
@@ -1987,6 +2127,9 @@ async function startServer() {
       responseLength = "balanced",
       memoryContext = "",
       continuationPrefix = "",
+      activeToolId = "",
+      toolContext = "",
+      toolCreditCost = undefined,
     } = req.body ?? {};
 
     const cleanPrompt = String(prompt || message || "").trim();
@@ -2241,6 +2384,7 @@ async function startServer() {
       isPlaceQuery,
       memoryContext: typeof memoryContext === "string" ? memoryContext : "",
       intent: brainIntent,
+      toolContext: typeof toolContext === "string" ? toolContext : "",
     });
     const { model: geminiModel, thinkingLevel } = mapOmniModel(omniModel, cleanPrompt);
 
@@ -2656,7 +2800,16 @@ async function startServer() {
         let newCredits: number | null = null;
         let cost = 0;
         if ((finalClean || cleanContinuationPrefix) && !credited && !cleanContinuationPrefix) {
-          cost = omniModel === "omni-1.2" ? 10 : omniModel === "omni-0.5" ? 3 : 1;
+          const baseCost = omniModel === "omni-1.2" ? 10 : omniModel === "omni-0.5" ? 3 : 1;
+          const requestedToolCost =
+            typeof activeToolId === "string" &&
+            activeToolId.trim().length > 0 &&
+            typeof toolCreditCost === "number" &&
+            Number.isFinite(toolCreditCost) &&
+            toolCreditCost >= 0
+              ? Math.min(500, Math.round(toolCreditCost))
+              : 0;
+          cost = Math.max(baseCost, requestedToolCost);
           credited = true;
           newCredits = deductCredits(userKey, cost);
         }
@@ -2757,7 +2910,7 @@ async function startServer() {
         return;
       }
       res.status(502).json({
-        error: `Could not generate or edit the image right now (${result.status > 0 ? `${result.status} ` : ""}${result.errorStatus}). No credits were deducted.`,
+        error: `Image generation hit a temporary provider issue (${result.status > 0 ? `${result.status} ` : ""}${result.errorStatus}). Your prompt is kept — tap Retry to try again in Omni. No credits were deducted.`,
         creditDeducted: 0,
       });
       return;

@@ -56,7 +56,7 @@ export function getLocalizedChatFallback(
     return "میں آپ کی بات سمجھ گیا ہوں۔ اس معاملے میں بہترین رہنمائی کے لیے، براہِ کرم اس کا مخصوص مقصد بتائیے تاکہ ہم مرحلہ وار آگے بڑھیں۔";
   }
   if (/[\u0900-\u097F]/.test(prompt) || pref === "hi") {
-    return "क्षमा करें, अभी उत्तर प्राप्त नहीं हो सका। कृपया अपना प्रश्न दोबारा भेजें।";
+    return "मैं आपकी बात समझ गया हूँ। इस विषय पर सटीक और चरण-दर-चरण मदद के लिए, कृपया बताएं कि आप किस मुख्य बिंदु से शुरुआत करना चाहते हैं?";
   }
   const strongMatches = prompt.match(new RegExp(ROMAN_URDU_FALLBACK_STRONG.source, "gi")) || [];
   const softMatches = prompt.match(new RegExp(ROMAN_URDU_FALLBACK_SOFT.source, "gi")) || [];

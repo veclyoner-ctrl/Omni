@@ -1,17 +1,36 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Copy,
   Check,
   ExternalLink,
   Printer,
   ArrowUpRight,
+  Search,
+  Sparkles,
+  Film,
+  Image as ImageIcon,
+  Volume2,
+  Calculator,
 } from "lucide-react";
+import {
+  OMNI_BRAIN_CATEGORIES,
+  getOmniBrainStats,
+  searchOmniBrainTools,
+  type OmniBrainTool,
+  type OmniToolCategory,
+} from "../utils/omniBrain";
+import { VideoStudio } from "./VideoStudio";
 
 interface SmartToolsViewProps {
   onAskOmni: (prompt: string) => void;
+  onSelectBrainTool?: (tool: OmniBrainTool) => void;
+  onOpenImages?: () => void;
+  initialTab?: ToolId;
 }
 
 type ToolId =
+  | "brain"
+  | "video"
   | "bmi"
   | "zakat"
   | "percentage"
@@ -21,9 +40,26 @@ type ToolId =
   | "cv"
   | "ai";
 
-export function SmartToolsView({ onAskOmni }: SmartToolsViewProps) {
-  const [active, setActive] = useState<ToolId>("bmi");
+export function SmartToolsView({
+  onAskOmni,
+  onSelectBrainTool,
+  onOpenImages,
+  initialTab = "brain",
+}: SmartToolsViewProps) {
+  const [active, setActive] = useState<ToolId>(initialTab);
   const [copied, setCopied] = useState(false);
+  const [brainQuery, setBrainQuery] = useState("");
+  const [brainCategory, setBrainCategory] = useState<OmniToolCategory | "All">("All");
+
+  const brainStats = useMemo(() => getOmniBrainStats(), []);
+  const filteredBrainTools = useMemo(
+    () => searchOmniBrainTools(brainQuery, brainCategory),
+    [brainQuery, brainCategory]
+  );
+
+  React.useEffect(() => {
+    setActive(initialTab);
+  }, [initialTab]);
 
   // BMI
   const [weightKg, setWeightKg] = useState("70");
@@ -72,6 +108,8 @@ export function SmartToolsView({ onAskOmni }: SmartToolsViewProps) {
   };
 
   const tabs: Array<{ id: ToolId; label: string }> = [
+    { id: "brain", label: `Omni Brain (${brainStats.totalTools})` },
+    { id: "video", label: "Video Studio" },
     { id: "bmi", label: "BMI" },
     { id: "zakat", label: "Zakat" },
     { id: "percentage", label: "Percentage" },
@@ -79,8 +117,28 @@ export function SmartToolsView({ onAskOmni }: SmartToolsViewProps) {
     { id: "units", label: "Tola / Marla" },
     { id: "whatsapp", label: "WhatsApp Link" },
     { id: "cv", label: "CV Builder" },
-    { id: "ai", label: "More AI" },
+    { id: "ai", label: "Quick Prompts" },
   ];
+
+  const handleUseTool = (tool: OmniBrainTool) => {
+    if (tool.executionMode === "local_utility" && tool.localTab) {
+      setActive(tool.localTab as ToolId);
+      return;
+    }
+    if (tool.executionMode === "video_studio") {
+      setActive("video");
+      return;
+    }
+    if (onSelectBrainTool) {
+      onSelectBrainTool(tool);
+      return;
+    }
+    if ((tool.executionMode === "image_create" || tool.executionMode === "image_edit") && onOpenImages) {
+      onOpenImages();
+      return;
+    }
+    onAskOmni(tool.examplePrompt);
+  };
 
   // Computations
   const w = parseFloat(weightKg) || 0;
@@ -162,13 +220,17 @@ export function SmartToolsView({ onAskOmni }: SmartToolsViewProps) {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-        <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
-          Smart Tools
-        </h1>
-        <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 mb-6">
-          Fast calculators, converters, CV builder, and quick AI helpers.
-        </p>
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
+          <div>
+            <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
+              Omni Brain &amp; Smart Tools
+            </h1>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 tabular-nums">
+              {brainStats.totalTools} live tools across {brainStats.categoryCount} categories — plus in-browser Video Studio and calculators.
+            </p>
+          </div>
+        </div>
 
         {/* Tabs */}
         <div className="flex flex-wrap gap-1.5 pb-4 mb-6 border-b border-zinc-200 dark:border-zinc-800">
@@ -187,6 +249,121 @@ export function SmartToolsView({ onAskOmni }: SmartToolsViewProps) {
             </button>
           ))}
         </div>
+
+        {/* Omni Brain 100-Tool Registry */}
+        {active === "brain" && (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={brainQuery}
+                  onChange={(e) => setBrainQuery(e.target.value)}
+                  placeholder="Search all 100 tools (e.g. SEO, logo, SQL, video, Zakat)..."
+                  aria-label="Search Omni Brain tools"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl text-sm border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                />
+              </div>
+              <select
+                value={brainCategory}
+                onChange={(e) => setBrainCategory(e.target.value as OmniToolCategory | "All")}
+                aria-label="Filter tools by category"
+                className="px-3 py-2.5 rounded-xl text-sm border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100"
+              >
+                <option value="All">All categories ({brainStats.totalTools})</option>
+                {OMNI_BRAIN_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat} ({brainStats.byCategory[cat] ?? 0})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+              <span>
+                Showing <strong className="text-zinc-800 dark:text-zinc-200">{filteredBrainTools.length}</strong> of {brainStats.totalTools} tools
+              </span>
+              {(brainQuery || brainCategory !== "All") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBrainQuery("");
+                    setBrainCategory("All");
+                  }}
+                  className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+
+            {filteredBrainTools.length === 0 ? (
+              <div className="py-12 text-center text-sm text-zinc-500 dark:text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl">
+                No tools matched &ldquo;{brainQuery}&rdquo;. Try another keyword or clear filters.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {filteredBrainTools.map((tool) => {
+                  const ModeIcon =
+                    tool.executionMode === "video_studio"
+                      ? Film
+                      : tool.executionMode === "image_create" || tool.executionMode === "image_edit"
+                      ? ImageIcon
+                      : tool.executionMode === "tts"
+                      ? Volume2
+                      : tool.executionMode === "local_utility"
+                      ? Calculator
+                      : Sparkles;
+                  return (
+                    <div
+                      key={tool.id}
+                      className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-4 flex flex-col justify-between gap-3 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                            <ModeIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{tool.category}</span>
+                          </div>
+                          <span className="text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
+                            {tool.creditCost === 0 ? "Free" : `${tool.creditCost} cr`}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mt-1.5">
+                          {tool.name}
+                        </h3>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                          {tool.description}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-2">
+                          Input: {tool.inputHint}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleUseTool(tool)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity cursor-pointer"
+                      >
+                        <span>
+                          {tool.executionMode === "video_studio"
+                            ? "Open Video Studio"
+                            : tool.executionMode === "local_utility"
+                            ? "Open calculator"
+                            : "Use tool"}
+                        </span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* In-Browser Video Studio */}
+        {active === "video" && <VideoStudio />}
 
         {/* BMI */}
         {active === "bmi" && (

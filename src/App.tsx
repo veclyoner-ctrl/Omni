@@ -70,13 +70,22 @@ import {
 import { loadCustomTools, saveCustomTools } from "./utils/connectors";
 import { evaluateSafeMath } from "./utils/dataAnalysis";
 import {
-  buildImageLimitReply,
   clearImageLimit,
   isClientImageIntent,
+  isMediaNegationOrExplainOnly,
   loadImageLimit,
   saveImageLimit,
   type ImageLimitState,
 } from "./utils/imageLimit";
+import {
+  applyRefillIfDue,
+  consumeAllowance,
+  loadAllowances,
+  saveAllowances,
+  type ActiveLimitPill,
+  type AllowancePool,
+  type UserAllowances,
+} from "./utils/allowances";
 import {
   getLocalizedChatFallback,
   streamChatWithRetry,
@@ -86,6 +95,11 @@ import {
   transitionReplyStatus,
   type ReplyStatusState,
 } from "./utils/replyStatus";
+import {
+  buildToolPromptAddon,
+  matchToolByIntent,
+  type OmniBrainTool,
+} from "./utils/omniBrain";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
@@ -162,7 +176,93 @@ function loadValidSession(): StoredSession | null {
   }
 }
 
-export default function App() { const sendLockRef = useRef(false); const lastSendRef = useRef(""); const [installPrompt, setInstallPrompt] = useState<any>(null); const [isInstalled, setIsInstalled] = useState(false); useEffect(() => { const onBip = (e: any) => { e.preventDefault(); setInstallPrompt(e); }; const onInstalled = () => { setIsInstalled(true); setInstallPrompt(null); try { localStorage.setItem("omniInstalled", "1"); } catch {} }; window.addEventListener("beforeinstallprompt", onBip); window.addEventListener("appinstalled", onInstalled); if (window.matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone) { setIsInstalled(true); try { localStorage.setItem("omniInstalled", "1"); } catch {} } else if (localStorage.getItem("omniInstalled") === "1") setIsInstalled(true); if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); return () => { window.removeEventListener("beforeinstallprompt", onBip); window.removeEventListener("appinstalled", onInstalled); }; }, []); const handleInstall = async () => { if (isInstalled) { if (!confirm("Uninstall Omni from this device?")) return; try { localStorage.removeItem("omniInstalled"); if ("serviceWorker" in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((r) => r.unregister())); } if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map((k) => caches.delete(k))); } } catch {} setIsInstalled(false); alert("To finish uninstalling: long-press the Omni app icon and tap Uninstall, or open the Chrome menu and tap Uninstall Omni. You can install it again anytime from here."); return; } if (installPrompt) { installPrompt.prompt(); try { const choice = await installPrompt.userChoice; if (choice && choice.outcome === "accepted") { setIsInstalled(true); localStorage.setItem("omniInstalled", "1"); } } catch {} setInstallPrompt(null); } else { alert("Install Omni: tap the browser menu then Install app / Add to Home screen. Omni works exactly the same after install."); } };
+export default function App() {
+  const sendLockRef = useRef(false);
+  const lastSendRef = useRef("");
+  const [installPrompt, setInstallPrompt] = useState<{
+    prompt: () => Promise<void> | void;
+    userChoice?: Promise<{ outcome: string }>;
+  } | null>(null);
+  const [isInstalled, setIsInstalled] = useState(false);
+
+  useEffect(() => {
+    const onBip = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(
+        e as unknown as {
+          prompt: () => Promise<void> | void;
+          userChoice?: Promise<{ outcome: string }>;
+        }
+      );
+    };
+    const onInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+      try {
+        localStorage.setItem("omniInstalled", "1");
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener("beforeinstallprompt", onBip);
+    window.addEventListener("appinstalled", onInstalled);
+    if (
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (navigator as unknown as { standalone?: boolean }).standalone
+    ) {
+      setIsInstalled(true);
+      try {
+        localStorage.setItem("omniInstalled", "1");
+      } catch {
+        // ignore
+      }
+    } else if (localStorage.getItem("omniInstalled") === "1") {
+      setIsInstalled(true);
+    }
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBip);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  const handleInstall = async () => {
+    if (isInstalled) {
+      try {
+        localStorage.removeItem("omniInstalled");
+        if ("serviceWorker" in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        }
+        if (window.caches) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+      } catch {
+        // ignore
+      }
+      setIsInstalled(false);
+      showToast("To finish uninstalling: open your browser menu and choose Uninstall Omni.");
+      return;
+    }
+    if (installPrompt) {
+      installPrompt.prompt();
+      try {
+        const choice = await installPrompt.userChoice;
+        if (choice && choice.outcome === "accepted") {
+          setIsInstalled(true);
+          localStorage.setItem("omniInstalled", "1");
+        }
+      } catch {
+        // ignore
+      }
+      setInstallPrompt(null);
+    } else {
+      showToast("Install Omni from your browser menu → Install app / Add to Home screen.");
+    }
+  };
   const initialSession = loadValidSession();
   const [user, setUser] = useState<UserProfile | null>(
     () => initialSession?.profile ?? null
@@ -227,20 +327,69 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
   const [imageLimit, setImageLimit] = useState<ImageLimitState | null>(() =>
     loadImageLimit(initialSession?.profile?.email)
   );
+  const [allowances, setAllowances] = useState<UserAllowances>(() =>
+    initialSession?.profile?.allowances
+      ? applyRefillIfDue(initialSession.profile.allowances).state
+      : loadAllowances(initialSession?.profile?.email)
+  );
+  const [activeLimitPill, setActiveLimitPill] = useState<ActiveLimitPill | null>(null);
+  const [activeTool, setActiveTool] = useState<OmniBrainTool | null>(null);
+  const [smartToolsTab, setSmartToolsTab] = useState<"brain" | "video" | "bmi" | "zakat" | "percentage" | "discount" | "units" | "whatsapp" | "cv" | "ai">("brain");
 
-  // Sync per-user image limit state on login/logout
+  // Sync per-user image limit and allowance pools on login/logout
   useEffect(() => {
     setImageLimit(loadImageLimit(user?.email));
-  }, [user?.email]);
+    setAllowances(
+      user?.allowances
+        ? applyRefillIfDue(user.allowances).state
+        : loadAllowances(user?.email)
+    );
+    setActiveLimitPill(null);
+  }, [user?.email, user?.allowances]);
+
+  const persistAllowances = (next: UserAllowances) => {
+    setAllowances(next);
+    saveAllowances(next, user?.email);
+  };
+
+  const tryConsumePool = (pool: AllowancePool): { ok: boolean; limitedUntil: number | null } => {
+    const res = consumeAllowance(allowances, pool, 1, Date.now());
+    persistAllowances(res.state);
+    if (!res.ok && res.limitedUntil) {
+      setActiveLimitPill({ pool, limitedUntil: res.limitedUntil });
+      return { ok: false, limitedUntil: res.limitedUntil };
+    }
+    return { ok: true, limitedUntil: res.limitedUntil };
+  };
+
+  const handleLimitPillExpired = () => {
+    const { state } = applyRefillIfDue(allowances, Date.now());
+    persistAllowances(state);
+    setActiveLimitPill(null);
+  };
+
+  const removeAssistantPlaceholder = (chatId: string, assistantId: string) => {
+    setChats((prev) => {
+      const next = prev.map((c) =>
+        c.id === chatId
+          ? { ...c, messages: c.messages.filter((m) => m.id !== assistantId) }
+          : c
+      );
+      saveJson(STORAGE_KEYS.chats, next);
+      return next;
+    });
+  };
 
   const persistImageLimit = (next: ImageLimitState) => {
     setImageLimit(next);
     saveImageLimit(next, user?.email);
+    setActiveLimitPill({ pool: "images", limitedUntil: next.limitedUntil });
   };
 
   const handleImageLimitExpired = () => {
     clearImageLimit(user?.email);
     setImageLimit(null);
+    handleLimitPillExpired();
   };
 
   // Sync color theme CSS variables and dark class on <html>
@@ -514,8 +663,15 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
       typeof data.expiresAt === "number" && data.expiresAt > Date.now()
         ? data.expiresAt
         : Date.now() + 55 * 60 * 1000;
+    const incomingAllowances: UserAllowances =
+      data.allowances || data.profile.allowances
+        ? applyRefillIfDue(data.allowances || data.profile.allowances).state
+        : loadAllowances(data.profile.email);
+    saveAllowances(incomingAllowances, data.profile.email);
+    setAllowances(incomingAllowances);
     const profile: UserProfile = {
       ...data.profile,
+      allowances: incomingAllowances,
       credits:
         typeof data.profile.credits === "number"
           ? data.profile.credits
@@ -797,7 +953,9 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: "Could not create that image right now. Please try again.",
+          content: "Image generation hit a temporary provider issue. Your prompt is saved below — tap Retry in Omni.",
+          retryImagePrompt: imgPrompt,
+          retryKind: "image",
           showNextStepLine: false,
         }));
         return;
@@ -823,7 +981,7 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
         const limitedUntil =
           typeof data?.limitedUntil === "number"
             ? data.limitedUntil
-            : Date.now() + 24 * 60 * 60 * 1000;
+            : Date.now() + 15 * 60 * 60 * 1000;
         const limitState: ImageLimitState = {
           limitedUntil,
           isEstimated: Boolean(data?.isEstimated ?? true),
@@ -832,19 +990,20 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
           setAt: Date.now(),
         };
         persistImageLimit(limitState);
-        updateAssistantMessage(chatId, assistantId, (m) => ({
-          ...m,
-          statusText: undefined,
-          content: String(data?.error || buildImageLimitReply(limitState, imgPrompt)),
-          showNextStepLine: false,
-        }));
+        // Silent limit UI: no refusal/limit text in chat — ONLY black countdown pill above composer
+        removeAssistantPlaceholder(chatId, assistantId);
         return;
       }
       if (!resp.ok || typeof data.dataUrl !== "string" || !data.dataUrl) {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: String(data.error || "Could not create that image right now. Please try again."),
+          content: String(
+            data.error ||
+              "Image generation hit a temporary provider issue. Your prompt is saved below — tap Retry in Omni."
+          ),
+          retryImagePrompt: imgPrompt,
+          retryKind: "image",
           showNextStepLine: false,
         }));
         return;
@@ -857,6 +1016,8 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
         ...m,
         statusText: undefined,
         content: "",
+        retryImagePrompt: undefined,
+        retryKind: undefined,
         image: {
           dataUrl: data.dataUrl as string,
           mimeType: typeof data.mimeType === "string" ? data.mimeType : "image/png",
@@ -870,7 +1031,9 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
-        content: "Could not create that image right now. Please try again.",
+        content: "Image generation hit a temporary provider issue. Your prompt is saved below — tap Retry in Omni.",
+        retryImagePrompt: imgPrompt,
+        retryKind: "image",
         showNextStepLine: false,
       }));
     }
@@ -910,6 +1073,22 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
       sentAtts.length > 0
     );
 
+    const hasVideoAtt = sentAtts.some(
+      (att) =>
+        (typeof att.mimeType === "string" && att.mimeType.startsWith("video/")) ||
+        att.dataUrl.startsWith("data:video/")
+    );
+    const hasImgAttForBrain = sentAtts.some(
+      (att) =>
+        att.type === "image" ||
+        att.mimeType.startsWith("image/") ||
+        att.dataUrl.startsWith("data:image/")
+    );
+    const resolvedTool =
+      activeTool ?? matchToolByIntent(text, hasImgAttForBrain, hasVideoAtt);
+    const sentActiveTool = activeTool;
+    if (sentActiveTool) setActiveTool(null);
+
     const assistantId = crypto.randomUUID();
     const assistantMsg: ChatMessage = {
       id: assistantId,
@@ -919,6 +1098,8 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
       timestamp: now + 1,
       model: settings.model,
       statusText: replyStatusState.text,
+      toolId: resolvedTool?.id,
+      toolName: resolvedTool?.name,
     };
 
     let updatedChats: ChatThread[];
@@ -1117,6 +1298,54 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
       }
     }
 
+    // Route TTS tool directly to Omni's warm cloud voice
+    if (sentActiveTool?.executionMode === "tts" && text) {
+      speakOmniText(text, {
+        voiceLang: settings.voiceLang,
+        voiceType: settings.voiceType || "default",
+        voiceRate: settings.voiceRate ?? DEFAULT_SETTINGS.voiceRate,
+        voiceRateCustomized: settings.voiceRateCustomized,
+      });
+      updateAssistantMessage(chatId, assistantId, (m) => ({
+        ...m,
+        statusText: undefined,
+        content: `Speaking your text aloud with Omni Cloud Voice:\n\n> ${text}`,
+        showNextStepLine: false,
+      }));
+      sendLockRef.current = false;
+      return;
+    }
+
+    // Route video editing / background replacement straight to in-browser Video Studio
+    // Explicit negation / explain-only ("explain in order", "do not make video", "sirf samjhao") overrides media routing!
+    const explainOnly = isMediaNegationOrExplainOnly(text);
+    const isVideoEditQuery =
+      !explainOnly &&
+      (sentActiveTool?.executionMode === "video_studio" ||
+        (hasVideoAtt &&
+          /\b(edit|trim|cut|filter|overlay|text|blur|replace|remove|background|export|color)\b/i.test(text)) ||
+        (/\b(video|clip|reel)\b/i.test(text) &&
+          /\b(edit|background|blur|replace|remove|trim|cut|overlay|caption|filter)\b/i.test(text)));
+    if (isVideoEditQuery) {
+      const videoCheck = tryConsumePool("video");
+      if (!videoCheck.ok) {
+        removeAssistantPlaceholder(chatId, assistantId);
+        sendLockRef.current = false;
+        return;
+      }
+      updateAssistantMessage(chatId, assistantId, (m) => ({
+        ...m,
+        statusText: undefined,
+        content: hasVideoAtt
+          ? "Ready to edit your video right inside Omni! Open **Omni Video Studio** below to replace or blur the background, trim clips, apply filters, add title text, and export your edited video directly in your browser."
+          : "I can edit and replace video backgrounds right inside Omni! Open **Omni Video Studio** below and upload your video clip — then tell or select the background, trim, filter, or text overlay you want.",
+        videoTool: true,
+        showNextStepLine: false,
+      }));
+      sendLockRef.current = false;
+      return;
+    }
+
     // Attach parsed spreadsheet chart immediately to the assistant message if present
     if (sentCharts.length > 0) {
       updateAssistantMessage(chatId, assistantId, (m) => ({
@@ -1125,27 +1354,33 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
       }));
     }
 
-    // If logged in and image generation limit is currently full, explain limit + remaining time immediately
-    const hasImgAtt = sentAtts.some(
-      (att) =>
-        att.type === "image" ||
-        att.mimeType.startsWith("image/") ||
-        att.dataUrl.startsWith("data:image/")
-    );
-    const activeTokenCheck = overrideToken ?? getValidIdToken();
+    // Silent allowance check: NO written limit/refusal text in chat — ONLY black HH:MM:SS pill above composer
+    const hasImgAtt = hasImgAttForBrain;
+    const isImgIntentNow = !explainOnly && isClientImageIntent(text, hasImgAtt);
     const activeLimit = loadImageLimit(user?.email);
-    if (activeLimit && user && activeTokenCheck && isClientImageIntent(text, hasImgAtt)) {
-      setImageLimit(activeLimit);
-      const limitReply = buildImageLimitReply(activeLimit, text);
-      updateAssistantMessage(chatId, assistantId, (m) => ({
-        ...m,
-        statusText: undefined,
-        content: limitReply,
-        showNextStepLine: false,
-      }));
+    if (activeLimit && user && isImgIntentNow) {
+      persistImageLimit(activeLimit);
+      removeAssistantPlaceholder(chatId, assistantId);
+      sendLockRef.current = false;
       return;
     } else if (!activeLimit && imageLimit) {
       setImageLimit(null);
+    }
+
+    if (isImgIntentNow) {
+      const imgCheck = tryConsumePool("images");
+      if (!imgCheck.ok) {
+        removeAssistantPlaceholder(chatId, assistantId);
+        sendLockRef.current = false;
+        return;
+      }
+    } else {
+      const chatCheck = tryConsumePool("chat");
+      if (!chatCheck.ok) {
+        removeAssistantPlaceholder(chatId, assistantId);
+        sendLockRef.current = false;
+        return;
+      }
     }
 
     setIsStreaming(true);
@@ -1206,6 +1441,9 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
           responseLength: settings.responseLength || "balanced",
           memoryContext: formatMemoriesForPrompt(memories),
           enabledTools: customTools.filter((t) => t.enabled).map((t) => t.name),
+          activeToolId: resolvedTool?.id,
+          toolContext: buildToolPromptAddon(resolvedTool),
+          toolCreditCost: resolvedTool?.creditCost,
           location,
         },
         callbacks: {
@@ -1311,7 +1549,7 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
             const limitedUntil =
               typeof ev.limitedUntil === "number"
                 ? ev.limitedUntil
-                : Date.now() + 24 * 60 * 60 * 1000;
+                : Date.now() + 15 * 60 * 60 * 1000;
             const nextLimit: ImageLimitState = {
               limitedUntil,
               isEstimated: Boolean(ev.isEstimated ?? true),
@@ -1320,13 +1558,8 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
               setAt: Date.now(),
             };
             persistImageLimit(nextLimit);
-            const msgText = ev.message || buildImageLimitReply(nextLimit, text);
-            updateAssistantMessage(chatId, assistantId, (m) => ({
-              ...m,
-              statusText: undefined,
-              content: msgText,
-              showNextStepLine: false,
-            }));
+            // Silent limit UI: no refusal/limit text in chat — ONLY black countdown pill above composer
+            removeAssistantPlaceholder(chatId, assistantId);
           },
           onMcq: (ev) => {
             cancelScheduledDelta();
@@ -1564,6 +1797,9 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
         activeProjectId={activeProjectId}
         onSelectProject={setActiveProjectId}
         user={user}
+        allowances={allowances}
+        isInstalled={isInstalled}
+        onInstallOrUninstall={handleInstall}
         onOpenAuth={() => {
           setAuthReason(undefined);
           setAuthOpen(true);
@@ -1724,6 +1960,10 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
                     onRequireAuth={(reason) => handleRequireAuth(reason)}
                     imageLimit={imageLimit}
                     onImageLimitExpired={handleImageLimitExpired}
+                    activeLimitPill={activeLimitPill}
+                    onLimitPillExpired={handleLimitPillExpired}
+                    activeTool={activeTool}
+                    onClearActiveTool={() => setActiveTool(null)}
                   />
                 </div>
               </div>
@@ -1741,7 +1981,10 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
                   voiceLang={settings.voiceLang}
                   onOpenVoiceCall={() => setVoiceCallOpen(true)}
                   onOpenImages={() => handleNavigate("images")}
-                  onOpenTools={() => handleNavigate("tools")}
+                  onOpenTools={() => {
+                    setSmartToolsTab("brain");
+                    handleNavigate("tools");
+                  }}
                   attachments={attachments}
                   onAddAttachments={(a, charts) => {
                     setAttachments((p) => [...p, ...a].slice(0, 4));
@@ -1755,6 +1998,10 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
                   onRequireAuth={(reason) => handleRequireAuth(reason)}
                   imageLimit={imageLimit}
                   onImageLimitExpired={handleImageLimitExpired}
+                  activeLimitPill={activeLimitPill}
+                  onLimitPillExpired={handleLimitPillExpired}
+                  activeTool={activeTool}
+                  onClearActiveTool={() => setActiveTool(null)}
                 />
               </div>
             </>
@@ -1773,6 +2020,15 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
                   onToggleWorkflowStep={handleToggleChatWorkflowStep}
                   onOpenAuth={(reason) => handleRequireAuth(reason || "Sign in with Google to continue.")}
                   onEditMessage={handleEditMessage}
+                  onRetryImage={(msgId, retryPrompt) => {
+                    if (activeChatId) {
+                      void triggerInlineImage(activeChatId, msgId, retryPrompt);
+                    }
+                  }}
+                  onOpenVideoStudio={() => {
+                    setSmartToolsTab("video");
+                    setActiveView("tools");
+                  }}
                   isStreaming={isStreaming}
                   voiceLang={settings.voiceLang}
                   voiceType={settings.voiceType || "default"}
@@ -1792,7 +2048,10 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
                   voiceLang={settings.voiceLang}
                   onOpenVoiceCall={() => setVoiceCallOpen(true)}
                   onOpenImages={() => handleNavigate("images")}
-                  onOpenTools={() => handleNavigate("tools")}
+                  onOpenTools={() => {
+                    setSmartToolsTab("brain");
+                    handleNavigate("tools");
+                  }}
                   attachments={attachments}
                   onAddAttachments={(a, charts) => {
                     setAttachments((p) => [...p, ...a].slice(0, 4));
@@ -1806,6 +2065,10 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
                   onRequireAuth={(reason) => handleRequireAuth(reason)}
                   imageLimit={imageLimit}
                   onImageLimitExpired={handleImageLimitExpired}
+                  activeLimitPill={activeLimitPill}
+                  onLimitPillExpired={handleLimitPillExpired}
+                  activeTool={activeTool}
+                  onClearActiveTool={() => setActiveTool(null)}
                 />
               </div>
             </>
@@ -1843,6 +2106,10 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
               <PluginsView
                 enabledPlugins={settings.enabledPlugins}
                 onTogglePlugin={handleTogglePlugin}
+                onOpenBrainTools={() => {
+                  setSmartToolsTab("brain");
+                  setActiveView("tools");
+                }}
               />
             ) : (
               <div className="h-full flex flex-col items-center justify-center px-6 text-center">
@@ -1866,6 +2133,14 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
           {activeView === "tools" &&
             (user && idToken ? (
               <SmartToolsView
+                initialTab={smartToolsTab}
+                onOpenImages={() => handleNavigate("images")}
+                onSelectBrainTool={(tool) => {
+                  setActiveTool(tool);
+                  setInput(tool.examplePrompt);
+                  setActiveView("chat");
+                  showToast(`${tool.name} activated`);
+                }}
                 onAskOmni={(prompt) => {
                   setActiveView("chat");
                   handleSend(prompt, []);
@@ -1974,6 +2249,9 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
                 setActiveChatId(null);
               }}
               onClose={() => setActiveView("chat")}
+              allowances={allowances}
+              isInstalled={isInstalled}
+              onInstallOrUninstall={handleInstall}
             />
           )}
 
@@ -2010,7 +2288,7 @@ export default function App() { const sendLockRef = useRef(false); const lastSen
         </div>
       </main>
 
-      {user && (<button onClick={handleInstall} style={{ position: "fixed", top: 64, right: 16, zIndex: 60, background: "#2563eb", color: "#fff", border: "none", borderRadius: 999, padding: "8px 14px", fontWeight: 700, fontSize: 13, boxShadow: "0 4px 14px rgba(0,0,0,.25)", cursor: "pointer" }}>{isInstalled ? "Uninstall Omni" : "Install Omni"}</button>)} {/* Modals */}
+      {/* Modals */}
       <AuthModal
         open={authOpen}
         reason={authReason}

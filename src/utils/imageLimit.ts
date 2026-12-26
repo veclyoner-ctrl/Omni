@@ -130,17 +130,62 @@ export function buildImageLimitReply(state: ImageLimitState, promptText: string)
 }
 
 /**
- * Mirrors backend image/poster/banner/logo/thumbnail/edit intent detection so
- * when image limit is full we respond immediately with the live remaining time.
+ * Detects explicit "explain in order / step-by-step / text-only / do not make image/video"
+ * instructions in English, Roman Urdu, and Urdu script. These ALWAYS override media keywords.
  */
-export function isClientImageIntent(text: string, hasImageAttachment = false): boolean {
+export function isMediaNegationOrExplainOnly(text: string): boolean {
   const trimmed = (text || "").trim();
   if (!trimmed) return false;
   const n = trimmed.toLowerCase().replace(/[^\w\s'-]/g, " ").replace(/\s+/g, " ").trim();
 
-  if (/\b(how\s+to|prompt\s+for|script|code|html|css|tutorial|what\s+is|who\s+designed|meaning\s+of)\b/i.test(n)) {
-    return false;
+  // Explicit English negation of making/generating media
+  if (
+    /\b(do\s+not|don'?t|dont|never|without)\s+(make|making|generate|generating|create|creating|draw|drawing|design|designing|edit|editing|render|rendering|produce)\b/i.test(n) ||
+    /\b(no|without)\s+(image|images|poster|posters|photo|photos|picture|pictures|banner|logo|thumbnail|video|videos|reel|clip)\b/i.test(n)
+  ) {
+    return true;
   }
+
+  // Explicit Roman Urdu negation of making/generating media
+  if (
+    /\b(image|images|tasveer|tasweer|photo|pic|picture|poster|banner|logo|thumbnail|video|reel|clip)\s+(nahi|nahin|nhi|na|mat)\s*(banao|bnao|bana|banani|banana|bna|generate|create|edit|karo|krna|karna)?\b/i.test(n) ||
+    /\b(nahi|nahin|nhi|mat)\s+(banao|bnao|bana\s*do|bana\s*de|generate\s*karo|create\s*karo|edit\s*karo)\b/i.test(n) ||
+    /\b(sirf|just|only)\s+(samjhao|samjha\s*do|batao|bata\s*do|likho|explain|text|guide|steps|describe)\b/i.test(n)
+  ) {
+    return true;
+  }
+
+  // Explicit Urdu script negation / explain-only
+  if (
+    /(ترتیب\s*سے|صرف\s*سمجھاؤ|صرف\s*بتاؤ|صرف\s*لکھو|(?:تصویر|فوٹو|پوسٹر|بینر|لوگو|تھمب\s*نیل|ویڈیو|ریل)\s*(?:نہ|مت|نہیں)\s*(?:بناؤ|بنانا|بنا\s*دو|بنا\s*دیں|ایڈٹ))/.test(
+      trimmed
+    )
+  ) {
+    return true;
+  }
+
+  // Ordered / step-by-step explanation requests
+  if (
+    /\b(explain\s+in\s+order|in\s+order\s+(?:how|explain|list|show)|step[\s-]+by[\s-]+step\s+(?:explain|guide|how|tutorial)|explain\s+step[\s-]+by[\s-]+step|tartib\s*se|tarteeb\s*se|how\s+to\s+(?:make|create|design|edit|build)|prompt\s+for|script\s+for|code\s+for|html|css|tutorial|what\s+is|who\s+designed|meaning\s+of|kaise\s+banate|kaise\s+banayein|kaise\s+banaen|kaise\s+edit)\b/i.test(
+      n
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Mirrors backend image/poster/banner/logo/thumbnail/edit intent detection so
+ * when image limit is full we respond silently with the black countdown pill.
+ */
+export function isClientImageIntent(text: string, hasImageAttachment = false): boolean {
+  const trimmed = (text || "").trim();
+  if (!trimmed) return false;
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
+
+  const n = trimmed.toLowerCase().replace(/[^\w\s'-]/g, " ").replace(/\s+/g, " ").trim();
 
   // Edit intent
   if (
@@ -204,3 +249,29 @@ export function isClientImageIntent(text: string, hasImageAttachment = false): b
 
   return false;
 }
+
+export function isClientVideoIntent(text: string, hasVideoAttachment = false): boolean {
+  const trimmed = (text || "").trim();
+  if (!trimmed) return false;
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
+
+  const n = trimmed.toLowerCase().replace(/[^\w\s'-]/g, " ").replace(/\s+/g, " ").trim();
+  if (
+    hasVideoAttachment &&
+    /\b(edit|trim|cut|filter|overlay|text|blur|replace|remove|background|export|color)\b/i.test(n)
+  ) {
+    return true;
+  }
+  if (
+    /[\u0600-\u06FF]/.test(trimmed) &&
+    /(ویڈیو|ریل)/.test(trimmed) &&
+    /(بناؤ|بنا دو|بنا دیں|ایڈٹ|تبدیل)/.test(trimmed)
+  ) {
+    return true;
+  }
+  return (
+    /\b(create|generate|make|edit|render|trim|cut)\s+(a|an|this|my)?\s*([a-z0-9'-]+\s+){0,4}(video|reel|clip|animation)\b/i.test(n) ||
+    /\b(video|reel|clip)\s+(banao|bnao|bana\s*do|edit\s*karo|edit\s*kro|generate\s*karo|create\s*karo|background\s*(?:blur|replace|remove|change|hatao|badlo|lagao))\b/i.test(n)
+  );
+}
+

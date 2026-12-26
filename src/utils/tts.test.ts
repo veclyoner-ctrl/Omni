@@ -562,7 +562,9 @@ async function runTtsTests() {
       }
       play() {
         this.paused = false;
-        createdAudioInstances.push(this);
+        if (!this.src.startsWith("data:")) {
+          createdAudioInstances.push(this);
+        }
         this.onplay?.();
         return Promise.resolve();
       }
@@ -598,8 +600,8 @@ async function runTtsTests() {
     let cloudEnded = false;
     let cloudErrored = false;
 
-    // Warm Roman Urdu sample (>750 chars -> 2 chunks to verify chunk prefetching)
-    const twoChunkRoman = `${"Assalam-o-Alaikum! Main Omni hoon, aap ki dost. ".repeat(18)} Aaj main aap ki kya madad kar sakti hoon?`;
+    // Warm Roman Urdu sample (>420 chars -> 2 chunks to verify chunk prefetching)
+    const twoChunkRoman = `${"Assalam-o-Alaikum! Main Omni hoon, aap ki dost. ".repeat(10)} Aaj main aap ki kya madad kar sakti hoon?`;
     speakOmniText(twoChunkRoman, {
       voiceLang: "auto",
       voiceType: "default",

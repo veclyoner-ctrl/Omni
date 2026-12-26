@@ -187,36 +187,57 @@
 .omni-prose h2,
 .omni-prose h3,
 .omni-prose h4 {
-  font-weight: 650;
-  letter-spacing: -0.012em;
-  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.32;
   text-wrap: balance;
 }
 .omni-prose h1 {
-  font-size: 1.375rem;
-  margin: 0.25rem 0 0.75rem;
+  font-size: 1.5rem;
+  margin: 0.3rem 0 0.85rem;
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--omni-border);
+  border-bottom: 1.5px solid rgba(37, 99, 235, 0.25);
+  color: #1d4ed8;
+}
+.dark .omni-prose h1 {
+  color: #93c5fd;
+  border-bottom-color: rgba(147, 197, 253, 0.28);
 }
 .omni-prose h2 {
-  font-size: 1.25rem;
-  margin: 1.35rem 0 0.65rem;
+  font-size: 1.3rem;
+  margin: 1.4rem 0 0.7rem;
   padding-bottom: 0.45rem;
   border-bottom: 1px solid var(--omni-border);
+  color: #1e40af;
+}
+.dark .omni-prose h2 {
+  color: #60a5fa;
 }
 .omni-prose h2:first-child {
   margin-top: 0;
 }
 .omni-prose h3 {
-  font-size: 1.05rem;
+  font-size: 1.1rem;
   margin: 1.2rem 0 0.45rem;
+  color: #0f766e;
+}
+.dark .omni-prose h3 {
+  color: #5eead4;
 }
 .omni-prose h4 {
-  font-size: 0.96875rem;
+  font-size: 1rem;
   margin: 0.95rem 0 0.35rem;
+  color: #334155;
+}
+.dark .omni-prose h4 {
+  color: #cbd5e1;
 }
 .omni-prose strong {
   font-weight: 650;
+  color: #1e3a8a;
+}
+.dark .omni-prose strong {
+  color: #bfdbfe;
 }
 .omni-prose ul {
   margin: 0.6rem 0;
@@ -227,7 +248,7 @@
   margin: 0.35rem 0;
 }
 .omni-prose ol {
-  margin: 0.75rem 0;
+  margin: 0.8rem 0;
   padding-inline-start: 0;
   list-style: none;
   counter-reset: omni-step;
@@ -235,25 +256,31 @@
 .omni-prose ol > li {
   position: relative;
   counter-increment: omni-step;
-  padding-inline-start: 2.15rem;
-  margin: 0.65rem 0;
+  padding-inline-start: 2.25rem;
+  margin: 0.7rem 0;
 }
 .omni-prose ol > li::before {
   content: counter(omni-step);
   position: absolute;
   inset-inline-start: 0;
-  top: 0.22rem;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 0.45rem;
-  border: 1px solid rgba(113, 113, 122, 0.28);
-  background: rgba(113, 113, 122, 0.08);
+  top: 0.18rem;
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.76rem;
+  font-weight: 700;
   line-height: 1.5rem;
   text-align: center;
+}
+.dark .omni-prose ol > li::before {
+  border-color: rgba(96, 165, 250, 0.38);
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
 }
 .omni-prose ol ol {
   margin: 0.4rem 0;

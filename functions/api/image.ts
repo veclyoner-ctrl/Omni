@@ -332,7 +332,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
 
   return jsonResponse(
     {
-      error: `Could not generate or edit the image right now (${lastStatus > 0 ? `${lastStatus} ` : ""}${lastErrorStatus}). No credits were deducted.`,
+      error: `Image generation hit a temporary provider issue (${lastStatus > 0 ? `${lastStatus} ` : ""}${lastErrorStatus}). Your prompt is kept — tap Retry to try again in Omni. No credits were deducted.`,
       creditDeducted: 0,
     },
     502,

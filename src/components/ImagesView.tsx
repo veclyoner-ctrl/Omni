@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { Download, Bookmark, Check, Upload, X } from "lucide-react";
+import { Download, Bookmark, Check, Upload, X, RotateCw } from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
 import type { ImageLimitState } from "../utils/imageLimit";
 import { GoogleGIcon } from "./OmniLogo";
@@ -54,6 +54,7 @@ export function ImagesView({
   const [loading, setLoading] = useState(false);
   const [statusText, setStatusText] = useState("");
   const [notice, setNotice] = useState("");
+  const [canRetry, setCanRetry] = useState(false);
   const [result, setResult] = useState<ResultImage | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
@@ -82,6 +83,7 @@ export function ImagesView({
     }
 
     setNotice("");
+    setCanRetry(false);
     setLoading(true);
     setStatusText(mode === "edit" ? "Editing image..." : "Creating image...");
 
@@ -122,7 +124,8 @@ export function ImagesView({
       }
 
       if (!resp) {
-        setNotice("Could not create the image right now. Please try again.");
+        setNotice("Image generation hit a temporary provider issue. Your prompt is kept — tap Retry.");
+        setCanRetry(true);
         return;
       }
       if (resp.status === 401 || data?.loginRequired) {
@@ -141,12 +144,15 @@ export function ImagesView({
           errorStatus: data?.errorStatus != null ? String(data.errorStatus) : undefined,
           setAt: Date.now(),
         });
-        setNotice(String(data?.error || "Image generation limit is currently full. Please try again later."));
+        setNotice(String(data?.error || "Generation hit a temporary provider quota limit. Your prompt is kept — tap Retry later."));
+        setCanRetry(true);
         return;
       }
       if (!resp.ok || typeof data.dataUrl !== "string" || !data.dataUrl) {
-        setNotice(String(data.error || "Could not create the image right now. Please try again."));
+        setNotice(String(data.error || "Image generation hit a temporary provider issue. Your prompt is kept — tap Retry."));
+        setCanRetry(true);
       } else {
+        setCanRetry(false);
         setResult({
           dataUrl: data.dataUrl,
           prompt: String(data.prompt || prompt.trim()),
@@ -158,7 +164,8 @@ export function ImagesView({
         }
       }
     } catch {
-      setNotice("Could not complete the image request right now. Please try again.");
+      setNotice("Image generation hit a temporary provider issue. Your prompt is kept — tap Retry.");
+      setCanRetry(true);
     } finally {
       setLoading(false);
       setStatusText("");
@@ -376,9 +383,19 @@ export function ImagesView({
         </form>
 
         {notice && (
-          <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-3 bg-zinc-50 dark:bg-zinc-900">
-            {notice}
-          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-3 bg-zinc-50 dark:bg-zinc-900">
+            <span>{notice}</span>
+            {canRetry && !loading && (
+              <button
+                type="button"
+                onClick={(e) => void handleGenerate(e as unknown as React.FormEvent)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 shrink-0 cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
         )}
 
         {result && (

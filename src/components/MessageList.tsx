@@ -16,6 +16,8 @@ import {
   ChevronRight,
   KeyRound,
   ImageOff,
+  RotateCw,
+  Film,
 } from "lucide-react";
 import type { Attachment, ChatMessage, VoiceLang, VoiceType, WorkflowTemplate } from "../types";
 import { CodeBlock } from "./CodeBlock";
@@ -36,6 +38,8 @@ interface MessageListProps {
   onToggleWorkflowStep?: (msgId: string, workflowId: string, stepId: string) => void;
   onOpenAuth?: (reason?: string) => void;
   onEditMessage?: (msgId: string, newText: string, preservedAttachments?: Attachment[]) => void;
+  onRetryImage?: (msgId: string, prompt: string) => void;
+  onOpenVideoStudio?: () => void;
   isStreaming?: boolean;
   voiceLang?: VoiceLang;
   voiceType?: VoiceType;
@@ -81,6 +85,34 @@ function SpeakButton({
   voiceRateCustomized?: boolean;
 }) {
   const [speaking, setSpeaking] = useState(false);
+
+  const speakBrowserImmediate = (raw: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setSpeaking(false);
+      return;
+    }
+    try {
+      const plain = raw
+        .replace(/```[\s\S]*?```/g, " ")
+        .replace(/[#*_`~>|]/g, " ")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!plain) {
+        setSpeaking(false);
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(plain);
+      utter.rate = voiceRate || 0.95;
+      utter.onend = () => setSpeaking(false);
+      utter.onerror = () => setSpeaking(false);
+      window.speechSynthesis.speak(utter);
+    } catch {
+      setSpeaking(false);
+    }
+  };
+
   const handle = () => {
     if (speaking) {
       stopOmniSpeech();
@@ -88,21 +120,30 @@ function SpeakButton({
       return;
     }
     setSpeaking(true);
-    speakOmniText(text, {
-      voiceLang,
-      voiceType,
-      voiceRate,
-      voiceRateCustomized,
-      onEnd: () => setSpeaking(false),
-      onCancel: () => setSpeaking(false),
-      onError: () => setSpeaking(false),
-    });
+    try {
+      const started = speakOmniText(text, {
+        voiceLang,
+        voiceType,
+        voiceRate,
+        voiceRateCustomized,
+        onEnd: () => setSpeaking(false),
+        onCancel: () => setSpeaking(false),
+        onError: () => speakBrowserImmediate(text),
+      });
+      if (!started) {
+        speakBrowserImmediate(text);
+      }
+    } catch {
+      speakBrowserImmediate(text);
+    }
   };
+
   return (
     <button
       type="button"
       onClick={handle}
-      aria-label="Read aloud"
+      aria-label={speaking ? "Stop reading aloud" : "Read aloud"}
+      aria-pressed={speaking}
       className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
         speaking
           ? "text-blue-600 bg-blue-50 dark:bg-blue-950/60"
@@ -354,6 +395,8 @@ export function MessageList({
   onToggleWorkflowStep,
   onOpenAuth,
   onEditMessage,
+  onRetryImage,
+  onOpenVideoStudio,
   isStreaming = false,
   voiceLang = "auto",
   voiceType = "default",
@@ -708,6 +751,37 @@ export function MessageList({
                   >
                     <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
                     <span>Continue with Google</span>
+                  </button>
+                </div>
+              )}
+
+              {/* In-app Retry button on temporary media provider failures (never loses prompt) */}
+              {msg.retryImagePrompt && !readOnly && onRetryImage && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onRetryImage(msg.id, msg.retryImagePrompt!)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors cursor-pointer"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    <span>Retry in Omni</span>
+                  </button>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-xs">
+                    Prompt kept: &ldquo;{msg.retryImagePrompt}&rdquo;
+                  </span>
+                </div>
+              )}
+
+              {/* Direct in-app Video Studio button */}
+              {msg.videoTool && !readOnly && onOpenVideoStudio && (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={onOpenVideoStudio}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>Open Omni Video Studio</span>
                   </button>
                 </div>
               )}

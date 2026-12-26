@@ -12,8 +12,10 @@ import {
   Settings,
   LogIn,
   LogOut,
+  Download,
 } from "lucide-react";
-import type { AppView, ChatThread, ProjectItem, UserProfile } from "../types";
+import type { AppView, ChatThread, ProjectItem, UserAllowances, UserProfile } from "../types";
+import { formatAllowanceSummary } from "../utils/allowances";
 import { OmniLogo } from "./OmniLogo";
 
 interface SidebarProps {
@@ -30,6 +32,9 @@ interface SidebarProps {
   activeProjectId: string | null;
   onSelectProject: (id: string | null) => void;
   user: UserProfile | null;
+  allowances?: UserAllowances | null;
+  isInstalled?: boolean;
+  onInstallOrUninstall?: () => void;
   onOpenAuth: () => void;
   onOpenSettings: () => void;
   onLogoutRequest: () => void;
@@ -53,6 +58,9 @@ export function Sidebar({
   activeProjectId,
   onSelectProject,
   user,
+  allowances = null,
+  isInstalled = false,
+  onInstallOrUninstall,
   onOpenAuth,
   onOpenSettings,
   onLogoutRequest,
@@ -320,6 +328,11 @@ export function Sidebar({
                   <div className="text-[11.5px] text-zinc-500 dark:text-zinc-400 truncate">
                     {user.email}
                   </div>
+                  <div className="text-[11px] font-medium text-blue-600 dark:text-blue-400 tabular-nums mt-1.5 leading-snug">
+                    {allowances
+                      ? formatAllowanceSummary(allowances)
+                      : `${(user.credits ?? 0).toLocaleString()} credits available`}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -333,6 +346,20 @@ export function Sidebar({
                   <Settings className="w-4 h-4 text-zinc-500" />
                   <span>Settings</span>
                 </button>
+                {onInstallOrUninstall && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onCloseMobile();
+                      onInstallOrUninstall();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 text-zinc-500" />
+                    <span>{isInstalled ? "Uninstall Omni" : "Install Omni"}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

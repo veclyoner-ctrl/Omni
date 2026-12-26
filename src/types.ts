@@ -1,3 +1,7 @@
+import type { UserAllowances } from "./utils/allowances";
+
+export type { UserAllowances };
+
 export type OmniModelId = "omni-0.1" | "omni-0.5" | "omni-1.2";
 
 export type AppView =
@@ -64,6 +68,9 @@ export interface UserProfile {
   email: string;
   avatarUrl?: string;
   credits: number;
+  creditSource?: "supabase" | "local-store" | "stateless-default";
+  isNewUser?: boolean;
+  allowances?: UserAllowances;
   createdAt: number;
 }
 
@@ -177,6 +184,11 @@ export interface ChatMessage {
   statusText?: string;
   loginRequired?: boolean;
   loginAction?: "image" | "edit" | "video" | "file";
+  retryImagePrompt?: string;
+  retryKind?: "image" | "video";
+  videoTool?: boolean;
+  toolId?: string;
+  toolName?: string;
 }
 
 export interface ChatThread {

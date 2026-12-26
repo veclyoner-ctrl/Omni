@@ -1,13 +1,16 @@
 import React, { useState } from "react";
-import { Search, Check } from "lucide-react";
+import { Search, Check, ArrowUpRight, Sparkles } from "lucide-react";
 import { PLUGIN_CATALOG, PluginIcon } from "./OmniLogo";
+import { getOmniBrainStats } from "../utils/omniBrain";
 
 interface PluginsViewProps {
   enabledPlugins: string[];
   onTogglePlugin: (id: string) => void;
+  onOpenBrainTools?: () => void;
 }
 
-export function PluginsView({ enabledPlugins, onTogglePlugin }: PluginsViewProps) {
+export function PluginsView({ enabledPlugins, onTogglePlugin, onOpenBrainTools }: PluginsViewProps) {
+  const brainStats = getOmniBrainStats();
   const [query, setQuery] = useState("");
 
   const filtered = PLUGIN_CATALOG.filter(
@@ -39,6 +42,30 @@ export function PluginsView({ enabledPlugins, onTogglePlugin }: PluginsViewProps
             />
           </div>
         </div>
+
+        {onOpenBrainTools && (
+          <div className="mb-6 rounded-2xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <Sparkles className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Omni Brain — {brainStats.totalTools} Built-In Tools
+                </div>
+                <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                  Search {brainStats.categoryCount} categories covering writing, coding, research, images, Video Studio, audio, and calculators.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenBrainTools}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 shrink-0 cursor-pointer"
+            >
+              <span>Browse {brainStats.totalTools} tools</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {filtered.map((plugin) => {
