@@ -72,7 +72,7 @@ set search_path = ''
 as $$
 declare
   v_user text := nullif(trim(p_user_id), '');
-  v_created boolean := false;
+  v_created integer := 0;
   v_ent public.omni_entitlements%rowtype;
   v_rooms integer;
 begin
@@ -92,7 +92,7 @@ begin
   get diagnostics v_created = row_count;
 
   insert into public.omni_chat_rooms(user_id,room_number)
-  select v_user, n from generate_series(1,10) as n
+  select v_user, room_number::smallint from generate_series(1,10) as gs(room_number)
   on conflict(user_id,room_number) do nothing;
 
   select * into v_ent from public.omni_entitlements where user_id=v_user;
@@ -137,10 +137,13 @@ begin
   if v_user is null or p_amount is null or p_amount <= 0 then raise exception 'invalid user or amount'; end if;
   if p_pool not in ('images','posters','banners','video','chat_room') then raise exception 'invalid pool'; end if;
   if p_pool = 'chat_room' and p_room_id is null then raise exception 'room_id required'; end if;
+  if p_pool <> 'chat_room' and p_amount <> trunc(p_amount) then raise exception 'media quota amount must be an integer'; end if;
   if p_pool <> 'chat_room' and p_room_id is not null then raise exception 'room_id only applies to chat_room'; end if;
 
-  if p_idempotency_key is not null and exists(select 1 from public.omni_usage_ledger where idempotency_key=p_idempotency_key) then
+  if p_idempotency_key is not null and exists(select 1 from public.omni_usage_ledger where idempotency_key=p_idempotency_key and user_id=v_user and pool=p_pool and delta < 0) then
     return jsonb_build_object('allowed',true,'duplicate',true);
+  elsif p_idempotency_key is not null and exists(select 1 from public.omni_usage_ledger where idempotency_key=p_idempotency_key) then
+    raise exception 'idempotency key already used for a different operation';
   end if;
 
   if p_pool = 'chat_room' then
@@ -204,6 +207,11 @@ declare
   v_remaining numeric;
 begin
   if v_user is null or p_amount is null or p_amount <= 0 then raise exception 'invalid refund'; end if;
+  if p_idempotency_key is not null and exists(select 1 from public.omni_usage_ledger where idempotency_key=p_idempotency_key and user_id=v_user and pool=p_pool and delta > 0) then
+    return jsonb_build_object('refunded',true,'duplicate',true);
+  elsif p_idempotency_key is not null and exists(select 1 from public.omni_usage_ledger where idempotency_key=p_idempotency_key) then
+    raise exception 'idempotency key already used for a different operation';
+  end if;
   if p_pool='chat_room' then
     update public.omni_chat_rooms set credits_remaining=least(1000,credits_remaining+p_amount),updated_at=now()
       where user_id=v_user and id=p_room_id returning credits_remaining into v_remaining;
