@@ -555,8 +555,11 @@ export function createPWAInstallStore(deps?: PWAInstallStoreDeps): PWAInstallSto
 
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker
-        .register("/sw.js", { scope: "/" })
-        .then(() => {
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .then((reg) => {
+          if (reg && typeof reg.update === "function") {
+            reg.update().catch(() => {});
+          }
           updateState({ serviceWorkerReady: true });
         })
         .catch(() => {

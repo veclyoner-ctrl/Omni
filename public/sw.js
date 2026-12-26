@@ -1,9 +1,10 @@
-const CACHE_NAME = "omni-pwa-v2";
+const CACHE_NAME = "omni-pwa-v3";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
   "/offline.html",
   "/manifest.json",
+  "/manifest.webmanifest",
   "/omni-icon.svg",
   "/pwa-192x192.png",
   "/pwa-512x512.png",
@@ -48,6 +49,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (
+    url.pathname === "/sw.js" ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/@vite") ||
     url.pathname.startsWith("/@react-refresh") ||

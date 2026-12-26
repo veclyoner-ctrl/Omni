@@ -19,6 +19,12 @@ import {
   persistInstalledFlag,
   getInitialInstalledState,
 } from "./pwaInstall.ts";
+import {
+  OMNI_CANONICAL_MANIFEST,
+  OMNI_CANONICAL_MANIFEST_JSON,
+} from "./pwaManifest.ts";
+import { onRequestGet as getManifestJson } from "../../functions/manifest.json.ts";
+import { onRequestGet as getManifestWebmanifest } from "../../functions/manifest.webmanifest.ts";
 
 function createMemoryStorage() {
   const map = new Map<string, string>();
@@ -359,12 +365,98 @@ describe("PWA installed state detection, manifest, service worker & early entry 
     const swSrc = fs.readFileSync(path.resolve("public/sw.js"), "utf8");
     assert.match(swSrc, /addEventListener\(["']fetch["']/);
     assert.match(swSrc, /offline\.html/);
+    assert.match(swSrc, /CACHE_NAME\s*=\s*["']omni-pwa-v3["']/);
+    assert.match(swSrc, /skipWaiting\(\)/);
+    assert.match(swSrc, /clients\.claim\(\)/);
+    assert.match(swSrc, /url\.pathname === "\/sw\.js"/);
 
     const mainSrc = fs.readFileSync(path.resolve("src/main.tsx"), "utf8");
     assert.match(mainSrc, /initPWAInstallGlobals\(\)/);
 
     const serverSrc = fs.readFileSync(path.resolve("server.ts"), "utf8");
-    assert.match(serverSrc, /application\/manifest\+json/);
+    assert.match(serverSrc, /OMNI_CANONICAL_MANIFEST_JSON/);
     assert.match(serverSrc, /Service-Worker-Allowed/);
+  });
+
+  it("uses ONE canonical manifest everywhere, with existing public icons and zero stale icon paths", async () => {
+    const html = fs.readFileSync(path.resolve("index.html"), "utf8");
+
+    // 1. Exactly one manifest link in index.html pointing to /manifest.json
+    const manifestLinks = html.match(/<link\b[^>]*rel=["']manifest["'][^>]*>/gi) ?? [];
+    assert.equal(manifestLinks.length, 1);
+    assert.match(manifestLinks[0], /href=["']\/manifest\.json["']/i);
+
+    // 2. index.html icon links exist in public/
+    const headIconMatches = [
+      ...html.matchAll(/<link\b[^>]*rel=["'](?:icon|apple-touch-icon)["'][^>]*href=["']([^"']+)["'][^>]*>/gi),
+    ];
+    assert.ok(headIconMatches.length >= 2);
+    for (const match of headIconMatches) {
+      const assetPath = match[1].replace(/^\/+/, "");
+      assert.ok(
+        fs.existsSync(path.resolve("public", assetPath)),
+        `Missing public icon asset referenced in index.html: ${match[1]}`
+      );
+    }
+
+    // 3. Static manifests in public/ equal the canonical manifest identically
+    const publicJsonRaw = fs.readFileSync(path.resolve("public/manifest.json"), "utf8");
+    const publicWebmanifestRaw = fs.readFileSync(
+      path.resolve("public/manifest.webmanifest"),
+      "utf8"
+    );
+    assert.equal(publicJsonRaw, OMNI_CANONICAL_MANIFEST_JSON);
+    assert.equal(publicWebmanifestRaw, OMNI_CANONICAL_MANIFEST_JSON);
+
+    // 4. Pages Function routes serve identical manifest with application/manifest+json
+    const fnJsonRes = await getManifestJson();
+    const fnWebmanifestRes = await getManifestWebmanifest();
+    assert.equal(fnJsonRes.status, 200);
+    assert.equal(fnWebmanifestRes.status, 200);
+    assert.match(fnJsonRes.headers.get("Content-Type") ?? "", /application\/manifest\+json/i);
+    assert.match(
+      fnWebmanifestRes.headers.get("Content-Type") ?? "",
+      /application\/manifest\+json/i
+    );
+    assert.deepEqual(JSON.parse(await fnJsonRes.text()), OMNI_CANONICAL_MANIFEST);
+    assert.deepEqual(JSON.parse(await fnWebmanifestRes.text()), OMNI_CANONICAL_MANIFEST);
+
+    // 5. Every icon src in the served manifest exists in public/
+    for (const icon of OMNI_CANONICAL_MANIFEST.icons) {
+      const rel = icon.src.replace(/^\/+/, "");
+      assert.ok(
+        fs.existsSync(path.resolve("public", rel)),
+        `Missing public icon file for manifest icon src: ${icon.src}`
+      );
+    }
+
+    // 6. Zero stale icon directory references anywhere in index.html, public/, functions/, server.ts, or src/
+    const staleIconPattern = new RegExp("\\/" + "icons\\/", "i");
+    const filesToCheck: string[] = [
+      path.resolve("index.html"),
+      path.resolve("server.ts"),
+    ];
+    const collectFiles = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          collectFiles(full);
+        } else if (/\.(ts|tsx|js|jsx|html|json|webmanifest|css)$/i.test(entry.name) || entry.name === "_headers") {
+          filesToCheck.push(full);
+        }
+      }
+    };
+    collectFiles(path.resolve("public"));
+    collectFiles(path.resolve("functions"));
+    collectFiles(path.resolve("src"));
+
+    for (const file of filesToCheck) {
+      const content = fs.readFileSync(file, "utf8");
+      assert.equal(
+        staleIconPattern.test(content),
+        false,
+        `Found stale icon directory reference in ${path.relative(process.cwd(), file)}`
+      );
+    }
   });
 });

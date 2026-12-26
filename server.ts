@@ -44,6 +44,10 @@ import {
   isVagueImageRequest,
   isVideoIntent,
 } from "./src/utils/imageLimit.ts";
+import {
+  OMNI_CANONICAL_MANIFEST_JSON,
+  OMNI_MANIFEST_HEADERS,
+} from "./src/utils/pwaManifest.ts";
 
 dotenv.config();
 
@@ -2691,14 +2695,10 @@ async function startServer() {
   };
 
   app.get(["/manifest.json", "/manifest.webmanifest"], (_req, res) => {
-    const file = resolvePublicOrDistAsset("manifest.json");
-    if (!file) {
-      res.status(404).end();
-      return;
+    for (const [header, value] of Object.entries(OMNI_MANIFEST_HEADERS)) {
+      res.setHeader(header, value);
     }
-    res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.sendFile(file);
+    res.status(200).send(OMNI_CANONICAL_MANIFEST_JSON);
   });
 
   app.get("/sw.js", (_req, res) => {
