@@ -23,6 +23,7 @@ import {
   Download,
 } from "lucide-react";
 import { getInstallActionLabel, shouldShowInstallOption } from "../utils/pwaInstall";
+import { CONNECTOR_OFFICIAL_URLS } from "../utils/plugins";
 import type {
   AppSettings,
   ColorTheme,
@@ -874,6 +875,7 @@ export function SettingsView({
                   <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                     {BUILT_IN_CONNECTORS.map((c) => {
                       const enabled = settings.enabledPlugins.includes(c.id);
+                      const officialUrl = CONNECTOR_OFFICIAL_URLS[c.id];
                       return (
                         <div key={c.id} className="p-3.5 bg-white dark:bg-zinc-900/40 space-y-1.5">
                           <div className="flex items-center justify-between gap-3">
@@ -885,11 +887,24 @@ export function SettingsView({
                                 {c.description}
                               </div>
                             </div>
-                            {renderToggle(
-                              enabled,
-                              () => onTogglePlugin(c.id),
-                              `Toggle ${c.name} planning helper`
-                            )}
+                            <div className="flex items-center gap-2 shrink-0">
+                              {officialUrl && (
+                                <a
+                                  href={officialUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                                >
+                                  <span>Connect</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                              {renderToggle(
+                                enabled,
+                                () => onTogglePlugin(c.id),
+                                `Toggle ${c.name} planning helper`
+                              )}
+                            </div>
                           </div>
                           <div className="text-[11px] text-amber-700 dark:text-amber-400 flex items-start gap-1.5 pt-1">
                             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />

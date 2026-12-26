@@ -1,17 +1,24 @@
 import React, { useState } from "react";
-import { Search, Check, ArrowUpRight, Sparkles } from "lucide-react";
+import { Search, Check, ArrowUpRight, ExternalLink, Sparkles } from "lucide-react";
 import { PLUGIN_CATALOG, PluginIcon } from "./OmniLogo";
 import { getOmniBrainStats } from "../utils/omniBrain";
+import { PLUGIN_LOGIN_OPENED_TEXT, getPluginConnectUrl } from "../utils/plugins";
 
 interface PluginsViewProps {
-  enabledPlugins: string[];
-  onTogglePlugin: (id: string) => void;
+  /** Only truly verified OAuth-connected plugin IDs. Never populated by clicking Connect alone. */
+  verifiedPlugins?: string[];
+  onDisconnectPlugin?: (id: string) => void;
   onOpenBrainTools?: () => void;
 }
 
-export function PluginsView({ enabledPlugins, onTogglePlugin, onOpenBrainTools }: PluginsViewProps) {
+export function PluginsView({
+  verifiedPlugins = [],
+  onDisconnectPlugin,
+  onOpenBrainTools,
+}: PluginsViewProps) {
   const brainStats = getOmniBrainStats();
   const [query, setQuery] = useState("");
+  const [loginOpenedMap, setLoginOpenedMap] = useState<Record<string, boolean>>({});
 
   const filtered = PLUGIN_CATALOG.filter(
     (p) =>
@@ -28,7 +35,7 @@ export function PluginsView({ enabledPlugins, onTogglePlugin, onOpenBrainTools }
               Plugins
             </h1>
             <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 tabular-nums">
-              {enabledPlugins.length} of {PLUGIN_CATALOG.length} enabled
+              {verifiedPlugins.length} of {PLUGIN_CATALOG.length} connected
             </p>
           </div>
           <div className="relative w-full sm:w-64">
@@ -41,6 +48,10 @@ export function PluginsView({ enabledPlugins, onTogglePlugin, onOpenBrainTools }
               className="w-full pl-9 pr-3 py-2 rounded-xl text-sm border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
             />
           </div>
+        </div>
+
+        <div className="mb-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-600 dark:text-zinc-400">
+          Clicking <strong>Connect</strong> opens the service&apos;s official login page in a new tab. Omni only shows <strong>Connected</strong> after a verified OAuth callback—never from clicking Connect alone.
         </div>
 
         {onOpenBrainTools && (
@@ -69,11 +80,13 @@ export function PluginsView({ enabledPlugins, onTogglePlugin, onOpenBrainTools }
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {filtered.map((plugin) => {
-            const enabled = enabledPlugins.includes(plugin.id);
+            const isVerifiedConnected = verifiedPlugins.includes(plugin.id);
+            const connectUrl = getPluginConnectUrl(plugin.id) || plugin.connectUrl;
+            const loginOpened = Boolean(loginOpenedMap[plugin.id]);
             return (
               <div
                 key={plugin.id}
-                className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 flex flex-col justify-between gap-4"
+                className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 flex flex-col justify-between gap-3"
               >
                 <div className="flex items-start gap-3">
                   <div
@@ -91,22 +104,48 @@ export function PluginsView({ enabledPlugins, onTogglePlugin, onOpenBrainTools }
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800">
-                  <span className="text-xs text-zinc-400 dark:text-zinc-500">
+                {!isVerifiedConnected && loginOpened && (
+                  <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-400 bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 rounded-lg px-2.5 py-1.5">
+                    {PLUGIN_LOGIN_OPENED_TEXT}
+                  </p>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                  <span className="text-xs text-zinc-400 dark:text-zinc-500 truncate">
                     {plugin.category}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => onTogglePlugin(plugin.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                      enabled
-                        ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                        : "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700"
-                    }`}
-                  >
-                    {enabled && <Check className="w-3.5 h-3.5" />}
-                    <span>{enabled ? "Connected" : "Connect"}</span>
-                  </button>
+
+                  {isVerifiedConnected ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Connected</span>
+                      </span>
+                      {onDisconnectPlugin && (
+                        <button
+                          type="button"
+                          onClick={() => onDisconnectPlugin(plugin.id)}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                        >
+                          Disconnect
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <a
+                      href={connectUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        // Never mark Connected just because Connect was clicked or a tab opened.
+                        setLoginOpenedMap((prev) => ({ ...prev, [plugin.id]: true }));
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors shrink-0"
+                    >
+                      <span>Connect</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                 </div>
               </div>
             );

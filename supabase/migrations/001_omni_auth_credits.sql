@@ -163,6 +163,21 @@ begin
       trim(p_user_id), 10, 10, 4, 4, 200, 200, v_now, v_now + v_interval, v_now
     )
     returning * into v_row;
+  elsif v_row.images_remaining <= 0 and not exists (
+    select 1
+      from public.omni_allowance_ledger l
+     where l.user_id = trim(p_user_id)
+       and l.pool = 'images'
+       and l.delta < 0
+  ) then
+    update public.omni_allowances
+       set images_remaining = 10,
+           images_limit = 10,
+           last_refill_at = v_now,
+           next_refill_at = v_now + v_interval,
+           updated_at = v_now
+     where user_id = trim(p_user_id)
+     returning * into v_row;
   elsif v_now >= v_row.next_refill_at then
     v_periods := floor(extract(epoch from (v_now - v_row.next_refill_at)) / extract(epoch from v_interval))::integer + 1;
     update public.omni_allowances
@@ -172,8 +187,8 @@ begin
            video_limit = 4,
            chat_remaining = 200,
            chat_limit = 200,
-           next_refill_at = v_row.next_refill_at + (v_periods * v_interval),
-           last_refill_at = (v_row.next_refill_at + (v_periods * v_interval)) - v_interval,
+           next_refill_at = least(v_row.next_refill_at + (v_periods * v_interval), v_now + v_interval),
+           last_refill_at = least(v_row.next_refill_at + (v_periods * v_interval), v_now + v_interval) - v_interval,
            updated_at = v_now
      where user_id = trim(p_user_id)
      returning * into v_row;
@@ -188,6 +203,13 @@ begin
       'refill:' || trim(p_user_id) || ':' || extract(epoch from v_row.next_refill_at)::bigint::text
     )
     on conflict (idempotency_key) do nothing;
+  elsif v_row.next_refill_at > v_now + v_interval then
+    update public.omni_allowances
+       set next_refill_at = v_now + v_interval,
+           last_refill_at = least(v_row.last_refill_at, v_now),
+           updated_at = v_now
+     where user_id = trim(p_user_id)
+     returning * into v_row;
   end if;
 
   return query select

@@ -87,6 +87,7 @@ import {
   applyRefillIfDue,
   consumeAllowance,
   loadAllowances,
+  refundAllowance,
   saveAllowances,
   type ActiveLimitPill,
   type AllowancePool,
@@ -357,12 +358,18 @@ export default function App() {
 
   // Sync per-user image limit and allowance pools on login/logout
   useEffect(() => {
-    setImageLimit(loadImageLimit(user?.email));
-    setAllowances(
-      user?.allowances
-        ? applyRefillIfDue(user.allowances).state
-        : loadAllowances(user?.email)
-    );
+    const syncedAllowances = user?.allowances
+      ? applyRefillIfDue(user.allowances).state
+      : loadAllowances(user?.email);
+    setAllowances(syncedAllowances);
+    saveAllowances(syncedAllowances, user?.email);
+    if (syncedAllowances.imagesRemaining > 0 && (syncedAllowances.imagesUsed ?? 0) === 0) {
+      // Never block a new/unused user with a leftover 24h or stale image limit entry
+      clearImageLimit(user?.email);
+      setImageLimit(null);
+    } else {
+      setImageLimit(loadImageLimit(user?.email));
+    }
     setActiveLimitPill(null);
   }, [user?.email, user?.allowances]);
 
@@ -997,10 +1004,11 @@ export default function App() {
         return;
       }
       if (resp.status === 429 || data?.imageLimited) {
+        const maxUntil = Date.now() + 15 * 60 * 60 * 1000;
         const limitedUntil =
-          typeof data?.limitedUntil === "number"
-            ? data.limitedUntil
-            : Date.now() + 15 * 60 * 60 * 1000;
+          typeof data?.limitedUntil === "number" && Number.isFinite(data.limitedUntil)
+            ? Math.min(data.limitedUntil, maxUntil)
+            : maxUntil;
         const limitState: ImageLimitState = {
           limitedUntil,
           isEstimated: Boolean(data?.isEstimated ?? true),
@@ -1377,7 +1385,10 @@ export default function App() {
     const hasImgAtt = hasImgAttForBrain;
     const isImgIntentNow = !explainOnly && isClientImageIntent(text, hasImgAtt);
     const activeLimit = loadImageLimit(user?.email);
-    if (activeLimit && user && isImgIntentNow) {
+    if (allowances.imagesRemaining > 0 && (allowances.imagesUsed ?? 0) === 0 && activeLimit) {
+      clearImageLimit(user?.email);
+      setImageLimit(null);
+    } else if (activeLimit && user && isImgIntentNow && allowances.imagesRemaining <= 0) {
       persistImageLimit(activeLimit);
       removeAssistantPlaceholder(chatId, assistantId);
       sendLockRef.current = false;
@@ -1565,10 +1576,19 @@ export default function App() {
           onImageLimit: (ev) => {
             cancelScheduledDelta();
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
+            const maxUntil = Date.now() + 15 * 60 * 60 * 1000;
             const limitedUntil =
-              typeof ev.limitedUntil === "number"
-                ? ev.limitedUntil
-                : Date.now() + 15 * 60 * 60 * 1000;
+              typeof ev.limitedUntil === "number" && Number.isFinite(ev.limitedUntil)
+                ? Math.min(ev.limitedUntil, maxUntil)
+                : maxUntil;
+            if (isImgIntentNow) {
+              // Do not penalize the user's allowance pool on an upstream provider 429
+              setAllowances((prev) => {
+                const refunded = refundAllowance(prev, "images", 1, Date.now());
+                saveAllowances(refunded, user?.email);
+                return refunded;
+              });
+            }
             const nextLimit: ImageLimitState = {
               limitedUntil,
               isEstimated: Boolean(ev.isEstimated ?? true),
@@ -2127,8 +2147,7 @@ export default function App() {
           {activeView === "plugins" &&
             (user && idToken ? (
               <PluginsView
-                enabledPlugins={settings.enabledPlugins}
-                onTogglePlugin={handleTogglePlugin}
+                verifiedPlugins={[]}
                 onOpenBrainTools={() => {
                   setSmartToolsTab("brain");
                   setActiveView("tools");

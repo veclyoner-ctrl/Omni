@@ -149,16 +149,31 @@ async function ensureSupabaseAllowances(
       const parsedLast = row.last_refill_at ? Date.parse(row.last_refill_at) : now;
       const parsedNext = row.next_refill_at ? Date.parse(row.next_refill_at) : now + REFILL_INTERVAL_MS;
       const parsedCreated = row.created_at ? Date.parse(row.created_at) : now;
+      const safeNext = Number.isFinite(parsedNext)
+        ? Math.min(parsedNext, now + REFILL_INTERVAL_MS)
+        : now + REFILL_INTERVAL_MS;
+      const safeLast = Number.isFinite(parsedLast) ? Math.min(parsedLast, now) : now;
+      const isNewUser = Boolean(row.is_new_user);
+      const imagesRemaining =
+        isNewUser && row.images_remaining <= 0
+          ? NEW_USER_ALLOWANCE_DEFAULTS.imagesLimit
+          : Math.max(
+              0,
+              Math.min(
+                row.images_limit ?? NEW_USER_ALLOWANCE_DEFAULTS.imagesLimit,
+                Math.floor(row.images_remaining)
+              )
+            );
       return {
         allowances: {
-          imagesRemaining: row.images_remaining,
+          imagesRemaining,
           imagesLimit: row.images_limit ?? NEW_USER_ALLOWANCE_DEFAULTS.imagesLimit,
           videoRemaining: row.video_remaining ?? NEW_USER_ALLOWANCE_DEFAULTS.videoLimit,
           videoLimit: row.video_limit ?? NEW_USER_ALLOWANCE_DEFAULTS.videoLimit,
           chatRemaining: row.chat_remaining ?? NEW_USER_ALLOWANCE_DEFAULTS.chatLimit,
           chatLimit: row.chat_limit ?? NEW_USER_ALLOWANCE_DEFAULTS.chatLimit,
-          lastRefillAt: Number.isFinite(parsedLast) ? parsedLast : now,
-          nextRefillAt: Number.isFinite(parsedNext) ? parsedNext : now + REFILL_INTERVAL_MS,
+          lastRefillAt: safeLast,
+          nextRefillAt: safeNext,
           source: "supabase",
         },
         isNewUser: Boolean(row.is_new_user),

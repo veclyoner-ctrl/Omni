@@ -1146,8 +1146,8 @@ export function parseImageRetryInfo(
   rawText: string
 ): { retryAfterMs: number; isEstimated: boolean } {
   const MIN_MS = 10 * 1000;
-  const MAX_MS = 7 * 24 * 60 * 60 * 1000;
-  const DEFAULT_EST_MS = 24 * 60 * 60 * 1000;
+  const MAX_MS = 15 * 60 * 60 * 1000;
+  const DEFAULT_EST_MS = 15 * 60 * 1000;
 
   if (retryAfterHeader && retryAfterHeader.trim()) {
     const val = retryAfterHeader.trim();
@@ -1209,16 +1209,16 @@ export function buildImageLimitErrorReply(
 
   if (lang === "urdu") {
     return isEstimated
-      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (24 گھنٹے تک) کے بعد دوبارہ کوشش کریں۔`
+      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (زیادہ سے زیادہ 15 گھنٹے) کے بعد دوبارہ کوشش کریں۔`
       : `ابھی امیج کی حد مکمل ہے — برائے مہربانی ${pillTime} کے بعد دوبارہ کوشش کریں۔`;
   }
   if (lang === "roman-urdu") {
     return isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (up to 24 hours) ke baad dobara koshish karein.`
+      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 15 hours) ke baad dobara koshish karein.`
       : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
   }
   return isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (up to 24h estimate).`
+    ? `Your image limit is full for now — please try again around ${pillTime} (15-hour refill cycle).`
     : `Your image limit is full for now — please try again at ${pillTime}.`;
 }
 

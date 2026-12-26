@@ -6,6 +6,8 @@ export interface ImageLimitState {
   setAt: number;
 }
 
+export const MAX_IMAGE_COOLDOWN_MS = 15 * 60 * 60 * 1000;
+
 const STORAGE_PREFIX = "omni_image_limit_v1:";
 
 export function getImageLimitStorageKey(userEmail?: string | null): string {
@@ -13,37 +15,55 @@ export function getImageLimitStorageKey(userEmail?: string | null): string {
   return `${STORAGE_PREFIX}${scope}`;
 }
 
-export function loadImageLimit(userEmail?: string | null): ImageLimitState | null {
+export function loadImageLimit(
+  userEmail?: string | null,
+  now = Date.now()
+): ImageLimitState | null {
   if (typeof localStorage === "undefined") return null;
   try {
     const key = getImageLimitStorageKey(userEmail);
     const raw = localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ImageLimitState>;
+    const reasonText = typeof parsed?.reason === "string" ? parsed.reason : "";
+    const isLegacy24hBug =
+      /24\s*(?:hours?|hrs?|h)\b|24\s*گھنٹے/i.test(reasonText) ||
+      (typeof parsed?.limitedUntil === "number" &&
+        Number.isFinite(parsed.limitedUntil) &&
+        parsed.limitedUntil - now > MAX_IMAGE_COOLDOWN_MS);
     if (
       typeof parsed?.limitedUntil !== "number" ||
       !Number.isFinite(parsed.limitedUntil) ||
-      Date.now() >= parsed.limitedUntil
+      now >= parsed.limitedUntil ||
+      isLegacy24hBug
     ) {
       localStorage.removeItem(key);
       return null;
     }
     return {
-      limitedUntil: parsed.limitedUntil,
+      limitedUntil: Math.min(parsed.limitedUntil, now + MAX_IMAGE_COOLDOWN_MS),
       isEstimated: Boolean(parsed.isEstimated),
-      reason: typeof parsed.reason === "string" ? parsed.reason : undefined,
+      reason: reasonText || undefined,
       errorStatus: typeof parsed.errorStatus === "string" ? parsed.errorStatus : undefined,
-      setAt: typeof parsed.setAt === "number" ? parsed.setAt : Date.now(),
+      setAt: typeof parsed.setAt === "number" && Number.isFinite(parsed.setAt) ? parsed.setAt : now,
     };
   } catch {
     return null;
   }
 }
 
-export function saveImageLimit(state: ImageLimitState, userEmail?: string | null): void {
+export function saveImageLimit(
+  state: ImageLimitState,
+  userEmail?: string | null,
+  now = Date.now()
+): void {
   if (typeof localStorage === "undefined") return;
   try {
-    localStorage.setItem(getImageLimitStorageKey(userEmail), JSON.stringify(state));
+    const capped: ImageLimitState = {
+      ...state,
+      limitedUntil: Math.min(state.limitedUntil, now + MAX_IMAGE_COOLDOWN_MS),
+    };
+    localStorage.setItem(getImageLimitStorageKey(userEmail), JSON.stringify(capped));
   } catch {
     // ignore storage quota errors
   }
@@ -59,7 +79,7 @@ export function clearImageLimit(userEmail?: string | null): void {
 }
 
 export function formatCountdown(remainingMs: number): { hhmmss: string; minutesLeft: number } {
-  const safeMs = Math.max(0, remainingMs);
+  const safeMs = Math.min(MAX_IMAGE_COOLDOWN_MS, Math.max(0, remainingMs));
   const totalSec = Math.ceil(safeMs / 1000);
   const hours = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
@@ -116,16 +136,16 @@ export function buildImageLimitReply(state: ImageLimitState, promptText: string)
 
   if (lang === "urdu") {
     return state.isEstimated
-      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (24 گھنٹے تک) کے بعد دوبارہ کوشش کریں۔`
+      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (زیادہ سے زیادہ 15 گھنٹے) کے بعد دوبارہ کوشش کریں۔`
       : `ابھی امیج کی حد مکمل ہے — برائے مہربانی ${pillTime} کے بعد دوبارہ کوشش کریں۔`;
   }
   if (lang === "roman-urdu") {
     return state.isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (up to 24 hours) ke baad dobara koshish karein.`
+      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 15 hours) ke baad dobara koshish karein.`
       : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
   }
   return state.isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (up to 24h estimate).`
+    ? `Your image limit is full for now — please try again around ${pillTime} (15-hour refill cycle).`
     : `Your image limit is full for now — please try again at ${pillTime}.`;
 }
 

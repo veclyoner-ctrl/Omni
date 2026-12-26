@@ -120,24 +120,34 @@ function readStore(): OmniStore {
 function ensureUserAllowances(store: OmniStore, userKey: string, now = Date.now()): StoredAllowances {
   if (!store.allowances) store.allowances = {};
   const existing = store.allowances[userKey];
-  if (!existing) {
-    const initial: StoredAllowances = {
-      imagesRemaining: ALLOWANCE_DEFAULTS.images,
-      imagesLimit: ALLOWANCE_DEFAULTS.images,
-      videoRemaining: ALLOWANCE_DEFAULTS.video,
-      videoLimit: ALLOWANCE_DEFAULTS.video,
-      chatRemaining: ALLOWANCE_DEFAULTS.chat,
-      chatLimit: ALLOWANCE_DEFAULTS.chat,
-      lastRefillAt: now,
-      nextRefillAt: now + REFILL_INTERVAL_MS,
-      source: "local-store",
-    };
+  const makeFresh = (): StoredAllowances => ({
+    imagesRemaining: ALLOWANCE_DEFAULTS.images,
+    imagesLimit: ALLOWANCE_DEFAULTS.images,
+    videoRemaining: ALLOWANCE_DEFAULTS.video,
+    videoLimit: ALLOWANCE_DEFAULTS.video,
+    chatRemaining: ALLOWANCE_DEFAULTS.chat,
+    chatLimit: ALLOWANCE_DEFAULTS.chat,
+    lastRefillAt: now,
+    nextRefillAt: now + REFILL_INTERVAL_MS,
+    source: "local-store",
+  });
+  if (
+    !existing ||
+    typeof existing !== "object" ||
+    typeof existing.imagesRemaining !== "number" ||
+    !Number.isFinite(existing.imagesRemaining)
+  ) {
+    const initial = makeFresh();
     store.allowances[userKey] = initial;
     return initial;
   }
-  if (now >= existing.nextRefillAt) {
-    const periods = Math.floor((now - existing.nextRefillAt) / REFILL_INTERVAL_MS) + 1;
-    const nextRefillAt = existing.nextRefillAt + periods * REFILL_INTERVAL_MS;
+  const safeNext =
+    typeof existing.nextRefillAt === "number" && Number.isFinite(existing.nextRefillAt)
+      ? Math.min(existing.nextRefillAt, now + REFILL_INTERVAL_MS)
+      : now + REFILL_INTERVAL_MS;
+  if (now >= safeNext) {
+    const periods = Math.floor((now - safeNext) / REFILL_INTERVAL_MS) + 1;
+    const nextRefillAt = Math.min(safeNext + periods * REFILL_INTERVAL_MS, now + REFILL_INTERVAL_MS);
     const refreshed: StoredAllowances = {
       imagesRemaining: ALLOWANCE_DEFAULTS.images,
       imagesLimit: ALLOWANCE_DEFAULTS.images,
@@ -152,7 +162,33 @@ function ensureUserAllowances(store: OmniStore, userKey: string, now = Date.now(
     store.allowances[userKey] = refreshed;
     return refreshed;
   }
-  return existing;
+  const normalized: StoredAllowances = {
+    imagesRemaining:
+      existing.imagesRemaining <= 0 &&
+      existing.videoRemaining === ALLOWANCE_DEFAULTS.video &&
+      existing.chatRemaining === ALLOWANCE_DEFAULTS.chat
+        ? ALLOWANCE_DEFAULTS.images
+        : Math.max(0, Math.min(ALLOWANCE_DEFAULTS.images, Math.floor(existing.imagesRemaining))),
+    imagesLimit: ALLOWANCE_DEFAULTS.images,
+    videoRemaining:
+      typeof existing.videoRemaining === "number" && Number.isFinite(existing.videoRemaining)
+        ? Math.max(0, Math.min(ALLOWANCE_DEFAULTS.video, Math.floor(existing.videoRemaining)))
+        : ALLOWANCE_DEFAULTS.video,
+    videoLimit: ALLOWANCE_DEFAULTS.video,
+    chatRemaining:
+      typeof existing.chatRemaining === "number" && Number.isFinite(existing.chatRemaining)
+        ? Math.max(0, Math.min(ALLOWANCE_DEFAULTS.chat, Math.floor(existing.chatRemaining)))
+        : ALLOWANCE_DEFAULTS.chat,
+    chatLimit: ALLOWANCE_DEFAULTS.chat,
+    lastRefillAt:
+      typeof existing.lastRefillAt === "number" && Number.isFinite(existing.lastRefillAt)
+        ? Math.min(existing.lastRefillAt, now)
+        : now,
+    nextRefillAt: safeNext,
+    source: "local-store",
+  };
+  store.allowances[userKey] = normalized;
+  return normalized;
 }
 
 function writeStore(store: OmniStore): void {
@@ -285,8 +321,8 @@ function parseImageRetryInfo(
   rawText: string
 ): { retryAfterMs: number; isEstimated: boolean } {
   const MIN_MS = 10 * 1000;
-  const MAX_MS = 7 * 24 * 60 * 60 * 1000;
-  const DEFAULT_EST_MS = 24 * 60 * 60 * 1000;
+  const MAX_MS = 15 * 60 * 60 * 1000;
+  const DEFAULT_EST_MS = 15 * 60 * 1000;
 
   if (retryAfterHeader && retryAfterHeader.trim()) {
     const val = retryAfterHeader.trim();
@@ -1353,16 +1389,16 @@ function buildImageLimitErrorReply(
   const lang = detectLanguage(latestPrompt);
   if (lang === "urdu") {
     return isEstimated
-      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (24 گھنٹے تک) کے بعد دوبارہ کوشش کریں۔`
+      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (زیادہ سے زیادہ 15 گھنٹے) کے بعد دوبارہ کوشش کریں۔`
       : `ابھی امیج کی حد مکمل ہے — برائے مہربانی ${pillTime} کے بعد دوبارہ کوشش کریں۔`;
   }
   if (lang === "roman-urdu") {
     return isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (up to 24 hours) ke baad dobara koshish karein.`
+      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 15 hours) ke baad dobara koshish karein.`
       : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
   }
   return isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (up to 24h estimate).`
+    ? `Your image limit is full for now — please try again around ${pillTime} (15-hour refill cycle).`
     : `Your image limit is full for now — please try again at ${pillTime}.`;
 }
 

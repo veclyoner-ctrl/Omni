@@ -1,4 +1,5 @@
 import React, { useId } from "react";
+import { PLUGIN_CONNECT_URLS } from "../utils/plugins";
 import {
   Database,
   Github,
@@ -99,6 +100,7 @@ export interface PluginMeta {
   description: string;
   color: string;
   bgClass: string;
+  connectUrl: string;
 }
 
 export const PLUGIN_CATALOG: PluginMeta[] = [
@@ -109,6 +111,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Sync tables, auth users, and storage buckets.",
     color: "#3ECF8E",
     bgClass: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
+    connectUrl: PLUGIN_CONNECT_URLS.supabase,
   },
   {
     id: "github",
@@ -117,6 +120,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Browse repos, issues, and review pull requests.",
     color: "#181717",
     bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
+    connectUrl: PLUGIN_CONNECT_URLS.github,
   },
   {
     id: "google-ai-studio",
@@ -125,6 +129,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Connect prompts, schemas, and project assets.",
     color: "#4285F4",
     bgClass: "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS["google-ai-studio"],
   },
   {
     id: "gemini",
@@ -133,6 +138,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Optional external model workflow connector.",
     color: "#3B82F6",
     bgClass: "bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS.gemini,
   },
   {
     id: "chatgpt",
@@ -141,6 +147,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Import exported chats and prompt templates.",
     color: "#10A37F",
     bgClass: "bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-400",
+    connectUrl: PLUGIN_CONNECT_URLS.chatgpt,
   },
   {
     id: "claude",
@@ -149,6 +156,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Import saved notes and structured documents.",
     color: "#D97706",
     bgClass: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
+    connectUrl: PLUGIN_CONNECT_URLS.claude,
   },
   {
     id: "drive",
@@ -157,6 +165,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Read docs, spreadsheets, and shared folders.",
     color: "#0F9D58",
     bgClass: "bg-green-50 text-green-600 dark:bg-green-950/60 dark:text-green-400",
+    connectUrl: PLUGIN_CONNECT_URLS.drive,
   },
   {
     id: "gmail",
@@ -165,6 +174,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Summarize threads and draft quick replies.",
     color: "#EA4335",
     bgClass: "bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400",
+    connectUrl: PLUGIN_CONNECT_URLS.gmail,
   },
   {
     id: "calendar",
@@ -173,6 +183,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Check daily events and schedule reminders.",
     color: "#2563EB",
     bgClass: "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.calendar,
   },
   {
     id: "firebase",
@@ -181,6 +192,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Inspect Firestore rules, hosting, and auth.",
     color: "#F59E0B",
     bgClass: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
+    connectUrl: PLUGIN_CONNECT_URLS.firebase,
   },
   {
     id: "vercel",
@@ -189,6 +201,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Track deployments and preview links.",
     color: "#000000",
     bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
+    connectUrl: PLUGIN_CONNECT_URLS.vercel,
   },
   {
     id: "notion",
@@ -197,6 +210,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Search wiki pages and update task boards.",
     color: "#111827",
     bgClass: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100",
+    connectUrl: PLUGIN_CONNECT_URLS.notion,
   },
   {
     id: "youtube",
@@ -205,6 +219,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Draft scripts, chapters, and video titles.",
     color: "#FF0000",
     bgClass: "bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400",
+    connectUrl: PLUGIN_CONNECT_URLS.youtube,
   },
   {
     id: "whatsapp",
@@ -213,6 +228,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Generate instant chat links and broadcast copy.",
     color: "#25D366",
     bgClass: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
+    connectUrl: PLUGIN_CONNECT_URLS.whatsapp,
   },
   {
     id: "stripe",
@@ -221,6 +237,7 @@ export const PLUGIN_CATALOG: PluginMeta[] = [
     description: "Format invoices, links, and revenue summaries.",
     color: "#635BFF",
     bgClass: "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400",
+    connectUrl: PLUGIN_CONNECT_URLS.stripe,
   },
 ];
 

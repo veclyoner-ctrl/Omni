@@ -390,7 +390,10 @@ export function ComposerBar({
 
       {/* Small black pill above Ask Omni box: ONLY the ticking refill countdown HH:MM:SS (no visible words) */}
       {activePillUntil && nowTick < activePillUntil && (() => {
-        const remainingMs = Math.max(0, activePillUntil - nowTick);
+        const remainingMs = Math.min(
+          15 * 60 * 60 * 1000,
+          Math.max(0, activePillUntil - nowTick)
+        );
         const { hhmmss } = formatCountdown(remainingMs);
         const returnFull = formatReturnTime(activePillUntil);
         const poolLabel =

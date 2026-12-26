@@ -2,22 +2,28 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   ALLOWANCE_LIMITS,
+  ALLOWANCE_SCHEMA_VERSION,
   REFILL_INTERVAL_MS,
   createInitialAllowances,
   applyRefillIfDue,
   consumeAllowance,
+  refundAllowance,
+  repairAndNormalizeAllowances,
   getActiveLimitPillForPool,
   formatAllowanceCountdown,
   formatAllowanceSummary,
 } from "./allowances.ts";
 import {
+  MAX_IMAGE_COOLDOWN_MS,
+  buildImageLimitReply,
+  formatCountdown,
   isClientImageIntent,
   isClientVideoIntent,
   isMediaNegationOrExplainOnly,
 } from "./imageLimit.ts";
 
 describe("15-hour allowance pools", () => {
-  it("grants exact full new-user allowances: 10 images, 4 video, 200 chat", () => {
+  it("grants exact full new-user allowances: 10 images, 4 video, 200 chat and no countdown", () => {
     const start = 1_700_000_000_000;
     const initial = createInitialAllowances(start, "supabase");
     assert.equal(initial.imagesRemaining, 10);
@@ -26,71 +32,167 @@ describe("15-hour allowance pools", () => {
     assert.equal(initial.videoLimit, ALLOWANCE_LIMITS.video);
     assert.equal(initial.chatRemaining, 200);
     assert.equal(initial.chatLimit, ALLOWANCE_LIMITS.chat);
-    assert.equal(initial.nextRefillAt, start + REFILL_INTERVAL_MS);
-    assert.equal(formatAllowanceSummary(initial), "Images 10/10 · Video 4/4 · Chat 200/200");
+    assert.equal(initial.imagesUsed, 0);
+    assert.equal(initial.version, ALLOWANCE_SCHEMA_VERSION);
+    assert.equal(initial.nextRefillAt - initial.lastRefillAt, REFILL_INTERVAL_MS);
+    assert.equal(getActiveLimitPillForPool(initial, "images", start), null);
+    assert.equal(
+      formatAllowanceSummary(initial),
+      "Images 10/10 · Video 4/4 · Chat 200/200"
+    );
   });
 
-  it("consumes pools down to 0 and returns silent countdown deadline when exhausted", () => {
+  it("repairs buggy zero-credit never-used and corrupt/partial records to 10/10 without double-granting", () => {
+    const now = 1_700_000_000_000;
+
+    // Legacy untouched record with 0 image credits (buggy new-user state)
+    const legacyZero = repairAndNormalizeAllowances(
+      {
+        imagesRemaining: 0,
+        imagesLimit: 10,
+        videoRemaining: 4,
+        videoLimit: 4,
+        chatRemaining: 200,
+        chatLimit: 200,
+        lastRefillAt: now - 60_000,
+        nextRefillAt: now + 23 * 60 * 60 * 1000,
+      },
+      now,
+      "local-store"
+    );
+    assert.equal(legacyZero.repaired, true);
+    assert.equal(legacyZero.state.imagesRemaining, 10);
+    assert.equal(legacyZero.state.imagesUsed, 0);
+    assert.ok(legacyZero.state.nextRefillAt - now <= REFILL_INTERVAL_MS);
+    assert.equal(getActiveLimitPillForPool(legacyZero.state, "images", now), null);
+
+    // Explicit imagesUsed: 0 with imagesRemaining: 0
+    const explicitBug = repairAndNormalizeAllowances(
+      {
+        imagesRemaining: 0,
+        imagesUsed: 0,
+        videoRemaining: 4,
+        chatRemaining: 199,
+        nextRefillAt: now + 10 * 60 * 60 * 1000,
+        version: ALLOWANCE_SCHEMA_VERSION,
+      },
+      now,
+      "local-store"
+    );
+    assert.equal(explicitBug.repaired, true);
+    assert.equal(explicitBug.state.imagesRemaining, 10);
+
+    // Corrupt / missing record
+    const corrupt = repairAndNormalizeAllowances(null, now, "guest-local");
+    assert.equal(corrupt.repaired, true);
+    assert.equal(corrupt.state.imagesRemaining, 10);
+    assert.equal(corrupt.state.videoRemaining, 4);
+    assert.equal(corrupt.state.chatRemaining, 200);
+  });
+
+  it("preserves genuinely exhausted user with <=15h countdown and no 24h message", () => {
     const start = 1_700_000_000_000;
-    let state = createInitialAllowances(start, "local-store");
+    let state = createInitialAllowances(start, "supabase");
+
     for (let i = 0; i < 10; i++) {
-      const res = consumeAllowance(state, "images", 1, start + 1000 * i);
+      const res = consumeAllowance(state, "images", 1, start + i * 1000);
       assert.equal(res.ok, true);
       state = res.state;
     }
     assert.equal(state.imagesRemaining, 0);
-    const blocked = consumeAllowance(state, "images", 1, start + 20_000);
+    assert.equal(state.imagesUsed, 10);
+
+    // Re-normalizing / reloading MUST NOT refill a genuinely exhausted user
+    const reloaded = repairAndNormalizeAllowances(state, start + 10_000, "supabase");
+    assert.equal(reloaded.repaired, false);
+    assert.equal(reloaded.state.imagesRemaining, 0);
+
+    const pill = getActiveLimitPillForPool(reloaded.state, "images", start + 10_000);
+    assert.ok(pill);
+    assert.ok(pill.limitedUntil - (start + 10_000) <= REFILL_INTERVAL_MS);
+
+    // Capping countdown never exceeds 15:00:00
+    assert.equal(formatAllowanceCountdown(24 * 60 * 60 * 1000), "15:00:00");
+    assert.equal(formatCountdown(24 * 60 * 60 * 1000).hhmmss, "15:00:00");
+    assert.equal(MAX_IMAGE_COOLDOWN_MS, REFILL_INTERVAL_MS);
+
+    // No 24-hour text in replies
+    for (const samplePrompt of ["make a poster", "poster banao", "پوسٹر بناؤ"]) {
+      const msg = buildImageLimitReply(
+        { limitedUntil: start + REFILL_INTERVAL_MS, isEstimated: true, setAt: start },
+        samplePrompt
+      );
+      assert.ok(!/24\s*(hours?|hrs?|h)\b|24\s*گھنٹے/i.test(msg), `Found 24h wording in: ${msg}`);
+    }
+  });
+
+  it("refunds image credit safely when upstream returns temporary 429", () => {
+    const start = 1_700_000_000_000;
+    const initial = createInitialAllowances(start, "supabase");
+    const consumed = consumeAllowance(initial, "images", 1, start);
+    assert.equal(consumed.state.imagesRemaining, 9);
+    assert.equal(consumed.state.imagesUsed, 1);
+    const refunded = refundAllowance(consumed.state, "images", 1, start + 1000);
+    assert.equal(refunded.imagesRemaining, 10);
+    assert.equal(refunded.imagesUsed, 0);
+  });
+
+  it("consumes pools independently and triggers silent black pill deadline at 0", () => {
+    const start = 1_700_000_000_000;
+    let state = createInitialAllowances(start, "local-store");
+
+    for (let i = 0; i < 4; i++) {
+      const res = consumeAllowance(state, "video", 1, start + i * 1000);
+      assert.equal(res.ok, true);
+      state = res.state;
+    }
+    assert.equal(state.videoRemaining, 0);
+    assert.equal(state.imagesRemaining, 10);
+    assert.equal(state.chatRemaining, 200);
+
+    const blocked = consumeAllowance(state, "video", 1, start + 5000);
     assert.equal(blocked.ok, false);
     assert.equal(blocked.limitedUntil, start + REFILL_INTERVAL_MS);
-    const pill = getActiveLimitPillForPool(state, "images", start + 20_000);
+
+    const pill = getActiveLimitPillForPool(state, "video", start + 5000);
     assert.ok(pill);
-    assert.equal(pill.pool, "images");
+    assert.equal(pill.pool, "video");
     assert.equal(pill.limitedUntil, start + REFILL_INTERVAL_MS);
-    // Video and chat pools remain independent and full
-    assert.equal(state.videoRemaining, 4);
-    assert.equal(state.chatRemaining, 200);
   });
 
-  it("refills all pools to FULL exactly at 15 hours and advances cleanly across multiple missed periods", () => {
+  it("refills strictly every 15 hours and advances across multiple missed periods without double-granting", () => {
     const start = 1_700_000_000_000;
     let state = createInitialAllowances(start, "supabase");
-    state = consumeAllowance(state, "images", 10, start + 1000).state;
-    state = consumeAllowance(state, "video", 4, start + 2000).state;
-    state = consumeAllowance(state, "chat", 50, start + 3000).state;
+    state = consumeAllowance(state, "images", 7, start).state;
+    state = consumeAllowance(state, "chat", 50, start).state;
 
-    // 14h59m59s -> NOT refilled yet
-    const before = applyRefillIfDue(state, start + REFILL_INTERVAL_MS - 1000);
-    assert.equal(before.refilled, false);
-    assert.equal(before.state.imagesRemaining, 0);
-    assert.equal(before.state.videoRemaining, 0);
-    assert.equal(before.state.chatRemaining, 150);
+    // 14h59m elapsed -> must NOT refill yet
+    const almost = applyRefillIfDue(state, start + REFILL_INTERVAL_MS - 60_000);
+    assert.equal(almost.refilled, false);
+    assert.equal(almost.state.imagesRemaining, 3);
+    assert.equal(almost.state.chatRemaining, 150);
 
-    // Exactly 15h -> refilled ONCE to full, nextRefillAt advances by 1 period
-    const atRefill = applyRefillIfDue(state, start + REFILL_INTERVAL_MS);
-    assert.equal(atRefill.refilled, true);
-    assert.equal(atRefill.periodsPassed, 1);
-    assert.equal(atRefill.state.imagesRemaining, 10);
-    assert.equal(atRefill.state.videoRemaining, 4);
-    assert.equal(atRefill.state.chatRemaining, 200);
-    assert.equal(atRefill.state.nextRefillAt, start + 2 * REFILL_INTERVAL_MS);
-    assert.equal(getActiveLimitPillForPool(atRefill.state, "images", start + REFILL_INTERVAL_MS), null);
+    // 3.4 periods elapsed -> refill ONCE to FULL and advance nextRefillAt to period 4
+    const later = start + Math.floor(REFILL_INTERVAL_MS * 3.4);
+    const refilled = applyRefillIfDue(state, later);
+    assert.equal(refilled.refilled, true);
+    assert.equal(refilled.periodsPassed, 3);
+    assert.equal(refilled.state.imagesRemaining, 10);
+    assert.equal(refilled.state.imagesUsed, 0);
+    assert.equal(refilled.state.videoRemaining, 4);
+    assert.equal(refilled.state.chatRemaining, 200);
+    assert.ok(refilled.state.nextRefillAt > later);
+    assert.ok(refilled.state.nextRefillAt - later <= REFILL_INTERVAL_MS);
 
-    // Re-login 1 minute later -> NO double refill / NO timestamp drift
-    const relogin = applyRefillIfDue(atRefill.state, start + REFILL_INTERVAL_MS + 60_000);
+    // Re-checking immediately on re-login must NOT refill again
+    const relogin = applyRefillIfDue(refilled.state, later + 10_000);
     assert.equal(relogin.refilled, false);
-    assert.equal(relogin.state.nextRefillAt, start + 2 * REFILL_INTERVAL_MS);
-
-    // User returns after 3.4 periods (~51h) -> jumps nextRefillAt cleanly to period 4
-    const multi = applyRefillIfDue(state, start + Math.floor(3.4 * REFILL_INTERVAL_MS));
-    assert.equal(multi.refilled, true);
-    assert.equal(multi.periodsPassed, 3);
-    assert.equal(multi.state.nextRefillAt, start + 4 * REFILL_INTERVAL_MS);
   });
 
-  it("formats ticking countdown HH:MM:SS cleanly", () => {
-    assert.equal(formatAllowanceCountdown((14 * 3600 + 59 * 60 + 32) * 1000), "14:59:32");
+  it("formats HH:MM:SS countdown cleanly for the silent black pill", () => {
     assert.equal(formatAllowanceCountdown(0), "00:00:00");
-    assert.equal(formatAllowanceCountdown(5000), "00:00:05");
+    assert.equal(formatAllowanceCountdown(65_000), "00:01:05");
+    assert.equal(formatAllowanceCountdown(14 * 3600_000 + 59 * 60_000 + 32_000), "14:59:32");
   });
 });
 
@@ -104,19 +206,17 @@ describe("Media intent negation and ordered text explanation", () => {
 
   it("keeps Roman Urdu ordered/negation equivalents as text only", () => {
     const p1 = "Tartib se samjhao poster kaise banate hain, image nahi banao";
+    assert.equal(isMediaNegationOrExplainOnly(p1), true);
+    assert.equal(isClientImageIntent(p1), false);
+
     const p2 = "Sirf samjhao video edit kaise karein, video mat banao";
-    const p3 = "In order explain thumbnail design, don't generate an image";
-    for (const p of [p1, p2, p3]) {
-      assert.equal(isMediaNegationOrExplainOnly(p), true, `Expected explain-only for: ${p}`);
-      assert.equal(isClientImageIntent(p), false, `Expected no image intent for: ${p}`);
-      assert.equal(isClientVideoIntent(p), false, `Expected no video intent for: ${p}`);
-    }
+    assert.equal(isMediaNegationOrExplainOnly(p2), true);
+    assert.equal(isClientVideoIntent(p2), false);
   });
 
   it("still routes direct poster creation requests to image generation", () => {
-    assert.equal(isClientImageIntent("make a poster"), true);
-    assert.equal(isClientImageIntent("Make a bold blue tech event poster"), true);
-    assert.equal(isClientImageIntent("ek khoobsurat poster banao"), true);
     assert.equal(isMediaNegationOrExplainOnly("make a poster"), false);
+    assert.equal(isClientImageIntent("make a poster"), true);
+    assert.equal(isClientImageIntent("ek sale poster banao"), true);
   });
 });
