@@ -9,6 +9,7 @@ import {
   Check,
   Bell,
   X,
+  Download,
 } from "lucide-react";
 import type {
   AppSettings,
@@ -36,14 +37,19 @@ import { PluginsView } from "./components/PluginsView";
 import { SmartToolsView } from "./components/SmartToolsView";
 import { SettingsView } from "./components/SettingsView";
 import { AuthModal } from "./components/AuthModal";
+import { InstallModal } from "./components/InstallModal";
 import { VoiceCallModal } from "./components/VoiceCallModal";
 import { GoogleGIcon, OmniLogo } from "./components/OmniLogo";
 import { speakOmniText } from "./utils/tts";
 import {
   detectStandaloneMode,
+  executeInstallPrompt,
   getInitialInstalledState,
   persistInstalledFlag,
   shouldShowInstallOption,
+  shouldShowTopInstallButton,
+  type BeforeInstallPromptLike,
+  type InstallPromptResult,
 } from "./utils/pwaInstall";
 import {
   advanceReminderDueAt,
@@ -186,27 +192,38 @@ function loadValidSession(): StoredSession | null {
 export default function App() {
   const sendLockRef = useRef(false);
   const lastSendRef = useRef("");
-  const [installPrompt, setInstallPrompt] = useState<{
-    prompt: () => Promise<void> | void;
-    userChoice?: Promise<{ outcome: string }>;
-  } | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptLike | null>(
+    null
+  );
+  const [installModalOpen, setInstallModalOpen] = useState(false);
   const [isInstalled, setIsInstalled] = useState<boolean>(() =>
     getInitialInstalledState()
   );
 
   useEffect(() => {
+    const win = window as unknown as {
+      __omniDeferredInstallPrompt?: BeforeInstallPromptLike;
+    };
+    const adoptDeferredPrompt = (evt: BeforeInstallPromptLike) => {
+      setInstallPrompt(evt);
+      // Browser only fires beforeinstallprompt when the app is NOT currently installed
+      if (!detectStandaloneMode()) {
+        setIsInstalled(false);
+        persistInstalledFlag(false);
+      }
+    };
+    if (win.__omniDeferredInstallPrompt) {
+      adoptDeferredPrompt(win.__omniDeferredInstallPrompt);
+      delete win.__omniDeferredInstallPrompt;
+    }
     const onBip = (e: Event) => {
       e.preventDefault();
-      setInstallPrompt(
-        e as unknown as {
-          prompt: () => Promise<void> | void;
-          userChoice?: Promise<{ outcome: string }>;
-        }
-      );
+      adoptDeferredPrompt(e as unknown as BeforeInstallPromptLike);
     };
     const markInstalled = () => {
       setIsInstalled(true);
       setInstallPrompt(null);
+      setInstallModalOpen(false);
       persistInstalledFlag(true);
     };
     const mediaQuery =
@@ -229,8 +246,6 @@ export default function App() {
     }
     if (detectStandaloneMode()) {
       markInstalled();
-    } else if (getInitialInstalledState()) {
-      setIsInstalled(true);
     }
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -247,6 +262,19 @@ export default function App() {
       }
     };
   }, []);
+
+  const handleConfirmInstallDialog = async (): Promise<InstallPromptResult> => {
+    const result = await executeInstallPrompt(installPrompt);
+    if (result.outcome === "accepted") {
+      setIsInstalled(true);
+      persistInstalledFlag(true);
+      setInstallPrompt(null);
+    } else if (result.outcome === "dismissed") {
+      setIsInstalled(false);
+      setInstallPrompt(null);
+    }
+    return result;
+  };
 
   const handleInstall = async () => {
     if (isInstalled) {
@@ -267,21 +295,7 @@ export default function App() {
       showToast("To finish uninstalling: open your browser menu and choose Uninstall Omni.");
       return;
     }
-    if (installPrompt) {
-      installPrompt.prompt();
-      try {
-        const choice = await installPrompt.userChoice;
-        if (choice && choice.outcome === "accepted") {
-          setIsInstalled(true);
-          persistInstalledFlag(true);
-        }
-      } catch {
-        // ignore
-      }
-      setInstallPrompt(null);
-    } else {
-      showToast("Install Omni from your browser menu → Install app / Add to Home screen.");
-    }
+    setInstallModalOpen(true);
   };
   const initialSession = loadValidSession();
   const [user, setUser] = useState<UserProfile | null>(
@@ -1899,8 +1913,23 @@ export default function App() {
             )}
           </div>
 
-          {/* Right side: Mobile new-chat icon + Three-dot menu (ONLY Share link & Login/Logout) */}
-          <div className="flex items-center gap-1 shrink-0">
+          {/* Right side: Top blue Install (logged-in & not installed) + Mobile new-chat + Three-dot menu */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {shouldShowTopInstallButton({
+              isInstalled,
+              isLoggedIn: Boolean(user),
+            }) && (
+              <button
+                type="button"
+                onClick={() => setInstallModalOpen(true)}
+                aria-label="Install Omni"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Install</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleNewChat}
@@ -2448,6 +2477,12 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <InstallModal
+        open={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
+        onConfirmInstall={handleConfirmInstallDialog}
+      />
 
       {/* Subtle transient feedback pill */}
       {toast && (

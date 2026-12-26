@@ -10,11 +10,37 @@ export interface StandaloneEnvLike {
   navigator?: { standalone?: boolean };
 }
 
+export interface BeforeInstallPromptLike {
+  prompt: () => Promise<void> | void;
+  userChoice?: Promise<{ outcome: string }>;
+}
+
+export interface ManualInstallInstructions {
+  title: string;
+  steps: string[];
+}
+
+export interface InstallPromptResult {
+  outcome: "accepted" | "dismissed" | "manual";
+  isInstalled: boolean;
+  manualInstructions?: ManualInstallInstructions;
+}
+
 export type StorageReadLike = Pick<Storage, "getItem">;
 export type StorageWriteLike = Pick<Storage, "setItem" | "removeItem">;
 
 /**
- * Visibility rule:
+ * Top blue "Install" button visibility rule:
+ * - Logged-in + NOT installed => VISIBLE (true)
+ * - Logged-in + installed / standalone => HIDDEN (false)
+ * - Logged-out => HIDDEN (false) — keeps existing logged-out behavior without duplicate top buttons
+ */
+export function shouldShowTopInstallButton(state: InstallVisibilityState): boolean {
+  return state.isLoggedIn && !state.isInstalled;
+}
+
+/**
+ * Secondary menu/Settings Install/Uninstall visibility rule:
  * - Installed + logged in  => hidden (false)
  * - Installed + logged out => shown  (true)
  * - Not installed + logged in  => shown (true)
@@ -28,6 +54,70 @@ export function getInstallActionLabel(
   isInstalled: boolean
 ): "Install Omni" | "Uninstall Omni" {
   return isInstalled ? "Uninstall Omni" : "Install Omni";
+}
+
+export function detectIOS(userAgent?: string): boolean {
+  const ua =
+    userAgent ??
+    (typeof navigator !== "undefined" ? navigator.userAgent : "");
+  return /iphone|ipad|ipod/i.test(ua);
+}
+
+export function getManualInstallInstructions(
+  userAgent?: string
+): ManualInstallInstructions {
+  if (detectIOS(userAgent)) {
+    return {
+      title: "Install Omni on iPhone / iPad",
+      steps: [
+        "Tap the Share button in Safari's toolbar.",
+        "Scroll down and tap Add to Home Screen.",
+        "Tap Add in the top-right corner to finish installing Omni.",
+      ],
+    };
+  }
+  return {
+    title: "Install Omni from your browser",
+    steps: [
+      "Open your browser menu (⋮) or click the Install icon in the address bar.",
+      "Select Install app or Add to Home screen.",
+      "Confirm to add Omni to your device.",
+    ],
+  };
+}
+
+/**
+ * Runs the real browser beforeinstallprompt flow when available.
+ * NEVER fakes an "installed" state when dismissed or when no prompt is available.
+ */
+export async function executeInstallPrompt(
+  deferredPrompt: BeforeInstallPromptLike | null,
+  userAgent?: string
+): Promise<InstallPromptResult> {
+  if (!deferredPrompt || typeof deferredPrompt.prompt !== "function") {
+    return {
+      outcome: "manual",
+      isInstalled: false,
+      manualInstructions: getManualInstallInstructions(userAgent),
+    };
+  }
+
+  try {
+    await deferredPrompt.prompt();
+    const choice = deferredPrompt.userChoice
+      ? await deferredPrompt.userChoice
+      : null;
+    if (choice && choice.outcome === "accepted") {
+      return { outcome: "accepted", isInstalled: true };
+    }
+    return { outcome: "dismissed", isInstalled: false };
+  } catch {
+    return {
+      outcome: "manual",
+      isInstalled: false,
+      manualInstructions: getManualInstallInstructions(userAgent),
+    };
+  }
 }
 
 export function detectStandaloneMode(env?: StandaloneEnvLike): boolean {

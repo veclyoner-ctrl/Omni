@@ -6,9 +6,19 @@
     <title>Omni</title>
     <meta name="description" content="Omni — AI assistant." />
     <meta name="theme-color" content="#2563EB" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Omni" />
     <link rel="icon" type="image/svg+xml" href="/omni-icon.svg" />
-    <link rel="apple-touch-icon" href="/omni-icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
+    <script>
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__omniDeferredInstallPrompt = e;
+      });
+    </script>
     <meta property="og:title" content="Omni" />
     <meta property="og:description" content="Omni — fast, intelligent AI assistant for chat, images, coding, MCQ quizzes, smart tools, and voice." />
     <meta property="og:image" content="/omni-icon.svg" />
