@@ -17,7 +17,7 @@ export interface ChatStreamCallbacks {
   onMcq?: (ev: { text?: string; mcq: unknown }) => void;
   onPlaces?: (places: unknown[]) => void;
   onTriggerImage?: (prompt: string) => Promise<void> | void;
-  onDone?: (ev: { credits?: number; text?: string }) => void;
+  onDone?: (ev: { credits?: number; text?: string; epistemicFlags?: string[] }) => void;
 }
 
 export interface StreamChatOptions {
@@ -260,6 +260,9 @@ export async function streamChatWithRetry(
               callbacks.onDone?.({
                 credits: typeof ev.credits === "number" ? ev.credits : undefined,
                 text: typeof ev.text === "string" ? ev.text : undefined,
+                epistemicFlags: Array.isArray(ev.epistemicFlags)
+                  ? ev.epistemicFlags.filter((x): x is string => typeof x === "string")
+                  : undefined,
               });
             } else if (type === "error") {
               // Silent retry if no text yet, otherwise keep partial text and trigger continuation
@@ -281,6 +284,9 @@ export async function streamChatWithRetry(
             callbacks.onDone?.({
               credits: typeof ev.credits === "number" ? ev.credits : undefined,
               text: typeof ev.text === "string" ? ev.text : undefined,
+              epistemicFlags: Array.isArray(ev.epistemicFlags)
+                ? ev.epistemicFlags.filter((x): x is string => typeof x === "string")
+                : undefined,
             });
           }
         }
@@ -377,6 +383,9 @@ export async function streamChatWithRetry(
               callbacks.onDone?.({
                 credits: typeof ev.credits === "number" ? ev.credits : undefined,
                 text: typeof ev.text === "string" ? ev.text : undefined,
+                epistemicFlags: Array.isArray(ev.epistemicFlags)
+                  ? ev.epistemicFlags.filter((x): x is string => typeof x === "string")
+                  : undefined,
               });
             }
           }

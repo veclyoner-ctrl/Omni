@@ -20,6 +20,11 @@ import {
   type OmniToolCategory,
 } from "../utils/omniBrain";
 import { VideoStudio } from "./VideoStudio";
+import {
+  calculateLossRecovery,
+  formatPercentNumber,
+  type RecoveryMode,
+} from "../utils/sequentialPercent";
 
 interface SmartToolsViewProps {
   onAskOmni: (prompt: string) => void;
@@ -76,6 +81,12 @@ export function SmartToolsView({
   // Percentage
   const [pctPart, setPctPart] = useState("25");
   const [pctWhole, setPctWhole] = useState("200");
+
+  // Loss & Recovery (sequential percentages, explicit base, separate P variable)
+  const [lrStart, setLrStart] = useState("100");
+  const [lrLossPct, setLrLossPct] = useState("10");
+  const [lrRecoveryPct, setLrRecoveryPct] = useState("5");
+  const [lrMode, setLrMode] = useState<RecoveryMode>("of_previous_loss");
 
   // Discount
   const [origPrice, setOrigPrice] = useState("5000");
@@ -175,6 +186,27 @@ export function SmartToolsView({
   const savedAmt = priceNum * (discNum / 100);
   const finalPrice = priceNum - savedAmt;
 
+  const lossRecoveryResult = useMemo(
+    () =>
+      calculateLossRecovery({
+        startValue: parseFloat(lrStart) || 0,
+        lossRatePercent: parseFloat(lrLossPct) || 0,
+        recoveryRatePercent: parseFloat(lrRecoveryPct) || 0,
+        recoveryMode: lrMode,
+      }),
+    [lrStart, lrLossPct, lrRecoveryPct, lrMode]
+  );
+  const lossRecoveryContrast = useMemo(
+    () =>
+      calculateLossRecovery({
+        startValue: parseFloat(lrStart) || 0,
+        lossRatePercent: parseFloat(lrLossPct) || 0,
+        recoveryRatePercent: parseFloat(lrRecoveryPct) || 0,
+        recoveryMode: lrMode === "of_previous_loss" ? "of_current_value" : "of_previous_loss",
+      }),
+    [lrStart, lrLossPct, lrRecoveryPct, lrMode]
+  );
+
   const tolaNum = parseFloat(tolaVal) || 0;
   const marlaNum = parseFloat(marlaVal) || 0;
 
@@ -194,7 +226,7 @@ export function SmartToolsView({
     },
     {
       title: "Instant Translator",
-      desc: "Accurate translation between English, Urdu, Roman Urdu, and Arabic.",
+      desc: "Translation between English, Urdu, Roman Urdu, and Arabic — review nuance for important text.",
       prompt: "Translate the following into natural Urdu and Roman Urdu: 'Keep moving forward with patience and focus.'",
     },
     {
@@ -209,7 +241,7 @@ export function SmartToolsView({
     },
     {
       title: "Tilawat & Islamic Guidance",
-      desc: "Verified Quran verses with Surah and Ayah references.",
+      desc: "Quran verse lookups with Surah and Ayah references — cross-check with a Mushaf or primary source.",
       prompt: "Share Surah Al-Fatiha with Arabic text, Urdu translation, and English meaning.",
     },
   ];
@@ -464,6 +496,123 @@ export function SmartToolsView({
                 </div>
               </div>
             </div>
+
+            <div className="pt-6 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Loss &amp; Recovery (Step-by-Step, Explicit Base)
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  Previous loss (<code className="font-mono">P</code>) is kept as its own variable, separate from current value (<code className="font-mono">V1</code>) and recovery amount (<code className="font-mono">R</code>). Each step names the base its percentage applies to.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className={labelClass}>Start Value (V0)</label>
+                  <input type="number" className={inputClass} value={lrStart} onChange={(e) => setLrStart(e.target.value)} />
+                </div>
+                <div>
+                  <label className={labelClass}>Loss % (of V0)</label>
+                  <input type="number" className={inputClass} value={lrLossPct} onChange={(e) => setLrLossPct(e.target.value)} />
+                </div>
+                <div>
+                  <label className={labelClass}>Recovery %</label>
+                  <input type="number" className={inputClass} value={lrRecoveryPct} onChange={(e) => setLrRecoveryPct(e.target.value)} />
+                </div>
+                <div>
+                  <label className={labelClass}>Recovery % is OF</label>
+                  <select
+                    className={inputClass}
+                    value={lrMode}
+                    onChange={(e) => setLrMode(e.target.value as RecoveryMode)}
+                  >
+                    <option value="of_previous_loss">Previous loss (P)</option>
+                    <option value="of_current_value">Current value (V1)</option>
+                    <option value="of_original_value">Start value (V0)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 tabular-nums">
+                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800">
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Previous Loss (P)</div>
+                  <div className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                    {formatPercentNumber(lossRecoveryResult.previousLoss, 4)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800">
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">After Loss (V1)</div>
+                  <div className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                    {formatPercentNumber(lossRecoveryResult.valueAfterLoss, 4)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800">
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Recovery (R)</div>
+                  <div className="text-lg font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    +{formatPercentNumber(lossRecoveryResult.recoveryAmount, 4)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800">
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Final Value (V2)</div>
+                  <div className="text-lg font-semibold text-blue-600 dark:text-blue-400 mt-0.5">
+                    {formatPercentNumber(lossRecoveryResult.finalValue, 4)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 col-span-2 sm:col-span-1">
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Remaining Loss</div>
+                  <div className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                    {formatPercentNumber(lossRecoveryResult.remainingLoss, 4)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+                <table className="w-full text-xs text-left tabular-nums">
+                  <thead className="bg-zinc-50 dark:bg-zinc-900/60 text-zinc-500 dark:text-zinc-400">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Step</th>
+                      <th className="px-3 py-2 font-medium">Base</th>
+                      <th className="px-3 py-2 font-medium">Rate</th>
+                      <th className="px-3 py-2 font-medium">Amount</th>
+                      <th className="px-3 py-2 font-medium">New Value</th>
+                      <th className="px-3 py-2 font-medium">Remaining Loss</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800 text-zinc-800 dark:text-zinc-200">
+                    {lossRecoveryResult.steps.map((s) => (
+                      <tr key={s.step}>
+                        <td className="px-3 py-2">{s.step}. {s.label}</td>
+                        <td className="px-3 py-2">{s.baseLabel} ({formatPercentNumber(s.baseValue, 4)})</td>
+                        <td className="px-3 py-2">{s.ratePercent !== null ? `${formatPercentNumber(s.ratePercent, 2)}%` : "—"}</td>
+                        <td className="px-3 py-2">{s.amount >= 0 ? `+${formatPercentNumber(s.amount, 4)}` : formatPercentNumber(s.amount, 4)}</td>
+                        <td className="px-3 py-2 font-medium">{formatPercentNumber(s.newValue, 4)}</td>
+                        <td className="px-3 py-2">{formatPercentNumber(s.remainingLoss, 4)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="space-y-1 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                <p>
+                  <strong className="text-zinc-700 dark:text-zinc-300">Alternative interpretation:</strong>{" "}
+                  {lrMode === "of_previous_loss"
+                    ? `If meant as ${lrRecoveryPct}% gain on current value V1 (${formatPercentNumber(lossRecoveryResult.valueAfterLoss, 4)}), R = ${formatPercentNumber(lossRecoveryContrast.recoveryAmount, 4)} and V2 = ${formatPercentNumber(lossRecoveryContrast.finalValue, 4)}.`
+                    : `If meant as ${lrRecoveryPct}% of previous loss P (${formatPercentNumber(lossRecoveryResult.previousLoss, 4)}), R = ${formatPercentNumber(lossRecoveryContrast.recoveryAmount, 4)} and V2 = ${formatPercentNumber(lossRecoveryContrast.finalValue, 4)}.`}
+                </p>
+                <p>
+                  <strong className="text-zinc-700 dark:text-zinc-300">Break-even check:</strong>{" "}
+                  {lossRecoveryResult.breakEvenNote}
+                </p>
+                <p>
+                  <strong className="text-zinc-700 dark:text-zinc-300">Conservation check:</strong>{" "}
+                  {lossRecoveryResult.finalValue <= lossRecoveryResult.startValue
+                    ? `V2 (${formatPercentNumber(lossRecoveryResult.finalValue, 4)}) + Remaining Loss (${formatPercentNumber(lossRecoveryResult.remainingLoss, 4)}) = ${formatPercentNumber(lossRecoveryResult.finalValue + lossRecoveryResult.remainingLoss, 4)} vs V0 (${formatPercentNumber(lossRecoveryResult.startValue, 4)}). `
+                    : `V2 (${formatPercentNumber(lossRecoveryResult.finalValue, 4)}) exceeds V0 (${formatPercentNumber(lossRecoveryResult.startValue, 4)}) by +${formatPercentNumber(lossRecoveryResult.finalValue - lossRecoveryResult.startValue, 4)}. `}
+                  {lossRecoveryResult.roundingNote}
+                </p>
+              </div>
+            </div>
           </div>
         )}
 
@@ -494,6 +643,9 @@ export function SmartToolsView({
                 </div>
               </div>
             </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              For multiple sequential discounts (e.g., 10% then 5%), apply each step to the new reduced price — never add discount percentages together.
+            </p>
           </div>
         )}
 

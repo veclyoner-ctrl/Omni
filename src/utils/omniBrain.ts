@@ -1,3 +1,5 @@
+import { OMNI_EPISTEMIC_POLICY_COMPACT } from "./epistemicPolicy.ts";
+
 export type OmniToolCategory =
   | "Writing"
   | "Research"
@@ -129,11 +131,11 @@ const RAW_TOOLS: RawToolSeed[] = [
     id: "research-fact-check",
     name: "Claim & Fact Checker",
     category: "Research",
-    description: "Breaks down a claim into verifiable parts and flags nuance or uncertainty honestly.",
+    description: "Breaks down a claim into checkable parts, examines assumptions, and flags uncertainty honestly.",
     inputHint: "Paste the claim, quote, or news snippet to inspect",
-    examplePrompt: "Fact-check this claim carefully and note what is certain vs uncertain: ...",
+    examplePrompt: "Fact-check this claim carefully and note what is well-supported vs uncertain: ...",
     creditCost: 3,
-    systemPromptAddon: "Evaluate the claim neutrally. Separate verifiable facts, context/nuance, and unverified or outdated assertions. State clearly when live verification is uncertain.",
+    systemPromptAddon: "Evaluate the claim neutrally. Separate checkable facts, inferences, opinions, and assumptions. Count only independent sources (syndicated copies, same wire, or same dataset = 1 source), prefer primary sources, check premises externally (distinguish validity from soundness and seek counterexamples), treat working/popular/baseline claims as unverified assumptions rather than proof, note what was checked and what remains unverified, and never claim 100% proof.",
     keywords: ["fact check", "verify", "true or false", "claim", "misinformation"],
   },
   {
@@ -179,7 +181,7 @@ const RAW_TOOLS: RawToolSeed[] = [
     inputHint: "Paste the error message, stack trace, and relevant code",
     examplePrompt: "Debug why this React useEffect runs twice and causes stale state: ...",
     creditCost: 3,
-    systemPromptAddon: "Identify the exact root cause first, explain why it happens simply, then provide the minimal corrected code and a quick verification check.",
+    systemPromptAddon: "Identify the most likely root cause first, explain why it happens simply, then provide the minimal corrected code and a quick check noting what it tests, what remains untested, and any assumptions (a working fix is not general proof).",
     keywords: ["debug", "bug", "error", "stack trace", "fix code", "exception"],
   },
   {
@@ -234,7 +236,7 @@ const RAW_TOOLS: RawToolSeed[] = [
     inputHint: "Paste the function and test framework (Jest/Vitest/node:test/pytest)",
     examplePrompt: "Write unit tests using node:test for this price discount calculator.",
     creditCost: 3,
-    systemPromptAddon: "Generate deterministic, isolated tests covering normal cases, boundaries, invalid inputs, and failure recovery without brittle mocks.",
+    systemPromptAddon: "Generate deterministic, isolated tests covering normal cases, boundaries, invalid inputs, and failure recovery without brittle mocks. Summarize what these tests cover and what remains untested (passing tests do not prove general correctness).",
     keywords: ["unit test", "test suite", "vitest", "jest", "pytest"],
   },
 
@@ -247,7 +249,7 @@ const RAW_TOOLS: RawToolSeed[] = [
     inputHint: "Paste CSV rows/table or upload a spreadsheet file",
     examplePrompt: "Analyze this monthly sales table and highlight top trends and anomalies.",
     creditCost: 3,
-    systemPromptAddon: "Calculate totals, averages, growth rates, and outliers carefully. Double-check every number before outputting and present concise takeaway bullets.",
+    systemPromptAddon: "Calculate totals, averages, growth rates, and outliers carefully. Double-check every number before outputting, label any baseline/benchmark as assumed with known limits, check whether conclusions depend on that baseline, and present concise takeaway bullets.",
     keywords: ["csv", "excel", "spreadsheet", "data analysis", "insights", "table"],
   },
   {
@@ -300,11 +302,11 @@ const RAW_TOOLS: RawToolSeed[] = [
     id: "math-step-solver",
     name: "Step-by-Step Math Solver",
     category: "Math & Calculators",
-    description: "Solves algebra, calculus, geometry, and probability with verified steps.",
+    description: "Solves algebra, calculus, geometry, and probability with checkable step-by-step work.",
     inputHint: "Type the equation or word problem clearly",
-    examplePrompt: "Solve 3x^2 - 12x + 9 = 0 step by step and verify both roots.",
+    examplePrompt: "Solve 3x^2 - 12x + 9 = 0 step by step and check both roots by substitution.",
     creditCost: 2,
-    systemPromptAddon: "Show clear step-by-step algebra, substitute the final answer back in to verify correctness, and box/bold the final result.",
+    systemPromptAddon: "Show clear step-by-step algebra, substitute the final answer back in as a check, note any input assumptions or domain restrictions (never claim 100% proof), and bold the final result.",
     keywords: ["solve math", "equation", "algebra", "calculus", "geometry", "integral"],
   },
   {
@@ -337,13 +339,13 @@ const RAW_TOOLS: RawToolSeed[] = [
     id: "calc-percentage",
     name: "Percentage Calculator",
     category: "Math & Calculators",
-    description: "Instant X% of Y and percentage share calculator right in the browser.",
-    inputHint: "Enter value and total/base",
+    description: "Instant X% of Y, % share, and step-by-step loss/recovery calculator with explicit bases right in the browser.",
+    inputHint: "Enter value and total/base, or start value, loss %, and recovery %",
     examplePrompt: "Open Percentage Calculator",
     creditCost: 0,
     executionMode: "local_utility",
     localTab: "percentage",
-    systemPromptAddon: "Compute percentages clearly.",
+    systemPromptAddon: "Compute percentages step by step, always naming the base of every %. For loss/recovery, keep previous loss P = L×V0 separate from V1 and recovery R, clarify whether recovery % is of P vs V1, show break-even gain L/(1-L), and verify V2 + remaining loss = V0.",
     keywords: ["percentage", "percent calculator"],
   },
   {
@@ -356,7 +358,7 @@ const RAW_TOOLS: RawToolSeed[] = [
     creditCost: 0,
     executionMode: "local_utility",
     localTab: "discount",
-    systemPromptAddon: "Compute sale prices and savings clearly.",
+    systemPromptAddon: "Compute sale prices and savings step by step on each new price (never add sequential discount percentages together) and name the base of every discount.",
     keywords: ["discount", "sale price", "savings calculator"],
   },
   {
@@ -380,7 +382,7 @@ const RAW_TOOLS: RawToolSeed[] = [
     inputHint: "Principal/cost, rate, timeline, or selling price",
     examplePrompt: "Calculate break-even units if fixed cost is 150,000, unit cost is 400, and price is 900.",
     creditCost: 2,
-    systemPromptAddon: "Show the exact formula, plug in numbers carefully, verify arithmetic, and highlight sensitivity assumptions.",
+    systemPromptAddon: "Show the formula, compute sequential percentage steps in order naming each base (never add % across different bases), keep previous loss P = L×V0 separate for recovery problems (clarify % of P vs % of V1; break-even gain = L/(1-L)), double-check arithmetic, label baseline inputs/rates as assumed (with origin/limits), and highlight sensitivity to alternative reasonable baselines.",
     keywords: ["roi", "profit margin", "emi", "compound interest", "break even"],
   },
 
@@ -1349,5 +1351,5 @@ export function matchToolByIntent(
 
 export function buildToolPromptAddon(tool?: OmniBrainTool | null): string {
   if (!tool) return "";
-  return `ACTIVE OMNI BRAIN TOOL: ${tool.name} (${tool.category})\nTool objective: ${tool.description}\nInstructions: ${tool.systemPromptAddon}`;
+  return `ACTIVE OMNI BRAIN TOOL: ${tool.name} (${tool.category})\nTool objective: ${tool.description}\nInstructions: ${tool.systemPromptAddon}\n${OMNI_EPISTEMIC_POLICY_COMPACT}`;
 }

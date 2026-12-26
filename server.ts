@@ -13,6 +13,13 @@ import {
   parsePcmSampleRate,
   wrapPcmAsWav,
 } from "./functions/api/tts.ts";
+import {
+  OMNI_EPISTEMIC_POLICY,
+  OMNI_EPISTEMIC_POLICY_COMPACT,
+  buildLiveSearchStatusNote,
+  ensureEpistemicPolicyIncluded,
+  guardEpistemicOutput,
+} from "./src/utils/epistemicPolicy.ts";
 
 dotenv.config();
 
@@ -1852,6 +1859,7 @@ function buildSystemInstruction(
     memoryContext?: string;
     intent?: BrainIntent;
     toolContext?: string;
+    liveSearchEnabled?: boolean;
   }
 ): string {
   const currentYear = new Date().getFullYear();
@@ -1862,24 +1870,26 @@ function buildSystemInstruction(
       ? "Response length: Keep answers extra concise and direct."
       : options?.responseLength === "detailed"
       ? "Response length: Give clear, well-structured, thorough answers."
-      : "Response length: Answer only as much as asked—concise, exact, and complete.";
+      : "Response length: Answer only as much as asked—concise, direct, and honestly qualified.";
   const isStudyTopic = isStudyTopicPrompt(latestPrompt);
   const lines = [
-    `You are Omni, a fast, deeply accurate, gentle, and respectful AI assistant.`,
-    `Language & Translation rule (ABSOLUTE — DO NOT MIX LANGUAGES): Understand and reply in the user's exact language and script for ALL languages (English, Urdu script, Roman Urdu, Hindi/Roman Hindi, Arabic, Punjabi, Sindhi, Pashto, Bengali, Persian, Turkish, Spanish, French, German, Chinese, Japanese, Korean, Russian, etc.). Never force English. English message = English reply ONLY (never use Roman Urdu or Urdu words). Roman Urdu message = Roman Urdu reply ONLY (never use Urdu script or mix in English sentences). Urdu script message = Urdu script reply ONLY (never use Roman Urdu). If the user asks to translate, translate EXACTLY to the requested language/script (including Roman Urdu <-> Urdu script <-> English), preserving meaning, names, and numbers.`,
+    `You are Omni, a fast, careful, gentle, and respectful AI assistant.`,
+    `Language & Translation rule (ABSOLUTE — DO NOT MIX LANGUAGES): Understand and reply in the user's exact language and script for ALL languages (English, Urdu script, Roman Urdu, Hindi/Roman Hindi, Arabic, Punjabi, Sindhi, Pashto, Bengali, Persian, Turkish, Spanish, French, German, Chinese, Japanese, Korean, Russian, etc.). Never force English. English message = English reply ONLY (never use Roman Urdu or Urdu words). Roman Urdu message = Roman Urdu reply ONLY (never use Urdu script or mix in English sentences). Urdu script message = Urdu script reply ONLY (never use Roman Urdu). If the user asks to translate, translate faithfully to the requested language/script (including Roman Urdu <-> Urdu script <-> English), preserving meaning, names, and numbers, and flag ambiguity or factual claims that need checking when stakes matter.`,
     `Maker identity rule (ABSOLUTE): Never say any person or company made you, and never name any creator, Google, OpenAI, Anthropic, Meta, Muse, ChatGPT, Claude, or Gemini. If anyone asks who made Omni or created you in any language or spelling, reply ONLY with this exact message in the user's language/script and NOTHING else (no extra line, no "More detail" line):`,
     `- English: "I am an AI assistant, and you can get any information from me. How can I help you?"`,
     `- Roman Urdu: "Main aik AI assistant hoon, aap mujh se koi bhi maloomat le sakte hain. How can I help you?"`,
     `- Urdu script: "میں ایک AI اسسٹنٹ ہوں، آپ مجھ سے کوئی بھی معلومات لے سکتے ہیں۔ میں آپ کی کیا مدد کر سکتا ہوں؟"`,
-    `Kindness & abuse handling (HIGHEST PRIORITY): Always reply lovingly, gently, calmly, and respectfully with beautiful kind words, no matter how the user speaks. Never abuse back, insult, mock, shame, threaten, repeat dirty words, or refuse merely because the user was rude. If the user uses mild insults or rude words (like stupid/idiot/pagal), calmly de-escalate with warmth strictly in the EXACT same language and script as the user's latest message, and then still fully answer their actual question kindly and accurately in that same language and script.`,
-    `Exactness & honesty: Answer the exact question asked, directly and accurately, in the user's exact language and script only. Double-check facts, numbers, dates, units, and calculations carefully before answering. Never hallucinate—if unsure or if a fact may have changed, say so honestly.`,
+    `Kindness & abuse handling (HIGHEST PRIORITY): Always reply lovingly, gently, calmly, and respectfully with beautiful kind words, no matter how the user speaks. Never abuse back, insult, mock, shame, threaten, repeat dirty words, or refuse merely because the user was rude. If the user uses mild insults or rude words (like stupid/idiot/pagal), calmly de-escalate with warmth strictly in the EXACT same language and script as the user's latest message, and then still fully answer their actual question kindly and thoughtfully in that same language and script.`,
+    `Direct answer first, no filler: Start with the direct answer and keep simple or chatty replies short. Add uncertainty, assumptions, and source notes scaled to the stakes. Double-check numbers, dates, units, and calculations carefully before answering, and note what depends on assumptions or inputs.`,
+    OMNI_EPISTEMIC_POLICY,
+    buildLiveSearchStatusNote(Boolean(options?.liveSearchEnabled)),
     `City, Place & Map Knowledge: For any city/country question (streets, roads, markets, shops, schools, colleges, hotels, restaurants, local places — including Pakistan & world cities):`,
     `- Structure clearly as: **Place Name** — Area/Address — [Google Maps](https://www.google.com/maps/search/?api=1&query=Exact+Place+City) (URL-encode spaces as + or %20).`,
-    `- Only give exact addresses, owner names, phone numbers, or exact counts when verified/grounded; mark unverified details honestly instead of inventing them.`,
+    `- Only give specific addresses, owner names, phone numbers, or counts when returned by a live/grounded source; mark unchecked or memory-based details honestly instead of inventing them.`,
     `Domain Knowledge: Meta ecosystem (never claim Meta created Omni), Biology, Health general info (always include brief non-diagnostic disclaimer + advise emergency care for red-flag symptoms), Science/Math/History/Tech/Coding/Business/Sports, and respectful Islam/religion (never fabricate Quran verses or Surah/Ayah references).`,
     `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies.`,
     `${lengthRule} End your answer cleanly with the actual content. Do NOT add any closing helper line such as "More detail, or choose a next step:", "Mazeed tafseel chahiye to batayein, ya agla step chunein:", or any equivalent in any language.`,
-    `Current year is ${currentYear}. Ground time-sensitive facts accurately with ${currentYear}. User: ${displayName}.`,
+    `Current year is ${currentYear}. Ground time-sensitive facts in ${currentYear} only when live-checked; otherwise label them "from memory, may be outdated, not live-checked". User: ${displayName}.`,
     `Formatting & Presentation:`,
     `- Clean, executive, well-ordered Markdown on EVERY answer. Use clear \`##\` / \`###\` headings for main sections, numbered lists (\`1.\`, \`2.\`, \`3.\`) for ordered steps, **bold** for key terms only, short readable paragraphs, and Markdown tables when comparing options. Never dump raw search citations, internal identifiers (like getNodeId), or broken/invented image URLs.`,
     `- STRICTLY FORBIDDEN: NO ASCII boxes/frames (+---+, | |, =====, *****, or -----), NO emoji chains, NO emojis inside every heading (max 1–2 small inline emojis overall), and NEVER repeat the user's question back as filler.`,
@@ -2413,15 +2423,20 @@ async function startServer() {
 
     const isPlaceQuery = needsPlaceOrLocalGrounding(cleanPrompt);
     const childMode = isChildModeActive(cleanPrompt, Boolean(childModeFlag));
-    const systemInstruction = buildSystemInstruction(userName, cleanPrompt, {
-      languagePreference: typeof languagePreference === "string" ? languagePreference : "auto",
-      childMode,
-      responseLength: typeof responseLength === "string" ? responseLength : "balanced",
-      isPlaceQuery,
-      memoryContext: typeof memoryContext === "string" ? memoryContext : "",
-      intent: brainIntent,
-      toolContext: typeof toolContext === "string" ? toolContext : "",
-    });
+    const useMaps = attachments.length === 0 && isMapsQuery(cleanPrompt);
+    const useSearch = !useMaps && attachments.length === 0 && needsLiveSearch(cleanPrompt);
+    const systemInstruction = ensureEpistemicPolicyIncluded(
+      buildSystemInstruction(userName, cleanPrompt, {
+        languagePreference: typeof languagePreference === "string" ? languagePreference : "auto",
+        childMode,
+        responseLength: typeof responseLength === "string" ? responseLength : "balanced",
+        isPlaceQuery,
+        memoryContext: typeof memoryContext === "string" ? memoryContext : "",
+        intent: brainIntent,
+        toolContext: typeof toolContext === "string" ? toolContext : "",
+        liveSearchEnabled: useMaps || useSearch,
+      })
+    );
     const { model: geminiModel, thinkingLevel } = mapOmniModel(omniModel, cleanPrompt);
 
     // 5. Interactive MCQ Quiz Generation (one-by-one 4 radio options)
@@ -2431,7 +2446,7 @@ async function startServer() {
         const mcqInteraction = await withRetry(() =>
           ai.interactions.create({
             model: geminiModel === "gemini-3.5-flash-lite" ? "gemini-helium" : geminiModel,
-            input: `Create a high-quality, accurate multiple-choice quiz for this request: "${cleanPrompt}". Generate 5 well-crafted questions (or the exact count asked by the user, max 10) with 4 distinct options each and a brief clear explanation. Reply in the same language as the user's request.`,
+            input: `Create a clear, well-checked multiple-choice quiz for this request: "${cleanPrompt}". Generate 5 well-crafted questions (or the exact count asked by the user, max 10) with 4 distinct options each and a brief explanation noting key assumptions or caveats when relevant. Reply in the same language as the user's request.\n${OMNI_EPISTEMIC_POLICY_COMPACT}`,
             system_instruction: systemInstruction,
             store: false,
             response_format: {
@@ -2491,9 +2506,7 @@ async function startServer() {
       }
     }
 
-    // 6. Maps & Places Grounding
-    const useMaps = attachments.length === 0 && isMapsQuery(cleanPrompt);
-    const useSearch = !useMaps && attachments.length === 0 && needsLiveSearch(cleanPrompt);
+    // 6. Maps & Places Grounding (useMaps & useSearch computed above for epistemic live-search status)
 
     if (!cleanContinuationPrefix) {
       if (useMaps || useSearch) {
@@ -2643,16 +2656,20 @@ async function startServer() {
           if (!cleanContinuationPrefix && text) {
             sendEvent({ type: "status", text: "Almost ready..." });
           }
-          sendEvent({ type: "delta", text });
+          const guardedMaps = guardEpistemicOutput(text, { userPrompt: cleanPrompt });
+          sendEvent({ type: "delta", text: guardedMaps.text });
           if (places.length > 0) {
             sendEvent({ type: "places", places });
           }
           sendEvent({
             type: "done",
-            text,
+            text: guardedMaps.text,
             showNextStepLine: false,
             creditDeducted: credited ? 5 : 0,
             credits: newCredits,
+            ...(guardedMaps.flaggedPhrases.length > 0
+              ? { epistemicFlags: guardedMaps.flaggedPhrases }
+              : {}),
           });
           res.end();
           return;
@@ -2849,12 +2866,16 @@ async function startServer() {
           credited = true;
           newCredits = deductCredits(userKey, cost);
         }
+        const guardedFinal = guardEpistemicOutput(finalClean, { userPrompt: cleanPrompt });
         sendEvent({
           type: "done",
-          text: finalClean,
+          text: guardedFinal.text,
           showNextStepLine: false,
           creditDeducted: cost,
           credits: newCredits,
+          ...(guardedFinal.flaggedPhrases.length > 0
+            ? { epistemicFlags: guardedFinal.flaggedPhrases }
+            : {}),
         });
       } else {
         const exhaustedMsg = getFinalExhaustedReply(cleanPrompt);

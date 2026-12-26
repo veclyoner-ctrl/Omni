@@ -113,6 +113,7 @@ import {
   matchToolByIntent,
   type OmniBrainTool,
 } from "./utils/omniBrain";
+import { guardEpistemicOutput } from "./utils/epistemicPolicy";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
@@ -1652,17 +1653,25 @@ export default function App() {
               const nextUser = { ...user, credits: ev.credits };
               persistSession(nextUser, activeToken, sessionExpiresAt);
             }
-            updateAssistantMessage(chatId, assistantId, (m) => ({
-              ...m,
-              statusText: undefined,
-              timestamp: m.timestamp || Date.now(),
-              content:
-                streamedAccumulated ||
-                (!streamedAccumulated && typeof ev.text === "string" && ev.text
+            updateAssistantMessage(chatId, assistantId, (m) => {
+              const rawFinal =
+                ev.epistemicFlags?.length && typeof ev.text === "string" && ev.text
                   ? ev.text
-                  : m.content),
-              showNextStepLine: false,
-            }));
+                  : streamedAccumulated ||
+                    (!streamedAccumulated && typeof ev.text === "string" && ev.text
+                      ? ev.text
+                      : m.content);
+              const guarded = rawFinal
+                ? guardEpistemicOutput(rawFinal, { userPrompt: text }).text
+                : rawFinal;
+              return {
+                ...m,
+                statusText: undefined,
+                timestamp: m.timestamp || Date.now(),
+                content: guarded,
+                showNextStepLine: false,
+              };
+            });
           },
         },
       });
