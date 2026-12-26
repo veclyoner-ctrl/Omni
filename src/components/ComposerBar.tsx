@@ -412,6 +412,10 @@ export function ComposerBar({
             ? "Video editing"
             : visiblePill.pool === "chat"
             ? "Chat"
+            : visiblePill.pool === "posters"
+            ? "Poster"
+            : visiblePill.pool === "banners"
+            ? "Banner"
             : "Image";
         const a11yText = `${poolLabel} refill countdown: ${hhmmss} remaining (refills at ${returnFull})`;
         return (
