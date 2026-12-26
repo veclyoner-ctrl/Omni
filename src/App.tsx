@@ -162,7 +162,7 @@ function loadValidSession(): StoredSession | null {
   }
 }
 
-export default function App() {
+export default function App() { const sendLockRef = useRef(false); const lastSendRef = useRef(""); const [installPrompt, setInstallPrompt] = useState<any>(null); const [isInstalled, setIsInstalled] = useState(false); useEffect(() => { const onBip = (e: any) => { e.preventDefault(); setInstallPrompt(e); }; const onInstalled = () => { setIsInstalled(true); setInstallPrompt(null); }; window.addEventListener("beforeinstallprompt", onBip); window.addEventListener("appinstalled", onInstalled); if (window.matchMedia("(display-mode: standalone)").matches) setIsInstalled(true); if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); return () => { window.removeEventListener("beforeinstallprompt", onBip); window.removeEventListener("appinstalled", onInstalled); }; }, []); const handleInstall = async () => { if (installPrompt) { installPrompt.prompt(); try { await installPrompt.userChoice; } catch {} setInstallPrompt(null); } else { alert("Install Omni: tap the browser menu then Install app / Add to Home screen. Omni works exactly the same after install."); } };
   const initialSession = loadValidSession();
   const [user, setUser] = useState<UserProfile | null>(
     () => initialSession?.profile ?? null
@@ -588,7 +588,7 @@ export default function App() {
 
   const handleNewChat = () => {
     abortRef.current?.abort();
-    setIsStreaming(false);
+    setIsStreaming(false); sendLockRef.current = false;
     setActiveChatId(null);
     setActiveView("chat");
     setInput("");
@@ -888,7 +888,7 @@ export default function App() {
     setInput("");
     setAttachments([]);
     setPendingCharts([]);
-    if ((!text && sentAtts.length === 0) || isStreaming) return;
+    if ((!text && sentAtts.length === 0) || isStreaming || sendLockRef.current) { if (text && !overrideText) setInput(text); return; } const sendKey = text + "|" + sentAtts.length; if (lastSendRef.current === sendKey && Date.now() - ((window as any).__omniLastSendAt || 0) < 1500) return; lastSendRef.current = sendKey; (window as any).__omniLastSendAt = Date.now(); sendLockRef.current = true;
 
     setActiveView("chat");
 
@@ -1437,7 +1437,7 @@ export default function App() {
       }
     } finally {
       cancelScheduledDelta();
-      setIsStreaming(false);
+      setIsStreaming(false); sendLockRef.current = false;
       abortRef.current = null;
     }
   };
@@ -2010,7 +2010,7 @@ export default function App() {
         </div>
       </main>
 
-      {/* Modals */}
+      {user && !isInstalled && (<button onClick={handleInstall} style={{ position: "fixed", top: 64, right: 16, zIndex: 60, background: "#2563eb", color: "#fff", border: "none", borderRadius: 999, padding: "8px 14px", fontWeight: 700, fontSize: 13, boxShadow: "0 4px 14px rgba(0,0,0,.25)", cursor: "pointer" }}>Install Omni</button>)} {/* Modals */}
       <AuthModal
         open={authOpen}
         reason={authReason}
