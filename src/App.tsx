@@ -115,6 +115,7 @@ import {
   matchToolByIntent,
   type OmniBrainTool,
 } from "./utils/omniBrain";
+import { getImageAllowancePool } from "./utils/mediaAllowance";
 import { guardEpistemicOutput } from "./utils/epistemicPolicy";
 import { detectAnswerTruncation } from "./utils/answerCompleteness";
 
@@ -403,7 +404,7 @@ export default function App() {
     persistAllowances(res.state);
     if (!res.ok && res.limitedUntil) {
       setActiveLimitPill({ pool, limitedUntil: res.limitedUntil });
-      if (pool === "images" || pool === "video") {
+      if (pool === "images" || pool === "posters" || pool === "banners" || pool === "video") {
         setExplicitMediaLimitJustHit(true);
       }
       return { ok: false, limitedUntil: res.limitedUntil };
@@ -980,6 +981,7 @@ export default function App() {
             },
             body: JSON.stringify({
               prompt: imgPrompt,
+              mediaType: getImageAllowancePool(imgPrompt),
               aspectRatio:
                 imgPrompt.toLowerCase().includes("banner") ||
                 imgPrompt.toLowerCase().includes("thumbnail")
@@ -1444,7 +1446,8 @@ export default function App() {
           sendLockRef.current = false;
           return;
         }
-        const imgCheck = tryConsumePool("images");
+        const imagePool = getImageAllowancePool(text);
+        const imgCheck = tryConsumePool(imagePool);
         if (!imgCheck.ok) {
           setExplicitMediaLimitJustHit(true);
           removeAssistantPlaceholder(chatId, assistantId);
