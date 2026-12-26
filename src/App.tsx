@@ -1640,7 +1640,7 @@ export default function App() {
             if (isImgIntentNow) {
               // Do not penalize the user's allowance pool on an upstream provider 429
               setAllowances((prev) => {
-                const refunded = refundAllowance(prev, "images", 1, Date.now());
+                const refunded = refundAllowance(prev, getImageAllowancePool(text), 1, Date.now());
                 saveAllowances(refunded, user?.email);
                 return refunded;
               });
