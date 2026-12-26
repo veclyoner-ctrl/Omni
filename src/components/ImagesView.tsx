@@ -1,7 +1,13 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Download, Bookmark, Check, Upload, X, RotateCw } from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
-import type { ImageLimitState } from "../utils/imageLimit";
+import {
+  formatCountdown,
+  formatReturnTime,
+  getVisibleLimitPill,
+  type ImageLimitState,
+} from "../utils/imageLimit";
+import type { ActiveLimitPill } from "../utils/allowances";
 import { GoogleGIcon } from "./OmniLogo";
 
 interface ImagesViewProps {
@@ -11,6 +17,10 @@ interface ImagesViewProps {
   onSaveToLibrary: (item: LibraryItem) => void;
   onCreditsUpdated: (credits: number) => void;
   onImageLimitHit?: (state: ImageLimitState) => void;
+  imageLimit?: ImageLimitState | null;
+  activeLimitPill?: ActiveLimitPill | null;
+  onImageLimitExpired?: () => void;
+  onLimitPillExpired?: () => void;
 }
 
 const PRESETS = [
@@ -45,6 +55,10 @@ export function ImagesView({
   onSaveToLibrary,
   onCreditsUpdated,
   onImageLimitHit,
+  imageLimit = null,
+  activeLimitPill = null,
+  onImageLimitExpired,
+  onLimitPillExpired,
 }: ImagesViewProps) {
   const [mode, setMode] = useState<"create" | "edit">("create");
   const [prompt, setPrompt] = useState("");
@@ -56,8 +70,35 @@ export function ImagesView({
   const [notice, setNotice] = useState("");
   const [canRetry, setCanRetry] = useState(false);
   const [result, setResult] = useState<ResultImage | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const visibleImagePill = user
+    ? getVisibleLimitPill({
+        surface: "images",
+        activeLimitPill,
+        imageLimit,
+        chatRemaining: 200,
+        now: nowTick,
+      })
+    : null;
+  const activeImageUntil = visibleImagePill?.limitedUntil ?? null;
+
+  useEffect(() => {
+    if (!activeImageUntil) return;
+    setNowTick(Date.now());
+    const id = window.setInterval(() => {
+      const current = Date.now();
+      setNowTick(current);
+      if (current >= activeImageUntil) {
+        window.clearInterval(id);
+        onImageLimitExpired?.();
+        onLimitPillExpired?.();
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [activeImageUntil, onImageLimitExpired, onLimitPillExpired]);
 
   const handleUpload = (files: FileList | null) => {
     const file = files?.[0];
@@ -208,16 +249,35 @@ export function ImagesView({
               Create banners, posters, DPs, products, certificates, thumbnails, or edit any photo.
             </p>
           </div>
-          {!user && (
-            <button
-              type="button"
-              onClick={() => onRequireAuth("Sign in with Google to create or edit images.")}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
-              <span>Continue with Google</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {visibleImagePill && activeImageUntil && nowTick < activeImageUntil && (() => {
+              const remainingMs = Math.min(15 * 60 * 60 * 1000, Math.max(0, activeImageUntil - nowTick));
+              const { hhmmss } = formatCountdown(remainingMs);
+              const returnFull = formatReturnTime(activeImageUntil);
+              const a11yText = `Image refill countdown: ${hhmmss} remaining (refills at ${returnFull})`;
+              return (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  aria-label={a11yText}
+                  title={a11yText}
+                  className="inline-flex items-center justify-center rounded-full bg-black text-white px-3 py-1 text-xs font-medium tabular-nums tracking-tight shadow-xs select-none"
+                >
+                  {hhmmss}
+                </span>
+              );
+            })()}
+            {!user && (
+              <button
+                type="button"
+                onClick={() => onRequireAuth("Sign in with Google to create or edit images.")}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
+                <span>Continue with Google</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Mode switch */}

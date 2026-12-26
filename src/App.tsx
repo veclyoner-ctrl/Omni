@@ -84,6 +84,7 @@ import { evaluateSafeMath } from "./utils/dataAnalysis";
 import {
   clearImageLimit,
   isClientImageIntent,
+  isClientVideoIntent,
   isMediaNegationOrExplainOnly,
   loadImageLimit,
   saveImageLimit,
@@ -102,6 +103,7 @@ import {
 import {
   getLocalizedChatFallback,
   streamChatWithRetry,
+  stripClientContinuationOverlap,
 } from "./utils/chatStream";
 import {
   createInitialReplyStatus,
@@ -114,6 +116,7 @@ import {
   type OmniBrainTool,
 } from "./utils/omniBrain";
 import { guardEpistemicOutput } from "./utils/epistemicPolicy";
+import { detectAnswerTruncation } from "./utils/answerCompleteness";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
@@ -368,6 +371,7 @@ export default function App() {
       : loadAllowances(initialSession?.profile?.email)
   );
   const [activeLimitPill, setActiveLimitPill] = useState<ActiveLimitPill | null>(null);
+  const [explicitMediaLimitJustHit, setExplicitMediaLimitJustHit] = useState(false);
   const [activeTool, setActiveTool] = useState<OmniBrainTool | null>(null);
   const [smartToolsTab, setSmartToolsTab] = useState<"brain" | "video" | "bmi" | "zakat" | "percentage" | "discount" | "units" | "whatsapp" | "cv" | "ai">("brain");
 
@@ -386,6 +390,7 @@ export default function App() {
       setImageLimit(loadImageLimit(user?.email));
     }
     setActiveLimitPill(null);
+    setExplicitMediaLimitJustHit(false);
   }, [user?.email, user?.allowances]);
 
   const persistAllowances = (next: UserAllowances) => {
@@ -398,6 +403,9 @@ export default function App() {
     persistAllowances(res.state);
     if (!res.ok && res.limitedUntil) {
       setActiveLimitPill({ pool, limitedUntil: res.limitedUntil });
+      if (pool === "images" || pool === "video") {
+        setExplicitMediaLimitJustHit(true);
+      }
       return { ok: false, limitedUntil: res.limitedUntil };
     }
     return { ok: true, limitedUntil: res.limitedUntil };
@@ -407,6 +415,17 @@ export default function App() {
     const { state } = applyRefillIfDue(allowances, Date.now());
     persistAllowances(state);
     setActiveLimitPill(null);
+    setExplicitMediaLimitJustHit(false);
+  };
+
+  const handleComposerChange = (nextVal: string) => {
+    setInput(nextVal);
+    if (explicitMediaLimitJustHit) {
+      setExplicitMediaLimitJustHit(false);
+    }
+    if (activeLimitPill && activeLimitPill.pool !== "chat") {
+      setActiveLimitPill(null);
+    }
   };
 
   const removeAssistantPlaceholder = (chatId: string, assistantId: string) => {
@@ -421,10 +440,13 @@ export default function App() {
     });
   };
 
-  const persistImageLimit = (next: ImageLimitState) => {
+  const persistImageLimit = (next: ImageLimitState, fromExplicitChatAttempt = false) => {
     setImageLimit(next);
     saveImageLimit(next, user?.email);
     setActiveLimitPill({ pool: "images", limitedUntil: next.limitedUntil });
+    if (fromExplicitChatAttempt) {
+      setExplicitMediaLimitJustHit(true);
+    }
   };
 
   const handleImageLimitExpired = () => {
@@ -790,6 +812,7 @@ export default function App() {
     setActiveView("chat");
     setInput("");
     setAttachments([]);
+    setExplicitMediaLimitJustHit(false);
     if (window.location.search.includes("share=")) {
       window.history.replaceState({}, "", window.location.pathname);
     }
@@ -1031,7 +1054,7 @@ export default function App() {
           errorStatus: data?.errorStatus != null ? String(data.errorStatus) : undefined,
           setAt: Date.now(),
         };
-        persistImageLimit(limitState);
+        persistImageLimit(limitState, true);
         // Silent limit UI: no refusal/limit text in chat — ONLY black countdown pill above composer
         removeAssistantPlaceholder(chatId, assistantId);
         return;
@@ -1361,16 +1384,22 @@ export default function App() {
     // Route video editing / background replacement straight to in-browser Video Studio
     // Explicit negation / explain-only ("explain in order", "do not make video", "sirf samjhao") overrides media routing!
     const explainOnly = isMediaNegationOrExplainOnly(text);
+    const activeAuthToken = overrideToken ?? getValidIdToken();
+    const isAuthenticated = Boolean(user && activeAuthToken);
     const isVideoEditQuery =
       !explainOnly &&
       (sentActiveTool?.executionMode === "video_studio" ||
-        (hasVideoAtt &&
-          /\b(edit|trim|cut|filter|overlay|text|blur|replace|remove|background|export|color)\b/i.test(text)) ||
-        (/\b(video|clip|reel)\b/i.test(text) &&
-          /\b(edit|background|blur|replace|remove|trim|cut|overlay|caption|filter)\b/i.test(text)));
+        isClientVideoIntent(text, hasVideoAtt));
     if (isVideoEditQuery) {
+      if (!isAuthenticated) {
+        removeAssistantPlaceholder(chatId, assistantId);
+        sendLockRef.current = false;
+        handleRequireAuth("Sign in with Google to create or edit videos. Plain text chat is free without signing in.", "tools");
+        return;
+      }
       const videoCheck = tryConsumePool("video");
       if (!videoCheck.ok) {
+        setExplicitMediaLimitJustHit(true);
         removeAssistantPlaceholder(chatId, assistantId);
         sendLockRef.current = false;
         return;
@@ -1396,30 +1425,39 @@ export default function App() {
       }));
     }
 
-    // Silent allowance check: NO written limit/refusal text in chat — ONLY black HH:MM:SS pill above composer
+    // Strict allowance separation:
+    // - Plain text questions ONLY touch the "chat" pool and NEVER show media countdown timers or login walls.
+    // - Exhausted image allowances NEVER block text chat or trigger timers during a text send.
     const hasImgAtt = hasImgAttForBrain;
     const isImgIntentNow = !explainOnly && isClientImageIntent(text, hasImgAtt);
     const activeLimit = loadImageLimit(user?.email);
     if (allowances.imagesRemaining > 0 && (allowances.imagesUsed ?? 0) === 0 && activeLimit) {
       clearImageLimit(user?.email);
       setImageLimit(null);
-    } else if (activeLimit && user && isImgIntentNow && allowances.imagesRemaining <= 0) {
-      persistImageLimit(activeLimit);
-      removeAssistantPlaceholder(chatId, assistantId);
-      sendLockRef.current = false;
-      return;
-    } else if (!activeLimit && imageLimit) {
-      setImageLimit(null);
     }
 
     if (isImgIntentNow) {
-      const imgCheck = tryConsumePool("images");
-      if (!imgCheck.ok) {
-        removeAssistantPlaceholder(chatId, assistantId);
-        sendLockRef.current = false;
-        return;
+      if (isAuthenticated) {
+        if (activeLimit && allowances.imagesRemaining <= 0) {
+          persistImageLimit(activeLimit, true);
+          removeAssistantPlaceholder(chatId, assistantId);
+          sendLockRef.current = false;
+          return;
+        }
+        const imgCheck = tryConsumePool("images");
+        if (!imgCheck.ok) {
+          setExplicitMediaLimitJustHit(true);
+          removeAssistantPlaceholder(chatId, assistantId);
+          sendLockRef.current = false;
+          return;
+        }
       }
     } else {
+      // Plain text query: never show or leave behind an image/video timer pill
+      setExplicitMediaLimitJustHit(false);
+      if (activeLimitPill && activeLimitPill.pool !== "chat") {
+        setActiveLimitPill(null);
+      }
       const chatCheck = tryConsumePool("chat");
       if (!chatCheck.ok) {
         removeAssistantPlaceholder(chatId, assistantId);
@@ -1611,8 +1649,8 @@ export default function App() {
               errorStatus: ev.errorStatus != null ? String(ev.errorStatus) : undefined,
               setAt: Date.now(),
             };
-            persistImageLimit(nextLimit);
-            // Silent limit UI: no refusal/limit text in chat — ONLY black countdown pill above composer
+            persistImageLimit(nextLimit, Boolean(isImgIntentNow));
+            // Silent limit UI: no refusal/limit text in chat — ONLY black countdown pill when in image context
             removeAssistantPlaceholder(chatId, assistantId);
           },
           onMcq: (ev) => {
@@ -1664,11 +1702,23 @@ export default function App() {
               const guarded = rawFinal
                 ? guardEpistemicOutput(rawFinal, { userPrompt: text }).text
                 : rawFinal;
+              const isTrunc =
+                typeof ev.truncated === "boolean"
+                  ? ev.truncated
+                  : Boolean(
+                      guarded &&
+                        detectAnswerTruncation({
+                          text: guarded,
+                          finishReason: ev.finishReason,
+                        }).truncated
+                    );
               return {
                 ...m,
                 statusText: undefined,
                 timestamp: m.timestamp || Date.now(),
                 content: guarded,
+                truncated: isTrunc || undefined,
+                truncationReasons: isTrunc ? ev.truncationReasons : undefined,
                 showNextStepLine: false,
               };
             });
@@ -1689,15 +1739,29 @@ export default function App() {
           statusText: undefined,
           timestamp: m.timestamp || Date.now(),
           content: m.content || localized,
+          truncated: undefined,
           showNextStepLine: false,
         }));
       } else {
-        updateAssistantMessage(chatId, assistantId, (m) => ({
-          ...m,
-          statusText: undefined,
-          timestamp: m.timestamp || Date.now(),
-          showNextStepLine: false,
-        }));
+        updateAssistantMessage(chatId, assistantId, (m) => {
+          const checkTrunc =
+            typeof result.truncated === "boolean"
+              ? result.truncated
+              : Boolean(
+                  m.content &&
+                    detectAnswerTruncation({
+                      text: m.content,
+                      finishReason: result.finishReason,
+                    }).truncated
+                );
+          return {
+            ...m,
+            statusText: undefined,
+            timestamp: m.timestamp || Date.now(),
+            truncated: checkTrunc || m.truncated || undefined,
+            showNextStepLine: false,
+          };
+        });
       }
 
       if (finalText) {
@@ -1718,21 +1782,199 @@ export default function App() {
       cancelScheduledDelta();
       if ((err as { name?: string })?.name !== "AbortError") {
         const localized = getLocalizedChatFallback(text, settings.languagePreference || "auto");
-        updateAssistantMessage(chatId, assistantId, (m) => ({
-          ...m,
-          statusText: undefined,
-          content: streamedAccumulated || m.content || localized,
-          showNextStepLine: false,
-        }));
+        updateAssistantMessage(chatId, assistantId, (m) => {
+          const partialContent = streamedAccumulated || m.content;
+          const partialTrunc = partialContent
+            ? detectAnswerTruncation({ text: partialContent }).truncated
+            : false;
+          return {
+            ...m,
+            statusText: undefined,
+            content: partialContent || localized,
+            truncated: partialTrunc || undefined,
+            showNextStepLine: false,
+          };
+        });
       } else {
-        updateAssistantMessage(chatId, assistantId, (m) => ({
-          ...m,
-          statusText: undefined,
-        }));
+        updateAssistantMessage(chatId, assistantId, (m) => {
+          const partialTrunc = m.content
+            ? detectAnswerTruncation({ text: m.content }).truncated
+            : false;
+          return {
+            ...m,
+            statusText: undefined,
+            truncated: partialTrunc || m.truncated || undefined,
+          };
+        });
       }
     } finally {
       cancelScheduledDelta();
       setIsStreaming(false); sendLockRef.current = false;
+      abortRef.current = null;
+    }
+  };
+
+  const handleContinueMessage = async (msgId: string) => {
+    if (!activeChatId || isStreaming || sendLockRef.current) return;
+    const targetChat = chats.find((c) => c.id === activeChatId);
+    if (!targetChat) return;
+    const msgIdx = targetChat.messages.findIndex((m) => m.id === msgId && m.role === "assistant");
+    if (msgIdx < 0) return;
+    const targetMsg = targetChat.messages[msgIdx];
+    const baseContent = targetMsg.content || "";
+    if (!baseContent.trim()) return;
+
+    let prevUserIdx = -1;
+    for (let i = msgIdx - 1; i >= 0; i--) {
+      if (targetChat.messages[i].role === "user") {
+        prevUserIdx = i;
+        break;
+      }
+    }
+    const prevUserMsg = prevUserIdx >= 0 ? targetChat.messages[prevUserIdx] : null;
+    const promptText = prevUserMsg?.content?.trim() || "Continue from where you stopped.";
+    const sentAtts = prevUserMsg?.attachments || [];
+    const historySlice = (
+      prevUserIdx >= 0 ? targetChat.messages.slice(0, prevUserIdx) : targetChat.messages.slice(0, msgIdx)
+    )
+      .filter((m) => m.content)
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
+
+    sendLockRef.current = true;
+    setIsStreaming(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const chatId = targetChat.id;
+
+    updateAssistantMessage(chatId, msgId, (m) => ({
+      ...m,
+      isContinuing: true,
+    }));
+
+    const activeToken = getValidIdToken();
+    let contRaw = "";
+    let contAppended = "";
+    let overlapResolved = false;
+    let handledDone = false;
+
+    try {
+      const result = await streamChatWithRetry({
+        url: "/api/chat",
+        headers: {
+          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
+        },
+        signal: controller.signal,
+        maxAttempts: 2,
+        attemptTimeoutMs: 22_000,
+        body: {
+          prompt: promptText,
+          continuationPrefix: baseContent,
+          history: historySlice,
+          attachments: sentAtts,
+          model: targetMsg.model || settings.model,
+          userName: user?.name || "",
+          languagePreference: settings.languagePreference || "auto",
+          childMode: Boolean(settings.childMode),
+          responseLength: settings.responseLength || "balanced",
+          memoryContext: formatMemoriesForPrompt(memories),
+          enabledTools: customTools.filter((t) => t.enabled).map((t) => t.name),
+          activeToolId: targetMsg.toolId,
+        },
+        callbacks: {
+          onDelta: (delta) => {
+            contRaw += delta;
+            if (!overlapResolved) {
+              if (contRaw.length < 32) return;
+              contAppended = stripClientContinuationOverlap(baseContent, contRaw);
+              overlapResolved = true;
+            } else {
+              contAppended += delta;
+            }
+            updateAssistantMessage(
+              chatId,
+              msgId,
+              (m) => ({
+                ...m,
+                content: baseContent + contAppended,
+                isContinuing: true,
+              }),
+              true
+            );
+          },
+          onDone: (ev) => {
+            handledDone = true;
+            if (!overlapResolved && contRaw) {
+              contAppended = stripClientContinuationOverlap(baseContent, contRaw);
+              overlapResolved = true;
+            } else if (!contAppended && typeof ev.text === "string" && ev.text) {
+              contAppended = stripClientContinuationOverlap(baseContent, ev.text);
+            }
+            const combinedRaw = baseContent + contAppended;
+            const guarded = combinedRaw
+              ? guardEpistemicOutput(combinedRaw, { userPrompt: promptText }).text
+              : baseContent;
+            const stillTrunc =
+              typeof ev.truncated === "boolean"
+                ? ev.truncated
+                : detectAnswerTruncation({
+                    text: guarded,
+                    finishReason: ev.finishReason,
+                  }).truncated;
+            updateAssistantMessage(chatId, msgId, (m) => ({
+              ...m,
+              content: guarded,
+              isContinuing: false,
+              truncated: stillTrunc || undefined,
+              truncationReasons: stillTrunc ? ev.truncationReasons : undefined,
+            }));
+          },
+        },
+      });
+
+      if (!handledDone && (contRaw || result.text)) {
+        if (!overlapResolved) {
+          contAppended = stripClientContinuationOverlap(baseContent, contRaw || result.text);
+        }
+        const combinedRaw = baseContent + contAppended;
+        const guarded = guardEpistemicOutput(combinedRaw, { userPrompt: promptText }).text;
+        const stillTrunc =
+          typeof result.truncated === "boolean"
+            ? result.truncated
+            : detectAnswerTruncation({
+                text: guarded,
+                finishReason: result.finishReason,
+              }).truncated;
+        updateAssistantMessage(chatId, msgId, (m) => ({
+          ...m,
+          content: guarded,
+          isContinuing: false,
+          truncated: stillTrunc || undefined,
+        }));
+      }
+
+      if (serverStateAvailableRef.current) {
+        setChats((latest) => {
+          fetch("/api/state/chats", {
+            method: "PUT",
+            headers: buildAuthHeaders(true),
+            body: JSON.stringify({ chats: latest }),
+          }).catch(() => {});
+          return latest;
+        });
+      }
+    } catch {
+      updateAssistantMessage(chatId, msgId, (m) => ({
+        ...m,
+        isContinuing: false,
+      }));
+    } finally {
+      updateAssistantMessage(chatId, msgId, (m) => ({
+        ...m,
+        isContinuing: false,
+      }));
+      setIsStreaming(false);
+      sendLockRef.current = false;
       abortRef.current = null;
     }
   };
@@ -2018,7 +2260,7 @@ export default function App() {
                 <div className="hidden md:block w-full mt-7">
                   <ComposerBar
                     value={input}
-                    onChange={setInput}
+                    onChange={handleComposerChange}
                     onSend={handleSend}
                     isStreaming={isStreaming}
                     onStop={() => abortRef.current?.abort()}
@@ -2043,6 +2285,8 @@ export default function App() {
                     onImageLimitExpired={handleImageLimitExpired}
                     activeLimitPill={activeLimitPill}
                     onLimitPillExpired={handleLimitPillExpired}
+                    chatRemaining={allowances.chatRemaining}
+                    explicitMediaLimitJustHit={explicitMediaLimitJustHit}
                     activeTool={activeTool}
                     onClearActiveTool={() => setActiveTool(null)}
                   />
@@ -2053,7 +2297,7 @@ export default function App() {
               <div className="md:hidden px-3 pt-2 pb-safe omni-theme-bg">
                 <ComposerBar
                   value={input}
-                  onChange={setInput}
+                  onChange={handleComposerChange}
                   onSend={handleSend}
                   isStreaming={isStreaming}
                   onStop={() => abortRef.current?.abort()}
@@ -2081,6 +2325,8 @@ export default function App() {
                   onImageLimitExpired={handleImageLimitExpired}
                   activeLimitPill={activeLimitPill}
                   onLimitPillExpired={handleLimitPillExpired}
+                  chatRemaining={allowances.chatRemaining}
+                  explicitMediaLimitJustHit={explicitMediaLimitJustHit}
                   activeTool={activeTool}
                   onClearActiveTool={() => setActiveTool(null)}
                 />
@@ -2106,6 +2352,7 @@ export default function App() {
                       void triggerInlineImage(activeChatId, msgId, retryPrompt);
                     }
                   }}
+                  onContinueMessage={handleContinueMessage}
                   onOpenVideoStudio={() => {
                     setSmartToolsTab("video");
                     setActiveView("tools");
@@ -2120,7 +2367,7 @@ export default function App() {
               <div className="shrink-0 px-3 sm:px-4 pt-2 pb-safe omni-theme-bg">
                 <ComposerBar
                   value={input}
-                  onChange={setInput}
+                  onChange={handleComposerChange}
                   onSend={handleSend}
                   isStreaming={isStreaming}
                   onStop={() => abortRef.current?.abort()}
@@ -2148,6 +2395,8 @@ export default function App() {
                   onImageLimitExpired={handleImageLimitExpired}
                   activeLimitPill={activeLimitPill}
                   onLimitPillExpired={handleLimitPillExpired}
+                  chatRemaining={allowances.chatRemaining}
+                  explicitMediaLimitJustHit={explicitMediaLimitJustHit}
                   activeTool={activeTool}
                   onClearActiveTool={() => setActiveTool(null)}
                 />
@@ -2164,7 +2413,11 @@ export default function App() {
                 persistLibrary([item, ...library]);
                 showToast("Saved to Library");
               }}
-              onImageLimitHit={persistImageLimit}
+              onImageLimitHit={(state) => persistImageLimit(state, false)}
+              imageLimit={imageLimit}
+              activeLimitPill={activeLimitPill}
+              onImageLimitExpired={handleImageLimitExpired}
+              onLimitPillExpired={handleLimitPillExpired}
               onCreditsUpdated={(credits) => {
                 if (user && idToken && sessionExpiresAt > Date.now()) {
                   persistSession({ ...user, credits }, idToken, sessionExpiresAt);

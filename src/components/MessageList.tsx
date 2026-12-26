@@ -29,6 +29,7 @@ import { GoogleGIcon, OmniLogo } from "./OmniLogo";
 import { speakOmniText, stopOmniSpeech } from "../utils/tts";
 import { getStatusDisplayFromText } from "../utils/replyStatus";
 import { formatReplyTime } from "../utils/formatTime";
+import { sanitizeUnclosedLatexForRender } from "../utils/answerCompleteness";
 
 
 interface MessageListProps {
@@ -39,6 +40,7 @@ interface MessageListProps {
   onOpenAuth?: (reason?: string) => void;
   onEditMessage?: (msgId: string, newText: string, preservedAttachments?: Attachment[]) => void;
   onRetryImage?: (msgId: string, prompt: string) => void;
+  onContinueMessage?: (msgId: string) => void;
   onOpenVideoStudio?: () => void;
   isStreaming?: boolean;
   voiceLang?: VoiceLang;
@@ -396,6 +398,7 @@ export function MessageList({
   onOpenAuth,
   onEditMessage,
   onRetryImage,
+  onContinueMessage,
   onOpenVideoStudio,
   isStreaming = false,
   voiceLang = "auto",
@@ -550,6 +553,9 @@ export function MessageList({
         const unclosedDiagramOffset = isCurrentMsgStreaming
           ? getUnclosedDiagramStartOffset(cleanedContent)
           : null;
+        const displayContent = sanitizeUnclosedLatexForRender(cleanedContent, {
+          isStreaming: isCurrentMsgStreaming,
+        });
 
         return (
           <div key={msg.id} className="flex items-start gap-3 animate-omni-in group">
@@ -677,8 +683,23 @@ export function MessageList({
                       },
                     }}
                   >
-                    {cleanedContent}
+                    {displayContent}
                   </ReactMarkdown>
+                </div>
+              )}
+
+              {/* Continue button when a response was truncated or ended mid-equation */}
+              {msg.truncated && !isCurrentMsgStreaming && !readOnly && onContinueMessage && msg.content && (
+                <div className="mt-2.5 flex items-center">
+                  <button
+                    type="button"
+                    disabled={Boolean(msg.isContinuing) || isStreaming}
+                    onClick={() => onContinueMessage(msg.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/80 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-xs font-medium hover:bg-amber-100/80 dark:hover:bg-amber-900/50 disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    <RotateCw className={`w-3.5 h-3.5 ${msg.isContinuing ? "animate-spin" : ""}`} />
+                    <span>{msg.isContinuing ? "Continuing..." : "Answer was cut off — Continue"}</span>
+                  </button>
                 </div>
               )}
 

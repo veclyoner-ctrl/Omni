@@ -4,6 +4,25 @@ import {
   ensureEpistemicPolicyIncluded,
   guardEpistemicOutput,
 } from "../../src/utils/epistemicPolicy.ts";
+import {
+  computeChatMaxOutputTokens,
+  detectAnswerTruncation,
+} from "../../src/utils/answerCompleteness.ts";
+import {
+  isImageCreateIntent,
+  isImageEditIntent,
+  isMediaNegationOrExplainOnly,
+  isVagueImageRequest,
+  isVideoIntent,
+} from "../../src/utils/imageLimit.ts";
+
+export {
+  isImageCreateIntent,
+  isImageEditIntent,
+  isMediaNegationOrExplainOnly,
+  isVagueImageRequest,
+  isVideoIntent,
+};
 
 interface Env {
   GEMINI_API_KEY?: string;
@@ -768,31 +787,6 @@ function getSevereAbuseReply(text: string): string | null {
   return "Brother, if you are a Muslim, please do not do this.";
 }
 
-function isVagueImageRequest(text: string): boolean {
-  const n = normalizeSimpleText(text);
-  const vague = new Set([
-    "image banao",
-    "image bnao",
-    "ek image banao",
-    "aik image banao",
-    "tasveer banao",
-    "picture banao",
-    "pic banao",
-    "photo banao",
-    "make an image",
-    "make image",
-    "generate image",
-    "generate an image",
-    "create image",
-    "create an image",
-    "draw image",
-    "draw something",
-    "image generate karo",
-    "image create karo",
-  ]);
-  return vague.has(n);
-}
-
 function needsLiveSearch(text: string): boolean {
   const n = normalizeSimpleText(text);
   const searchKeywords = [
@@ -941,156 +935,6 @@ async function verifyGoogleIdToken(
   } catch {
     return { user: null, configMissing: false };
   }
-}
-
-function isPlainImageQuestion(text: string): boolean {
-  const n = normalizeSimpleText(text);
-  const editVerb =
-    /\b(remove|replace|change|swap|edit|beautify|enhance|retouch|fix|clean|restore|blur|add|put|make|lagao|laga\s*do|lga\s*do|hatao|hata\s*do|badlo|badal\s*do|tabdeel|saaf|khoobsurat\s*banao|banao|bnao|bana\s*do|bana\s*de|bana\s*dein)\b/i.test(
-      n
-    ) ||
-    /[\u0600-\u06FF]/.test(text) &&
-      /(بناؤ|بنا دو|بنا دیں|ہٹاؤ|ہٹا دو|لگاؤ|لگا دو|بدل|تبدیل|ایڈٹ|خوبصورت بناؤ|صاف کر)/.test(text);
-  if (editVerb) return false;
-  return true;
-}
-
-export function isMediaNegationOrExplainOnly(text: string): boolean {
-  const trimmed = (text || "").trim();
-  if (!trimmed) return false;
-  const n = normalizeSimpleText(trimmed);
-
-  // Explicit English negation of making/generating media
-  if (
-    /\b(do\s+not|don'?t|dont|never|without)\s+(make|making|generate|generating|create|creating|draw|drawing|design|designing|edit|editing|render|rendering|produce)\b/i.test(n) ||
-    /\b(no|without)\s+(image|images|poster|posters|photo|photos|picture|pictures|banner|logo|thumbnail|video|videos|reel|clip)\b/i.test(n)
-  ) {
-    return true;
-  }
-
-  // Explicit Roman Urdu negation / explain-only
-  if (
-    /\b(image|images|tasveer|tasweer|photo|pic|picture|poster|banner|logo|thumbnail|video|reel|clip)\s+(nahi|nahin|nhi|na|mat)\s*(banao|bnao|bana|banani|banana|bna|generate|create|edit|karo|krna|karna)?\b/i.test(n) ||
-    /\b(nahi|nahin|nhi|mat)\s+(banao|bnao|bana\s*do|bana\s*de|generate\s*karo|create\s*karo|edit\s*karo)\b/i.test(n) ||
-    /\b(sirf|just|only)\s+(samjhao|samjha\s*do|batao|bata\s*do|likho|explain|text|guide|steps|describe)\b/i.test(n)
-  ) {
-    return true;
-  }
-
-  // Explicit Urdu script negation / explain-only
-  if (
-    /(ترتیب\s*سے|صرف\s*سمجھاؤ|صرف\s*بتاؤ|صرف\s*لکھو|(?:تصویر|فوٹو|پوسٹر|بینر|لوگو|تھمب\s*نیل|ویڈیو|ریل)\s*(?:نہ|مت|نہیں)\s*(?:بناؤ|بنانا|بنا\s*دو|بنا\s*دیں|ایڈٹ))/.test(
-      trimmed
-    )
-  ) {
-    return true;
-  }
-
-  // Ordered / step-by-step explanation requests
-  if (
-    /\b(explain\s+in\s+order|in\s+order\s+(?:how|explain|list|show)|step[\s-]+by[\s-]+step\s+(?:explain|guide|how|tutorial)|explain\s+step[\s-]+by[\s-]+step|tartib\s*se|tarteeb\s*se|how\s+to\s+(?:make|create|design|edit|build)|prompt\s+for|script\s+for|code\s+for|html|css|tutorial\s+steps|steps\s+to|what\s+is|who\s+designed|meaning\s+of|kaise\s+banate|kaise\s+banayein|kaise\s+banaen|kaise\s+edit)\b/i.test(
-      n
-    )
-  ) {
-    return true;
-  }
-
-  return false;
-}
-
-export function isImageEditIntent(text: string, hasImageAttachment: boolean): boolean {
-  const trimmed = text.trim();
-  if (isMediaNegationOrExplainOnly(trimmed)) return false;
-  const n = normalizeSimpleText(trimmed);
-  const editKeywordsEn =
-    /\b(remove\s+(the\s+)?background|replace\s+(the\s+)?background|change\s+(the\s+)?background|swap\s+(the\s+)?background|new\s+background|put\s+.+\s+background|background\s+(remove|replace|change|blur)|bg\s+(remove|change)|beautify|enhance\s+(this\s+)?(photo|image|pic|picture|poster|banner)|retouch|edit\s+(this\s+)?(photo|image|pic|picture|poster|banner|logo)|change\s+(the\s+)?outfit|replace\s+(the\s+)?outfit|change\s+(my|her|his|their)\s+(clothes|dress|shirt|outfit)|restore\s+(this\s+)?(photo|image)|upscale\s+(this\s+)?(photo|image)|colorize\s+(this\s+)?(photo|image))\b/i.test(
-      n
-    );
-  const editKeywordsRu =
-    /\b(background\s*(hatao|hata\s*do|hatado|lagao|laga\s*do|lga\s*do|badlo|badal\s*do|change|remove|replace|tabdeel)|bg\s*(hatao|lagao|badlo|change|remove)|outfit\s*(change|badlo|lagao)|kapde\s*(change|badlo)|tasveer\s*(edit|saaf|khoobsurat|theek|behtar)|photo\s*(edit|saaf|khoobsurat|theek|behtar|beautify)|pic\s*(edit|saaf|khoobsurat|beautify)|chehra\s*(saaf|khoobsurat|behtar))\b/i.test(
-      n
-    );
-  const editKeywordsUrdu =
-    /(بیک گراؤنڈ\s*(ہٹاؤ|ہٹا دو|لگاؤ|لگا دو|بدل|تبدیل|چینج)|تصویر\s*(ایڈٹ|خوبصورت|صاف|بہتر)|فوٹو\s*(ایڈٹ|خوبصورت|صاف|بہتر)|کپڑے\s*(بدل|تبدیل|چینج))/.test(
-      trimmed
-    );
-
-  if (editKeywordsEn || editKeywordsRu || editKeywordsUrdu) return true;
-  if (hasImageAttachment && trimmed.length > 0 && !isPlainImageQuestion(trimmed)) {
-    return true;
-  }
-  return false;
-}
-
-const IMAGE_MEDIA_NOUN_PATTERN =
-  "(image|images|tasveer|tasweer|photo|photos|pic|pics|picture|pictures|poster|posters|banner|banners|thumbnail|thumbnails|flyer|brochure|cover|dp|avatar|logo|logos|icon|sticker|card|business\\s+card|invitation|menu|label|badge|emblem|certificate|wallpaper|portrait|painting|drawing|illustration|artwork|graphic|infographic|sketch|mockup|ad|advertisement)";
-
-export function isImageCreateIntent(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed) return false;
-  if (isMediaNegationOrExplainOnly(trimmed)) return false;
-
-  const n = normalizeSimpleText(trimmed);
-
-  // Urdu script creation request
-  if (
-    /[\u0600-\u06FF]/.test(trimmed) &&
-    /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|ڈی پی|وال پیپر|امیج|فلائر|کارڈ|کور|آئیکون|اسٹیکر|پوسٹ|اشتہار|دعوت نامہ|خاکہ|اسکیچ)/.test(trimmed) &&
-    /(بناؤ|بنا دو|بنا دیں|بنانا|بنانی|بنوانا|تیار کرو|تیار کریں|تیار کر دو|بنا کر دو|بنا کر دیں|جنریٹ|تخلیق|چاہیے|دو)/.test(trimmed)
-  ) {
-    return true;
-  }
-
-  // Roman Urdu creation request (e.g. "ek khoobsurat poster bana ke do", "mera logo banao")
-  const hasMediaNoun = new RegExp(`\\b${IMAGE_MEDIA_NOUN_PATTERN}\\b`, "i").test(n);
-  const hasMakeVerbRu =
-    /\b(banao|bnao|bana\s*do|bana\s*de|bana\s*dein|bana\s*ke\s*do|bna\s*k\s*do|banado|banade|bnado|bna\s*do|banana|banani|banane|banwao|banwa\s*do|tayar\s*karo|taiyar\s*karo|ready\s*karo|generate\s*karo|create\s*karo|design\s*karo|make\s*karo|draw\s*karo|chahiye|de\s*do|dedo|nikal\s*do)\b/i.test(
-      n
-    );
-  if (hasMediaNoun && hasMakeVerbRu) return true;
-
-  // English verb + noun request (including "I need a poster for...", "Can you make a bold blue tech event poster...")
-  const enCreate = new RegExp(
-    `\\b(generate|create|make|draw|design|paint|render|produce|need|want|build)\\s+(me\\s+)?(a|an|some|the|my|one)?\\s*([a-z0-9'-]+\\s+){0,12}${IMAGE_MEDIA_NOUN_PATTERN}\\b`,
-    "i"
-  ).test(n);
-  if (enCreate) return true;
-
-  // Noun-first request (e.g. "poster for my coffee shop", "logo for TechNova", "YouTube thumbnail about cricket")
-  const nounFirst = new RegExp(
-    `^(?:a\\s+|an\\s+|my\\s+)?(?:[a-z0-9'-]+\\s+){0,3}${IMAGE_MEDIA_NOUN_PATTERN}\\s+(?:for|of|about|with|showing|featuring)\\b`,
-    "i"
-  ).test(n);
-  if (nounFirst) return true;
-
-  if (hasMediaNoun && /\b(chahiye|chahye|chahta|chahti|need|want|please|plz|for|ke\s+liye|k\s+liye|mere\s+liye|mujhe|mje|de\s+do|dedo|kr\s+do|kar\s+do|karo|design|ready|bana|bna)\b/i.test(n)) return true;
-  if (/^(?:please\s+|plz\s+)?(?:a\s+|an\s+|the\s+|my\s+|ek\s+|aik\s+)?(?:[a-z0-9-]+\s+){0,3}(?:thumbnail|poster|image|photo|picture|pic|banner|logo|flyer|cover|dp|wallpaper)s?[.!?]*$/i.test(n)) return true;
-  if (/^(generate|create|draw|paint|design|make)\s+(image|picture|photo|logo|poster|banner|thumbnail|flyer|cover|dp|icon|card)\b/i.test(n)) {
-    return true;
-  }
-  return false;
-}
-
-export function isVideoIntent(text: string): boolean {
-  const trimmed = text.trim();
-  if (isMediaNegationOrExplainOnly(trimmed)) return false;
-  if (isImageCreateIntent(trimmed)) return false;
-  const n = normalizeSimpleText(trimmed);
-  // Keep video/reel script or prompt writing free as plain text chat
-  if (/\b(script|hook|hooks|prompt|prompts|idea|ideas|caption|title|description|how\s+to)\b/i.test(n)) {
-    return false;
-  }
-  if (
-    /[\u0600-\u06FF]/.test(trimmed) &&
-    /(ویڈیو|ریل)/.test(trimmed) &&
-    /(بناؤ|بنا دو|بنا دیں|ایڈٹ|تبدیل)/.test(trimmed)
-  ) {
-    return true;
-  }
-  return (
-    /\b(create|generate|make|edit|render|trim|cut)\s+(a|an|this|my)?\s*([a-z0-9'-]+\s+){0,4}(video|reel|clip|animation)\b/i.test(n) ||
-    /\b(video|reel|clip)\s+(banao|bnao|bana\s*do|edit\s*karo|edit\s*kro|generate\s*karo|create\s*karo)\b/i.test(n)
-  );
 }
 
 export function getLoginRequiredReply(
@@ -2074,16 +1918,10 @@ const { request, env } = context;
           (typeof att?.dataUrl === "string" && att.dataUrl.startsWith("data:image/"))
       );
     const hasPersonalAttachment = attachments.length > 0 || Boolean(body.image);
-    const vagueImage = false;
-    const imageEdit = isImageEditIntent(cleanPrompt, hasImageAttachment);
     const explainOnly = isMediaNegationOrExplainOnly(cleanPrompt);
-    const recentContext = JSON.stringify(history).slice(-3000);
-    const followUpImage =
-      !explainOnly &&
-      /\b(thumbnail|poster|image|photo|picture|banner|logo|flyer)\b/i.test(recentContext) &&
-      cleanPrompt.trim().split(/\s+/).length <= 10 &&
-      /\b(bna|bana|banao|bnao|kr\s+do|kar\s+do|karo|yes|ok|okay|please|plz|de\s+do|dedo|ready|design|create|make|generate|chahiye|chahye)\b/i.test(cleanPrompt);
-    const imageCreate = !explainOnly && !imageEdit && (vagueImage || followUpImage || isImageCreateIntent(cleanPrompt));
+    const vagueImage = !explainOnly && !hasPersonalAttachment && isVagueImageRequest(cleanPrompt);
+    const imageEdit = isImageEditIntent(cleanPrompt, hasImageAttachment);
+    const imageCreate = !explainOnly && !imageEdit && (vagueImage || isImageCreateIntent(cleanPrompt));
     const videoAction = !explainOnly && isVideoIntent(cleanPrompt);
 
     if (hasPersonalAttachment || imageEdit || imageCreate || videoAction) {
@@ -2375,18 +2213,15 @@ const { request, env } = context;
     const modelCandidates = buildModelCandidates(requestedModel);
     const attemptModels = buildAttemptSchedule(modelCandidates, 4);
 
-    const isLongCreativeOrCode =
-      /\b(code|html|css|javascript|typescript|python|react|app|website|script|story|essay|cv|resume|workout|recipe|podcast|naat|lyrics|poem|poetry|guide|detailed|chapter|class\s*\d+|grade\s*\d+|biology|chemistry|physics|math|mathematics|science|islamiyat|islamiat|computer|history|geography|economics|explain|samjhao|parhao|notes|syllabus|study|topic|reproduction|photosynthesis|respiration|digestion|mcq)\b/i.test(
-        cleanPrompt
-      );
-    const maxOutputTokens =
-      responseLength === "concise"
-        ? 1024
-        : isLongCreativeOrCode
-        ? 4096
-        : responseLength === "detailed"
-        ? 3072
-        : 1200;
+    const hasThinking = Boolean(
+      body.thinking && (body.thinkingLevel === "high" || body.thinkingLevel === "medium")
+    );
+    const maxOutputTokens = computeChatMaxOutputTokens({
+      prompt: cleanPrompt,
+      responseLength,
+      hasThinking,
+      hasAttachments: attachments.length > 0,
+    });
 
     const continuationPrefix =
       typeof body.continuationPrefix === "string" ? body.continuationPrefix : "";
@@ -2452,6 +2287,8 @@ const { request, env } = context;
         let groundingDisabledForRequest = !shouldTryGrounding || Boolean(continuationPrefix);
         let lastRetryAfter: string | null = null;
         let completedCleanly = false;
+        let lastFinishReason = "";
+        let winningModel = attemptModels[0] || requestedModel;
 
         const emitLine = (obj: Record<string, unknown>) => {
           controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
@@ -2480,6 +2317,7 @@ const { request, env } = context;
           malformedOnly: boolean;
           status: number;
           errorStatus: string;
+          finishReason: string;
           retryAfter: string | null;
         }> => {
           const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
@@ -2507,6 +2345,7 @@ const { request, env } = context;
               malformedOnly: false,
               status: 0,
               errorStatus: errName,
+              finishReason: "",
               retryAfter: null,
             };
           }
@@ -2522,6 +2361,7 @@ const { request, env } = context;
               malformedOnly: false,
               status: resp.status || 502,
               errorStatus,
+              finishReason: "",
               retryAfter: resp.headers.get("retry-after"),
             };
           }
@@ -2539,6 +2379,7 @@ const { request, env } = context;
           let validChunkCount = 0;
           let streamErrored = false;
           let errorStatus = "";
+          let finishReason = "";
           let overlapResolved = !existingPrefix;
           let preOverlapBuf = "";
 
@@ -2571,6 +2412,10 @@ const { request, env } = context;
                 streamErrored = true;
                 errorStatus = parsed.error.status || `HTTP_${parsed.error.code || 500}`;
                 return;
+              }
+              const candFinish = parsed?.candidates?.[0]?.finishReason;
+              if (typeof candFinish === "string" && candFinish.trim()) {
+                finishReason = candFinish.trim();
               }
               const chunk = extractText(parsed, false);
               if (chunk) {
@@ -2642,6 +2487,7 @@ const { request, env } = context;
             malformedOnly,
             status: 200,
             errorStatus: errorStatus || (attemptText.trim() ? "" : malformedOnly ? "MALFORMED_STREAM" : "EMPTY_STREAM"),
+            finishReason,
             retryAfter: null,
           };
         };
@@ -2678,10 +2524,15 @@ const { request, env } = context;
             }
 
             if (attempt.ok && !attempt.streamErrored) {
+              lastFinishReason = attempt.finishReason || "";
+              winningModel = model;
               completedCleanly = true;
               break;
             }
 
+            if (attempt.finishReason) {
+              lastFinishReason = attempt.finishReason;
+            }
             lastRetryAfter = attempt.retryAfter;
 
             if (emittedToClient.trim().length > 0 && attempt.streamErrored) {
@@ -2703,6 +2554,10 @@ const { request, env } = context;
                   attemptTimeoutMs
                 );
                 if (gc.ok) {
+                  const gcFinish = gc.data.candidates?.[0]?.finishReason;
+                  if (typeof gcFinish === "string" && gcFinish.trim()) {
+                    lastFinishReason = gcFinish.trim();
+                  }
                   const rawAnswer = extractText(gc.data, !continuationPrefix);
                   const deduped = continuationPrefix
                     ? stripContinuationOverlap(continuationPrefix, rawAnswer)
@@ -2710,6 +2565,7 @@ const { request, env } = context;
                   const cleanAnswer = sanitizeModelText(deduped).trim();
                   if (cleanAnswer) {
                     emitCleanText(cleanAnswer);
+                    winningModel = model;
                     completedCleanly = true;
                     break;
                   }
@@ -2738,14 +2594,73 @@ const { request, env } = context;
             });
           }
 
+          // Auto-continue once server-side if response stopped at MAX_TOKENS or mid-equation/mid-LaTeX
+          if (!continuationPrefix && emittedToClient.trim().length > 0) {
+            const initialClean = sanitizeModelText(emittedToClient).trim();
+            const truncCheck = detectAnswerTruncation({
+              text: initialClean,
+              finishReason: lastFinishReason,
+            });
+            if (truncCheck.truncated) {
+              const contModel = winningModel || attemptModels[0] || requestedModel;
+              const contPayload = buildChatPayload(emittedToClient, false, contModel);
+              const contAttempt = await runSingleStreamAttempt(
+                contModel,
+                contPayload,
+                emittedToClient
+              );
+              if (contAttempt.ok) {
+                lastFinishReason = contAttempt.finishReason || "";
+              } else {
+                try {
+                  const gcCont = await callGenerateContent(
+                    apiKey,
+                    contModel,
+                    contPayload,
+                    fetchFn,
+                    attemptTimeoutMs
+                  );
+                  if (gcCont.ok) {
+                    const gcFinish = gcCont.data.candidates?.[0]?.finishReason;
+                    lastFinishReason = typeof gcFinish === "string" ? gcFinish.trim() : "";
+                    const rawCont = extractText(gcCont.data, false);
+                    const dedupedCont = stripContinuationOverlap(emittedToClient, rawCont);
+                    const cleanCont = sanitizeModelText(dedupedCont);
+                    if (cleanCont.trim()) {
+                      emitCleanText(cleanCont);
+                    }
+                  }
+                } catch {
+                  // Keep partial response; final truncation check will flag truncated: true for user Continue
+                }
+              }
+            }
+          }
+
           const finalClean = sanitizeModelText(emittedToClient).trim();
           const finalGuarded = guardEpistemicOutput(finalClean, { userPrompt: cleanPrompt });
           if (finalGuarded.text || completedCleanly || continuationPrefix) {
+            const combinedForTruncCheck = continuationPrefix
+              ? `${continuationPrefix}${finalGuarded.text}`
+              : finalGuarded.text;
+            const finalTrunc = combinedForTruncCheck
+              ? detectAnswerTruncation({
+                  text: combinedForTruncCheck,
+                  finishReason: lastFinishReason,
+                })
+              : { truncated: false, reasons: [] };
             emitLine({
               type: "done",
               text: finalGuarded.text,
               showNextStepLine: false,
               creditDeducted: 0,
+              ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
+              ...(finalTrunc.truncated
+                ? {
+                    truncated: true,
+                    truncationReasons: finalTrunc.reasons,
+                  }
+                : {}),
               ...(finalGuarded.flaggedPhrases.length > 0
                 ? { epistemicFlags: finalGuarded.flaggedPhrases }
                 : {}),

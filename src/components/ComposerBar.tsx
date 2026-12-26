@@ -22,6 +22,7 @@ import { parseUploadedFile } from "../utils/files";
 import {
   formatCountdown,
   formatReturnTime,
+  getVisibleLimitPill,
   type ImageLimitState,
 } from "../utils/imageLimit";
 import type { ActiveLimitPill } from "../utils/allowances";
@@ -49,6 +50,8 @@ interface ComposerBarProps {
   onImageLimitExpired?: () => void;
   activeLimitPill?: ActiveLimitPill | null;
   onLimitPillExpired?: () => void;
+  chatRemaining?: number;
+  explicitMediaLimitJustHit?: boolean;
   activeTool?: OmniBrainTool | null;
   onClearActiveTool?: () => void;
 }
@@ -87,6 +90,8 @@ export function ComposerBar({
   onImageLimitExpired,
   activeLimitPill = null,
   onLimitPillExpired,
+  chatRemaining = 200,
+  explicitMediaLimitJustHit = false,
   activeTool = null,
   onClearActiveTool,
 }: ComposerBarProps) {
@@ -95,10 +100,16 @@ export function ComposerBar({
   const [listening, setListening] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
-  const activePillUntil =
-    activeLimitPill && activeLimitPill.limitedUntil > 0
-      ? activeLimitPill.limitedUntil
-      : imageLimit?.limitedUntil ?? null;
+  const visiblePill = getVisibleLimitPill({
+    surface: "chat",
+    activeLimitPill,
+    imageLimit,
+    chatRemaining,
+    explicitMediaLimitJustHit,
+    isStreamingText: isStreaming,
+    now: nowTick,
+  });
+  const activePillUntil = visiblePill?.limitedUntil ?? null;
 
   useEffect(() => {
     if (!activePillUntil) return;
@@ -388,8 +399,8 @@ export function ComposerBar({
         </div>
       )}
 
-      {/* Small black pill above Ask Omni box: ONLY the ticking refill countdown HH:MM:SS (no visible words) */}
-      {activePillUntil && nowTick < activePillUntil && (() => {
+      {/* Small black pill above Ask Omni box: ONLY shown for relevant exhausted quota */}
+      {visiblePill && activePillUntil && nowTick < activePillUntil && (() => {
         const remainingMs = Math.min(
           15 * 60 * 60 * 1000,
           Math.max(0, activePillUntil - nowTick)
@@ -397,9 +408,9 @@ export function ComposerBar({
         const { hhmmss } = formatCountdown(remainingMs);
         const returnFull = formatReturnTime(activePillUntil);
         const poolLabel =
-          activeLimitPill?.pool === "video"
+          visiblePill.pool === "video"
             ? "Video editing"
-            : activeLimitPill?.pool === "chat"
+            : visiblePill.pool === "chat"
             ? "Chat"
             : "Image";
         const a11yText = `${poolLabel} refill countdown: ${hhmmss} remaining (refills at ${returnFull})`;

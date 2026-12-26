@@ -17,10 +17,17 @@ import {
   MAX_IMAGE_COOLDOWN_MS,
   buildImageLimitReply,
   formatCountdown,
+  getVisibleLimitPill,
   isClientImageIntent,
   isClientVideoIntent,
   isMediaNegationOrExplainOnly,
 } from "./imageLimit.ts";
+import {
+  isImageCreateIntent as backendIsImageCreateIntent,
+  isImageEditIntent as backendIsImageEditIntent,
+  isVideoIntent as backendIsVideoIntent,
+  onRequestPost as chatOnRequestPost,
+} from "../../functions/api/chat.ts";
 
 describe("15-hour allowance pools", () => {
   it("grants exact full new-user allowances: 10 images, 4 video, 200 chat and no countdown", () => {
@@ -220,3 +227,181 @@ describe("Media intent negation and ordered text explanation", () => {
     assert.equal(isClientImageIntent("ek sale poster banao"), true);
   });
 });
+
+describe("Text/challenge classification & logged-out non-gating", () => {
+  it("routes text, math, challenge, and everyday-noun prompts to TEXT on both client and backend", () => {
+    const textPrompts = [
+      "Create a math challenge showing roots r1=0.90548 and r2=-0.00548 with V0=1000, V1=900",
+      "Challenge: create a proof for the induction inequality and show step-by-step numbers",
+      "Create a quiz card for biology students",
+      "Make a post about our coding boot camp",
+      "Create a cover letter for a frontend role",
+      "Design a menu bar icon component in React",
+      "Show me a challenge problem with numbers 1 to 10",
+      "Create an ad copy and social caption for this product",
+      "Label the vertices of this graph step by step",
+      "Write a YouTube video script and hook ideas",
+      "Solve this math challenge in text only, no picture",
+    ];
+
+    for (const p of textPrompts) {
+      assert.equal(isClientImageIntent(p, false), false, `Client image misfire on: ${p}`);
+      assert.equal(isClientVideoIntent(p, false), false, `Client video misfire on: ${p}`);
+      assert.equal(backendIsImageCreateIntent(p), false, `Backend image create misfire on: ${p}`);
+      assert.equal(backendIsImageEditIntent(p, false), false, `Backend image edit misfire on: ${p}`);
+      assert.equal(backendIsVideoIntent(p), false, `Backend video misfire on: ${p}`);
+    }
+
+    // Even with an attached screenshot/photo, plain questions stay text Q&A
+    assert.equal(isClientImageIntent("Solve this math problem in the screenshot", true), false);
+    assert.equal(backendIsImageEditIntent("Solve this math problem in the screenshot", true), false);
+  });
+
+  it("still gates explicit image generation prompts cleanly", () => {
+    const imagePrompts = [
+      "generate an image of a snowy mountain at sunrise",
+      "create a poster for our school science fair",
+      "design a minimalist logo for TechNova",
+      "ek sale poster banao",
+    ];
+    for (const p of imagePrompts) {
+      assert.equal(isClientImageIntent(p, false), true, `Client missed explicit image prompt: ${p}`);
+      assert.equal(backendIsImageCreateIntent(p), true, `Backend missed explicit image prompt: ${p}`);
+    }
+  });
+
+  it("answers logged-out text follow-ups without login_required even when history mentions poster/image", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: { parts: [{ text: "Challenge solution: 2 + 2 = 4." }] },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )) as typeof fetch;
+
+    try {
+      const req = new Request("https://example.com/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: "Create a harder challenge please",
+          history: [
+            { role: "user", content: "What makes a good poster image or thumbnail?" },
+            { role: "assistant", content: "Good posters and images use contrast." },
+          ],
+        }),
+      });
+
+      const resp = await chatOnRequestPost({
+        request: req,
+        env: { GEMINI_API_KEY: "test-key", GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com" },
+      });
+      const bodyText = await resp.text();
+      assert.ok(!bodyText.includes('"type":"login_required"'), `Unexpected login_required in: ${bodyText}`);
+      assert.ok(!bodyText.includes('"type":"image_limit"'), `Unexpected image_limit in: ${bodyText}`);
+      assert.ok(bodyText.includes('"type":"done"'), `Expected text completion event in: ${bodyText}`);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("still returns login_required when a logged-out user explicitly asks to generate an image", async () => {
+    const req = new Request("https://example.com/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: "generate an image of a snowy mountain",
+      }),
+    });
+
+    const resp = await chatOnRequestPost({
+      request: req,
+      env: { GEMINI_API_KEY: "test-key", GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com" },
+    });
+    const bodyText = await resp.text();
+    assert.ok(bodyText.includes('"type":"login_required"'), `Expected login_required in: ${bodyText}`);
+    assert.ok(bodyText.includes('"action":"image"'), `Expected image login action in: ${bodyText}`);
+  });
+});
+
+describe("Timer pill scoping & independent chat allowance", () => {
+  it("never surfaces stale or exhausted image/video timers in plain text chat or while streaming", () => {
+    const now = 1_700_000_000_000;
+    const staleImageLimit = {
+      limitedUntil: now + MAX_IMAGE_COOLDOWN_MS,
+      isEstimated: true,
+      setAt: now,
+    };
+
+    // Stale image limit + exhausted images pill MUST stay hidden on main chat surface when not triggered by an explicit failed media send
+    assert.equal(
+      getVisibleLimitPill({
+        surface: "chat",
+        activeLimitPill: { pool: "images", limitedUntil: now + MAX_IMAGE_COOLDOWN_MS },
+        imageLimit: staleImageLimit,
+        chatRemaining: 200,
+        explicitMediaLimitJustHit: false,
+        isStreamingText: false,
+        now,
+      }),
+      null
+    );
+
+    // Even if an explicit media limit was previously flagged, streaming a text reply hides any timer overlay
+    assert.equal(
+      getVisibleLimitPill({
+        surface: "chat",
+        activeLimitPill: { pool: "images", limitedUntil: now + MAX_IMAGE_COOLDOWN_MS },
+        imageLimit: staleImageLimit,
+        chatRemaining: 200,
+        explicitMediaLimitJustHit: true,
+        isStreamingText: true,
+        now,
+      }),
+      null
+    );
+
+    // Relevant media context (Images view & Video view) DOES display the active media timer
+    const imagesViewPill = getVisibleLimitPill({
+      surface: "images",
+      activeLimitPill: null,
+      imageLimit: staleImageLimit,
+      chatRemaining: 200,
+      now,
+    });
+    assert.ok(imagesViewPill);
+    assert.equal(imagesViewPill.pool, "images");
+
+    const videoViewPill = getVisibleLimitPill({
+      surface: "video",
+      activeLimitPill: { pool: "video", limitedUntil: now + MAX_IMAGE_COOLDOWN_MS },
+      imageLimit: null,
+      chatRemaining: 200,
+      now,
+    });
+    assert.ok(videoViewPill);
+    assert.equal(videoViewPill.pool, "video");
+  });
+
+  it("allows text chat pool consumption normally even when image and video allowances are exhausted", () => {
+    const start = 1_700_000_000_000;
+    let state = createInitialAllowances(start, "local-store");
+    state = consumeAllowance(state, "images", 10, start).state;
+    state = consumeAllowance(state, "video", 4, start).state;
+    assert.equal(state.imagesRemaining, 0);
+    assert.equal(state.videoRemaining, 0);
+    assert.equal(state.chatRemaining, 200);
+
+    const chatRes = consumeAllowance(state, "chat", 1, start + 1000);
+    assert.equal(chatRes.ok, true);
+    assert.equal(chatRes.state.chatRemaining, 199);
+    assert.equal(chatRes.limitedUntil, null);
+  });
+});
+

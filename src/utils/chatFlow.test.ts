@@ -139,3 +139,134 @@ test("health endpoint returns HTTP 200 shape with public model list", async () =
   assert.ok(Array.isArray(data.checks.models) && data.checks.models.length >= 3);
   assert.ok(data.checks.models.includes("gemini-flash-lite-latest"));
 });
+
+test("auto-continues once server-side on MAX_TOKENS / mid-equation $$ cutoff and completes without repeating overlap", async () => {
+  const capturedBodies: Array<Record<string, unknown>> = [];
+  let callCount = 0;
+
+  const bridge = createBridgeFetch({ GEMINI_API_KEY: "test-key-not-real" }, async (_input, init) => {
+    callCount += 1;
+    if (typeof init?.body === "string") {
+      capturedBodies.push(JSON.parse(init.body) as Record<string, unknown>);
+    }
+
+    if (callCount === 1) {
+      const sse = [
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: "Discriminant $D = 0.829848$.\nThe general solution for the recurrence is: $$V_n = C_1 r_1^n",
+                  },
+                ],
+              },
+              finishReason: "MAX_TOKENS",
+            },
+          ],
+        })}\n\n`,
+      ].join("");
+      return new Response(sse, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }
+
+    const contSse = [
+      `data: ${JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: "The general solution for the recurrence is: $$V_n = C_1 r_1^n + C_2 r_2^n$$\nApplying $V_0 = 1000, V_1 = 900$ gives $C_1 \\approx 993.9844$ and $C_2 \\approx 6.0156$.",
+                },
+              ],
+            },
+            finishReason: "STOP",
+          },
+        ],
+      })}\n\n`,
+    ].join("");
+    return new Response(contSse, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  });
+
+  const result = await streamChatWithRetry({
+    url: "/api/chat",
+    body: {
+      prompt:
+        "roots r1=0.90548 r2=-0.00548, V0=1000 V1=900, monotonic? negative root? induction inequality? discriminant + exact C1 C2",
+      responseLength: "balanced",
+    },
+    fetchFn: bridge,
+    sleepFn: async () => {},
+    maxAttempts: 1,
+  });
+
+  assert.equal(callCount, 2);
+  const firstGenConfig = capturedBodies[0]?.generationConfig as Record<string, unknown>;
+  assert.equal(firstGenConfig?.maxOutputTokens, 8192);
+  assert.equal(result.sawTerminalEvent, true);
+  assert.notEqual(result.truncated, true);
+  assert.match(result.text, /993\.9844/);
+  assert.match(result.text, /6\.0156/);
+  // Ensure the overlapping sentence was NOT duplicated
+  const occ = result.text.match(/The general solution for the recurrence is:/g) || [];
+  assert.equal(occ.length, 1);
+});
+
+test("flags done.truncated=true when MAX_TOKENS persists after automatic continuation", async () => {
+  let callCount = 0;
+  const bridge = createBridgeFetch({ GEMINI_API_KEY: "test-key-not-real" }, async () => {
+    callCount += 1;
+    const sse = `data: ${JSON.stringify({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text:
+                  callCount === 1
+                    ? "Step 1: Discriminant D = 0.829848. Next $$V_n = C_1 r_1^n"
+                    : " + C_2 r_2^n$$ Step 2: Therefore",
+              },
+            ],
+          },
+          finishReason: "MAX_TOKENS",
+        },
+      ],
+    })}\n\n`;
+    return new Response(sse, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  });
+
+  let doneTruncated: boolean | undefined;
+  let doneFinishReason: string | undefined;
+
+  const result = await streamChatWithRetry({
+    url: "/api/chat",
+    body: { prompt: "Solve the recurrence with full details and exact C1 C2." },
+    fetchFn: bridge,
+    sleepFn: async () => {},
+    maxAttempts: 1,
+    callbacks: {
+      onDone: (ev) => {
+        doneTruncated = ev.truncated;
+        doneFinishReason = ev.finishReason;
+      },
+    },
+  });
+
+  assert.equal(callCount, 2);
+  assert.equal(doneTruncated, true);
+  assert.equal(doneFinishReason, "MAX_TOKENS");
+  assert.equal(result.truncated, true);
+  assert.equal(result.finishReason, "MAX_TOKENS");
+});
+

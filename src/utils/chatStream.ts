@@ -17,7 +17,14 @@ export interface ChatStreamCallbacks {
   onMcq?: (ev: { text?: string; mcq: unknown }) => void;
   onPlaces?: (places: unknown[]) => void;
   onTriggerImage?: (prompt: string) => Promise<void> | void;
-  onDone?: (ev: { credits?: number; text?: string; epistemicFlags?: string[] }) => void;
+  onDone?: (ev: {
+    credits?: number;
+    text?: string;
+    epistemicFlags?: string[];
+    truncated?: boolean;
+    finishReason?: string;
+    truncationReasons?: string[];
+  }) => void;
 }
 
 export interface StreamChatOptions {
@@ -37,6 +44,9 @@ export interface StreamChatResult {
   receivedImage: boolean;
   sawTerminalEvent: boolean;
   aborted: boolean;
+  truncated?: boolean;
+  finishReason?: string;
+  truncationReasons?: string[];
 }
 
 const ROMAN_URDU_FALLBACK_STRONG =
@@ -131,10 +141,34 @@ export async function streamChatWithRetry(
   let receivedImage = false;
   let sawTerminalEvent = false;
   let hadPartialBreak = false;
+  let lastDoneMeta: {
+    truncated?: boolean;
+    finishReason?: string;
+    truncationReasons?: string[];
+  } = {};
+
+  const extractDonePayload = (ev: Record<string, unknown>) => {
+    const truncated = typeof ev.truncated === "boolean" ? ev.truncated : undefined;
+    const finishReason = typeof ev.finishReason === "string" ? ev.finishReason : undefined;
+    const truncationReasons = Array.isArray(ev.truncationReasons)
+      ? ev.truncationReasons.filter((x): x is string => typeof x === "string")
+      : undefined;
+    lastDoneMeta = { truncated, finishReason, truncationReasons };
+    return {
+      credits: typeof ev.credits === "number" ? ev.credits : undefined,
+      text: typeof ev.text === "string" ? ev.text : undefined,
+      epistemicFlags: Array.isArray(ev.epistemicFlags)
+        ? ev.epistemicFlags.filter((x): x is string => typeof x === "string")
+        : undefined,
+      truncated,
+      finishReason,
+      truncationReasons,
+    };
+  };
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     if (signal?.aborted) {
-      return { text: accumulated, receivedImage, sawTerminalEvent, aborted: true };
+      return { text: accumulated, receivedImage, sawTerminalEvent, aborted: true, ...lastDoneMeta };
     }
 
     if (attempt > 0) {
@@ -257,13 +291,7 @@ export async function streamChatWithRetry(
             } else if (type === "done") {
               attemptSawTerminal = true;
               sawTerminalEvent = true;
-              callbacks.onDone?.({
-                credits: typeof ev.credits === "number" ? ev.credits : undefined,
-                text: typeof ev.text === "string" ? ev.text : undefined,
-                epistemicFlags: Array.isArray(ev.epistemicFlags)
-                  ? ev.epistemicFlags.filter((x): x is string => typeof x === "string")
-                  : undefined,
-              });
+              callbacks.onDone?.(extractDonePayload(ev));
             } else if (type === "error") {
               // Silent retry if no text yet, otherwise keep partial text and trigger continuation
               attemptBroke = true;
@@ -281,24 +309,18 @@ export async function streamChatWithRetry(
           } else if (ev && ev.type === "done") {
             attemptSawTerminal = true;
             sawTerminalEvent = true;
-            callbacks.onDone?.({
-              credits: typeof ev.credits === "number" ? ev.credits : undefined,
-              text: typeof ev.text === "string" ? ev.text : undefined,
-              epistemicFlags: Array.isArray(ev.epistemicFlags)
-                ? ev.epistemicFlags.filter((x): x is string => typeof x === "string")
-                : undefined,
-            });
+            callbacks.onDone?.(extractDonePayload(ev));
           }
         }
       } catch {
         attemptBroke = true;
         if (signal?.aborted) {
-          return { text: accumulated, receivedImage, sawTerminalEvent, aborted: true };
+          return { text: accumulated, receivedImage, sawTerminalEvent, aborted: true, ...lastDoneMeta };
         }
       }
 
       if (attemptSawTerminal || attemptSawImage) {
-        return { text: accumulated, receivedImage, sawTerminalEvent, aborted: false };
+        return { text: accumulated, receivedImage, sawTerminalEvent, aborted: false, ...lastDoneMeta };
       }
 
       if (accumulated.length > 0 && (attemptBroke || !attemptSawTerminal)) {
@@ -309,7 +331,7 @@ export async function streamChatWithRetry(
       // Empty stream with no done/error -> retry next attempt silently
     } catch {
       if (signal?.aborted) {
-        return { text: accumulated, receivedImage, sawTerminalEvent, aborted: true };
+        return { text: accumulated, receivedImage, sawTerminalEvent, aborted: true, ...lastDoneMeta };
       }
       if (accumulated.length > 0) {
         hadPartialBreak = true;
@@ -322,7 +344,7 @@ export async function streamChatWithRetry(
   }
 
   // Silent partial-stream continuation recovery (never duplicates already-shown text)
-  if (hadPartialBreak && accumulated.length > 0 && accumulated.length < 2400 && !signal?.aborted) {
+  if (hadPartialBreak && accumulated.length > 0 && accumulated.length < 16000 && !signal?.aborted) {
     const contCtrl = new AbortController();
     const onParentAbort = () => contCtrl.abort();
     signal?.addEventListener("abort", onParentAbort, { once: true });
@@ -380,13 +402,7 @@ export async function streamChatWithRetry(
                   callbacks.onDelta?.(deduped, accumulated);
                 }
               }
-              callbacks.onDone?.({
-                credits: typeof ev.credits === "number" ? ev.credits : undefined,
-                text: typeof ev.text === "string" ? ev.text : undefined,
-                epistemicFlags: Array.isArray(ev.epistemicFlags)
-                  ? ev.epistemicFlags.filter((x): x is string => typeof x === "string")
-                  : undefined,
-              });
+              callbacks.onDone?.(extractDonePayload(ev));
             }
           }
         }
@@ -411,5 +427,6 @@ export async function streamChatWithRetry(
     receivedImage,
     sawTerminalEvent,
     aborted: Boolean(signal?.aborted),
+    ...lastDoneMeta,
   };
 }

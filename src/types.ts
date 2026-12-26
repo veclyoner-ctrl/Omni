@@ -189,6 +189,9 @@ export interface ChatMessage {
   videoTool?: boolean;
   toolId?: string;
   toolName?: string;
+  truncated?: boolean;
+  truncationReasons?: string[];
+  isContinuing?: boolean;
 }
 
 export interface ChatThread {
