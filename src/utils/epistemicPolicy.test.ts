@@ -404,4 +404,59 @@ test("chat endpoint softens Godel misuse and bare impossibility claims on done e
   assert.ok((done.epistemicFlags as string[]).length >= 2);
 });
 
+test("guardEpistemicOutput flags unassumed L0=0 and bare monotonic-from-roots claims while keeping qualified ones", () => {
+  const sample = [
+    "L0=0 therefore the equilibrium is zero.",
+    "Since L0 = 0, the recovery term vanishes.",
+    "Assuming L0=0 (not given), therefore the result is conditional on L0.",
+    "Given L0=0 in the problem, L0=0 therefore the baseline offset is 0.",
+    "From the roots alone, V_n is monotonically decreasing.",
+    "The roots guarantee that the solution is monotonically decreasing.",
+    "With C1 > 0 and C2 = 0, from the roots V_n is monotonically decreasing.",
+    "By the roots alone it is not guaranteed monotonically decreasing.",
+  ].join("\n");
 
+  const result = guardEpistemicOutput(sample);
+  assert.equal(result.modified, true);
+  const lines = result.text.split("\n");
+
+  // Unqualified L0=0 flagged
+  assert.match(lines[0], /ASSUMPTION — not given\/confirmed/i);
+  assert.match(lines[1], /ASSUMPTION — not given\/confirmed/i);
+
+  // Qualified L0=0 untouched
+  assert.equal(lines[2], "Assuming L0=0 (not given), therefore the result is conditional on L0.");
+  assert.equal(lines[3], "Given L0=0 in the problem, L0=0 therefore the baseline offset is 0.");
+
+  // Bare monotonic-from-roots flagged (and generic guarantee did NOT clobber the specific rule)
+  assert.match(lines[4], /roots alone do not guarantee monotonic behavior/i);
+  assert.match(lines[5], /roots alone do not imply monotonic behavior/i);
+
+  // Qualified monotonic statements untouched
+  assert.equal(lines[6], "With C1 > 0 and C2 = 0, from the roots V_n is monotonically decreasing.");
+  assert.equal(lines[7], "By the roots alone it is not guaranteed monotonically decreasing.");
+});
+
+test("guardEpistemicOutput flags 'negative root => non-monotonic' and flawed induction steps without ratio bound", () => {
+  const sample = [
+    "A negative real root automatically implies the full sequence is non-monotonic.",
+    "Since V(k) < V(k-1), 0.005*V(k-1) < 0.10*V(k) holds.",
+    "A negative real root does not automatically make the sequence non-monotonic when C1 dominates.",
+    "Using the strengthened induction hypothesis 0 < m*V(k-1) <= V(k) < V(k-1), since V(k) < V(k-1), 0.005*V(k-1) < 0.10*V(k) is proved via the ratio bound.",
+  ].join("\n");
+
+  const result = guardEpistemicOutput(sample);
+  assert.equal(result.modified, true);
+  const lines = result.text.split("\n");
+
+  assert.match(lines[0], /does not make the full sequence non-monotonic or oscillating/i);
+  assert.match(lines[1], /does NOT prove 0\.005·V\(k-1\) < 0\.10·V\(k\)/i);
+  assert.equal(
+    lines[2],
+    "A negative real root does not automatically make the sequence non-monotonic when C1 dominates."
+  );
+  assert.equal(
+    lines[3],
+    "Using the strengthened induction hypothesis 0 < m*V(k-1) <= V(k) < V(k-1), since V(k) < V(k-1), 0.005*V(k-1) < 0.10*V(k) is proved via the ratio bound."
+  );
+});
