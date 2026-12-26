@@ -40,6 +40,12 @@ import { VoiceCallModal } from "./components/VoiceCallModal";
 import { GoogleGIcon, OmniLogo } from "./components/OmniLogo";
 import { speakOmniText } from "./utils/tts";
 import {
+  detectStandaloneMode,
+  getInitialInstalledState,
+  persistInstalledFlag,
+  shouldShowInstallOption,
+} from "./utils/pwaInstall";
+import {
   advanceReminderDueAt,
   buildReminderConfirmation,
   formatReminderTime,
@@ -183,7 +189,9 @@ export default function App() {
     prompt: () => Promise<void> | void;
     userChoice?: Promise<{ outcome: string }>;
   } | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() =>
+    getInitialInstalledState()
+  );
 
   useEffect(() => {
     const onBip = (e: Event) => {
@@ -195,28 +203,32 @@ export default function App() {
         }
       );
     };
-    const onInstalled = () => {
+    const markInstalled = () => {
       setIsInstalled(true);
       setInstallPrompt(null);
-      try {
-        localStorage.setItem("omniInstalled", "1");
-      } catch {
-        // ignore storage errors
+      persistInstalledFlag(true);
+    };
+    const mediaQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(display-mode: standalone)")
+        : null;
+    const onDisplayModeChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        markInstalled();
       }
     };
     window.addEventListener("beforeinstallprompt", onBip);
-    window.addEventListener("appinstalled", onInstalled);
-    if (
-      window.matchMedia("(display-mode: standalone)").matches ||
-      (navigator as unknown as { standalone?: boolean }).standalone
-    ) {
-      setIsInstalled(true);
-      try {
-        localStorage.setItem("omniInstalled", "1");
-      } catch {
-        // ignore
+    window.addEventListener("appinstalled", markInstalled);
+    if (mediaQuery) {
+      if (typeof mediaQuery.addEventListener === "function") {
+        mediaQuery.addEventListener("change", onDisplayModeChange);
+      } else if (typeof mediaQuery.addListener === "function") {
+        mediaQuery.addListener(onDisplayModeChange);
       }
-    } else if (localStorage.getItem("omniInstalled") === "1") {
+    }
+    if (detectStandaloneMode()) {
+      markInstalled();
+    } else if (getInitialInstalledState()) {
       setIsInstalled(true);
     }
     if ("serviceWorker" in navigator) {
@@ -224,14 +236,21 @@ export default function App() {
     }
     return () => {
       window.removeEventListener("beforeinstallprompt", onBip);
-      window.removeEventListener("appinstalled", onInstalled);
+      window.removeEventListener("appinstalled", markInstalled);
+      if (mediaQuery) {
+        if (typeof mediaQuery.removeEventListener === "function") {
+          mediaQuery.removeEventListener("change", onDisplayModeChange);
+        } else if (typeof mediaQuery.removeListener === "function") {
+          mediaQuery.removeListener(onDisplayModeChange);
+        }
+      }
     };
   }, []);
 
   const handleInstall = async () => {
     if (isInstalled) {
       try {
-        localStorage.removeItem("omniInstalled");
+        persistInstalledFlag(false);
         if ("serviceWorker" in navigator) {
           const regs = await navigator.serviceWorker.getRegistrations();
           await Promise.all(regs.map((r) => r.unregister()));
@@ -253,7 +272,7 @@ export default function App() {
         const choice = await installPrompt.userChoice;
         if (choice && choice.outcome === "accepted") {
           setIsInstalled(true);
-          localStorage.setItem("omniInstalled", "1");
+          persistInstalledFlag(true);
         }
       } catch {
         // ignore
@@ -1799,7 +1818,11 @@ export default function App() {
         user={user}
         allowances={allowances}
         isInstalled={isInstalled}
-        onInstallOrUninstall={handleInstall}
+        onInstallOrUninstall={
+          shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) })
+            ? handleInstall
+            : undefined
+        }
         onOpenAuth={() => {
           setAuthReason(undefined);
           setAuthOpen(true);
@@ -2251,7 +2274,11 @@ export default function App() {
               onClose={() => setActiveView("chat")}
               allowances={allowances}
               isInstalled={isInstalled}
-              onInstallOrUninstall={handleInstall}
+              onInstallOrUninstall={
+                shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) })
+                  ? handleInstall
+                  : undefined
+              }
             />
           )}
 

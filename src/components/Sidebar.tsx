@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { AppView, ChatThread, ProjectItem, UserAllowances, UserProfile } from "../types";
 import { formatAllowanceSummary } from "../utils/allowances";
+import { getInstallActionLabel, shouldShowInstallOption } from "../utils/pwaInstall";
 import { OmniLogo } from "./OmniLogo";
 
 interface SidebarProps {
@@ -73,6 +74,9 @@ export function Sidebar({
   const [projectName, setProjectName] = useState("");
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
+  const showInstallOption =
+    Boolean(onInstallOrUninstall) &&
+    shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) });
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -346,7 +350,7 @@ export function Sidebar({
                   <Settings className="w-4 h-4 text-zinc-500" />
                   <span>Settings</span>
                 </button>
-                {onInstallOrUninstall && (
+                {showInstallOption && onInstallOrUninstall && (
                   <button
                     type="button"
                     onClick={() => {
@@ -357,7 +361,7 @@ export function Sidebar({
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4 text-zinc-500" />
-                    <span>{isInstalled ? "Uninstall Omni" : "Install Omni"}</span>
+                    <span>{getInstallActionLabel(isInstalled)}</span>
                   </button>
                 )}
                 <button
@@ -405,29 +409,44 @@ export function Sidebar({
             </button>
           </>
         ) : (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                onOpenAuth();
-                onCloseMobile();
-              }}
-              className="flex-1 flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              <LogIn className="w-4 h-4 text-zinc-500" />
-              <span>Login</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onOpenSettings();
-                onCloseMobile();
-              }}
-              aria-label="Open settings"
-              className="p-2 rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
+          <div className="space-y-1">
+            {showInstallOption && onInstallOrUninstall && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseMobile();
+                  onInstallOrUninstall();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4 text-zinc-500" />
+                <span>{getInstallActionLabel(isInstalled)}</span>
+              </button>
+            )}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenAuth();
+                  onCloseMobile();
+                }}
+                className="flex-1 flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                <LogIn className="w-4 h-4 text-zinc-500" />
+                <span>Login</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSettings();
+                  onCloseMobile();
+                }}
+                aria-label="Open settings"
+                className="p-2 rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
       </div>

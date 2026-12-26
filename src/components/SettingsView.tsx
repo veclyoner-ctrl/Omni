@@ -22,6 +22,7 @@ import {
   ExternalLink,
   Download,
 } from "lucide-react";
+import { getInstallActionLabel, shouldShowInstallOption } from "../utils/pwaInstall";
 import type {
   AppSettings,
   ColorTheme,
@@ -145,6 +146,9 @@ export function SettingsView({
   onInstallOrUninstall,
 }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>("general");
+  const showInstallOption =
+    Boolean(onInstallOrUninstall) &&
+    shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) });
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [cleared, setCleared] = useState(false);
   const [resetDone, setResetDone] = useState(false);
@@ -1404,7 +1408,7 @@ export function SettingsView({
                   </div>
                 )}
 
-                {onInstallOrUninstall && (
+                {showInstallOption && onInstallOrUninstall && (
                   <div className={rowClass}>
                     <div className="min-w-0">
                       <div className="text-sm text-zinc-900 dark:text-zinc-100">
@@ -1422,7 +1426,7 @@ export function SettingsView({
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>{isInstalled ? "Uninstall Omni" : "Install Omni"}</span>
+                      <span>{getInstallActionLabel(isInstalled)}</span>
                     </button>
                   </div>
                 )}
