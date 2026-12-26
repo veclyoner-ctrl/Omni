@@ -1,18 +1,24 @@
-export type AllowancePool = "images" | "video" | "chat";
+export type AllowancePool = "images" | "posters" | "banners" | "video" | "chat";
 
 export const ALLOWANCE_LIMITS = {
-  images: 10,
-  video: 4,
+  images: 30,
+  posters: 30,
+  banners: 30,
+  video: 10,
   chat: 200,
 } as const;
 
 export const REFILL_INTERVAL_HOURS = 15;
 export const REFILL_INTERVAL_MS = REFILL_INTERVAL_HOURS * 60 * 60 * 1000;
-export const ALLOWANCE_SCHEMA_VERSION = 2;
+export const ALLOWANCE_SCHEMA_VERSION = 3;
 
 export interface UserAllowances {
   imagesRemaining: number;
   imagesLimit: number;
+  postersRemaining: number;
+  postersLimit: number;
+  bannersRemaining: number;
+  bannersLimit: number;
   videoRemaining: number;
   videoLimit: number;
   chatRemaining: number;
@@ -21,6 +27,8 @@ export interface UserAllowances {
   nextRefillAt: number;
   source: "supabase" | "local-store" | "guest-local";
   imagesUsed?: number;
+  postersUsed?: number;
+  bannersUsed?: number;
   version?: number;
 }
 
@@ -38,6 +46,10 @@ export function createInitialAllowances(
   return {
     imagesRemaining: ALLOWANCE_LIMITS.images,
     imagesLimit: ALLOWANCE_LIMITS.images,
+    postersRemaining: ALLOWANCE_LIMITS.posters,
+    postersLimit: ALLOWANCE_LIMITS.posters,
+    bannersRemaining: ALLOWANCE_LIMITS.banners,
+    bannersLimit: ALLOWANCE_LIMITS.banners,
     videoRemaining: ALLOWANCE_LIMITS.video,
     videoLimit: ALLOWANCE_LIMITS.video,
     chatRemaining: ALLOWANCE_LIMITS.chat,
@@ -68,6 +80,8 @@ export function repairAndNormalizeAllowances(
   }
 
   const imagesLimit = ALLOWANCE_LIMITS.images;
+  const postersLimit = ALLOWANCE_LIMITS.posters;
+  const bannersLimit = ALLOWANCE_LIMITS.banners;
   const videoLimit = ALLOWANCE_LIMITS.video;
   const chatLimit = ALLOWANCE_LIMITS.chat;
 
@@ -84,6 +98,8 @@ export function repairAndNormalizeAllowances(
   }
 
   let imagesRemaining = Math.max(0, Math.min(imagesLimit, Math.floor(raw.imagesRemaining)));
+  let postersRemaining = isFiniteNumber(raw.postersRemaining) ? Math.max(0, Math.min(postersLimit, Math.floor(raw.postersRemaining))) : postersLimit;
+  let bannersRemaining = isFiniteNumber(raw.bannersRemaining) ? Math.max(0, Math.min(bannersLimit, Math.floor(raw.bannersRemaining))) : bannersLimit;
   let videoRemaining = isFiniteNumber(raw.videoRemaining)
     ? Math.max(0, Math.min(videoLimit, Math.floor(raw.videoRemaining)))
     : videoLimit;
@@ -137,6 +153,10 @@ export function repairAndNormalizeAllowances(
   const state: UserAllowances = {
     imagesRemaining,
     imagesLimit,
+    postersRemaining,
+    postersLimit,
+    bannersRemaining,
+    bannersLimit,
     videoRemaining,
     videoLimit,
     chatRemaining,
@@ -167,6 +187,8 @@ export function applyRefillIfDue(
   );
 
   const imagesLimit = ALLOWANCE_LIMITS.images;
+  const postersLimit = ALLOWANCE_LIMITS.posters;
+  const bannersLimit = ALLOWANCE_LIMITS.banners;
   const videoLimit = ALLOWANCE_LIMITS.video;
   const chatLimit = ALLOWANCE_LIMITS.chat;
 
@@ -182,6 +204,10 @@ export function applyRefillIfDue(
       state: {
         imagesRemaining: imagesLimit,
         imagesLimit,
+        postersRemaining: postersLimit,
+        postersLimit,
+        bannersRemaining: bannersLimit,
+        bannersLimit,
         videoRemaining: videoLimit,
         videoLimit,
         chatRemaining: chatLimit,
@@ -204,12 +230,16 @@ export function applyRefillIfDue(
 
 export function getPoolRemaining(state: UserAllowances, pool: AllowancePool): number {
   if (pool === "images") return state.imagesRemaining;
+  if (pool === "posters") return state.postersRemaining;
+  if (pool === "banners") return state.bannersRemaining;
   if (pool === "video") return state.videoRemaining;
   return state.chatRemaining;
 }
 
 export function getPoolLimit(state: UserAllowances, pool: AllowancePool): number {
   if (pool === "images") return state.imagesLimit;
+  if (pool === "posters") return state.postersLimit;
+  if (pool === "banners") return state.bannersLimit;
   if (pool === "video") return state.videoLimit;
   return state.chatLimit;
 }
@@ -244,6 +274,12 @@ export function consumeAllowance(
   if (pool === "images") {
     next.imagesRemaining = Math.max(0, refreshed.imagesRemaining - safeAmount);
     next.imagesUsed = (refreshed.imagesUsed ?? 0) + safeAmount;
+  } else if (pool === "posters") {
+    next.postersRemaining = Math.max(0, refreshed.postersRemaining - safeAmount);
+    next.postersUsed = (refreshed.postersUsed ?? 0) + safeAmount;
+  } else if (pool === "banners") {
+    next.bannersRemaining = Math.max(0, refreshed.bannersRemaining - safeAmount);
+    next.bannersUsed = (refreshed.bannersUsed ?? 0) + safeAmount;
   } else if (pool === "video") {
     next.videoRemaining = Math.max(0, refreshed.videoRemaining - safeAmount);
   } else {
@@ -273,6 +309,12 @@ export function refundAllowance(
   if (pool === "images") {
     next.imagesRemaining = Math.min(ALLOWANCE_LIMITS.images, refreshed.imagesRemaining + safeAmount);
     next.imagesUsed = Math.max(0, (refreshed.imagesUsed ?? 0) - safeAmount);
+  } else if (pool === "posters") {
+    next.postersRemaining = Math.min(ALLOWANCE_LIMITS.posters, refreshed.postersRemaining + safeAmount);
+    next.postersUsed = Math.max(0, (refreshed.postersUsed ?? 0) - safeAmount);
+  } else if (pool === "banners") {
+    next.bannersRemaining = Math.min(ALLOWANCE_LIMITS.banners, refreshed.bannersRemaining + safeAmount);
+    next.bannersUsed = Math.max(0, (refreshed.bannersUsed ?? 0) - safeAmount);
   } else if (pool === "video") {
     next.videoRemaining = Math.min(ALLOWANCE_LIMITS.video, refreshed.videoRemaining + safeAmount);
   } else {
@@ -368,5 +410,5 @@ export function saveAllowances(
  * Formats a compact allowance summary string e.g. "Images 10/10 · Video 4/4 · Chat 200/200".
  */
 export function formatAllowanceSummary(state: UserAllowances): string {
-  return `Images ${state.imagesRemaining}/${state.imagesLimit} · Video ${state.videoRemaining}/${state.videoLimit} · Chat ${state.chatRemaining}/${state.chatLimit}`;
+  return `Images ${state.imagesRemaining}/${state.imagesLimit} · Posters ${state.postersRemaining}/${state.postersLimit} · Banners ${state.bannersRemaining}/${state.bannersLimit} · Video ${state.videoRemaining}/${state.videoLimit} · Chat ${state.chatRemaining}/${state.chatLimit}`;
 }
