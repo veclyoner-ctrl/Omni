@@ -67,11 +67,15 @@ interface StoredShare {
 
 const NEW_USER_CREDITS = 10000;
 const REFILL_INTERVAL_MS = 15 * 60 * 60 * 1000;
-const ALLOWANCE_DEFAULTS = { images: 10, video: 4, chat: 200 } as const;
+const ALLOWANCE_DEFAULTS = { images: 30, posters: 30, banners: 30, video: 10, chat: 200 } as const;
 
 interface StoredAllowances {
   imagesRemaining: number;
   imagesLimit: number;
+  postersRemaining: number;
+  postersLimit: number;
+  bannersRemaining: number;
+  bannersLimit: number;
   videoRemaining: number;
   videoLimit: number;
   chatRemaining: number;
@@ -141,6 +145,10 @@ function ensureUserAllowances(store: OmniStore, userKey: string, now = Date.now(
   const makeFresh = (): StoredAllowances => ({
     imagesRemaining: ALLOWANCE_DEFAULTS.images,
     imagesLimit: ALLOWANCE_DEFAULTS.images,
+    postersRemaining: ALLOWANCE_DEFAULTS.posters,
+    postersLimit: ALLOWANCE_DEFAULTS.posters,
+    bannersRemaining: ALLOWANCE_DEFAULTS.banners,
+    bannersLimit: ALLOWANCE_DEFAULTS.banners,
     videoRemaining: ALLOWANCE_DEFAULTS.video,
     videoLimit: ALLOWANCE_DEFAULTS.video,
     chatRemaining: ALLOWANCE_DEFAULTS.chat,
@@ -169,6 +177,10 @@ function ensureUserAllowances(store: OmniStore, userKey: string, now = Date.now(
     const refreshed: StoredAllowances = {
       imagesRemaining: ALLOWANCE_DEFAULTS.images,
       imagesLimit: ALLOWANCE_DEFAULTS.images,
+      postersRemaining: ALLOWANCE_DEFAULTS.posters,
+      postersLimit: ALLOWANCE_DEFAULTS.posters,
+      bannersRemaining: ALLOWANCE_DEFAULTS.banners,
+      bannersLimit: ALLOWANCE_DEFAULTS.banners,
       videoRemaining: ALLOWANCE_DEFAULTS.video,
       videoLimit: ALLOWANCE_DEFAULTS.video,
       chatRemaining: ALLOWANCE_DEFAULTS.chat,
@@ -180,17 +192,18 @@ function ensureUserAllowances(store: OmniStore, userKey: string, now = Date.now(
     store.allowances[userKey] = refreshed;
     return refreshed;
   }
+  const oldImagesLimit = typeof existing.imagesLimit === "number" && existing.imagesLimit > 0 ? existing.imagesLimit : 10;
+  const oldImagesUsed = Math.max(0, oldImagesLimit - Math.floor(existing.imagesRemaining));
   const normalized: StoredAllowances = {
-    imagesRemaining:
-      existing.imagesRemaining <= 0 &&
-      existing.videoRemaining === ALLOWANCE_DEFAULTS.video &&
-      existing.chatRemaining === ALLOWANCE_DEFAULTS.chat
-        ? ALLOWANCE_DEFAULTS.images
-        : Math.max(0, Math.min(ALLOWANCE_DEFAULTS.images, Math.floor(existing.imagesRemaining))),
+    imagesRemaining: Math.max(0, ALLOWANCE_DEFAULTS.images - oldImagesUsed),
     imagesLimit: ALLOWANCE_DEFAULTS.images,
+    postersRemaining: typeof existing.postersRemaining === "number" && Number.isFinite(existing.postersRemaining) ? Math.max(0, Math.min(ALLOWANCE_DEFAULTS.posters, Math.floor(existing.postersRemaining))) : ALLOWANCE_DEFAULTS.posters,
+    postersLimit: ALLOWANCE_DEFAULTS.posters,
+    bannersRemaining: typeof existing.bannersRemaining === "number" && Number.isFinite(existing.bannersRemaining) ? Math.max(0, Math.min(ALLOWANCE_DEFAULTS.banners, Math.floor(existing.bannersRemaining))) : ALLOWANCE_DEFAULTS.banners,
+    bannersLimit: ALLOWANCE_DEFAULTS.banners,
     videoRemaining:
       typeof existing.videoRemaining === "number" && Number.isFinite(existing.videoRemaining)
-        ? Math.max(0, Math.min(ALLOWANCE_DEFAULTS.video, Math.floor(existing.videoRemaining)))
+        ? Math.max(0, Math.min(ALLOWANCE_DEFAULTS.video, ALLOWANCE_DEFAULTS.video - Math.max(0, (typeof existing.videoLimit === "number" ? existing.videoLimit : 4) - Math.floor(existing.videoRemaining))))
         : ALLOWANCE_DEFAULTS.video,
     videoLimit: ALLOWANCE_DEFAULTS.video,
     chatRemaining:
