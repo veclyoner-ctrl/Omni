@@ -97,11 +97,19 @@ export function repairAndNormalizeAllowances(
     return { state: createInitialAllowances(now, source), repaired: true };
   }
 
-  let imagesRemaining = Math.max(0, Math.min(imagesLimit, Math.floor(raw.imagesRemaining)));
+  const oldImagesLimit = isFiniteNumber(raw.imagesLimit) && raw.imagesLimit > 0 ? raw.imagesLimit : 10;
+  const oldVideoLimit = isFiniteNumber(raw.videoLimit) && raw.videoLimit > 0 ? raw.videoLimit : 4;
+  const legacyImagesUsed = raw.version !== ALLOWANCE_SCHEMA_VERSION
+    ? Math.max(0, oldImagesLimit - Math.floor(raw.imagesRemaining))
+    : 0;
+  const legacyVideosUsed = raw.version !== ALLOWANCE_SCHEMA_VERSION && isFiniteNumber(raw.videoRemaining)
+    ? Math.max(0, oldVideoLimit - Math.floor(raw.videoRemaining))
+    : 0;
+  let imagesRemaining = Math.max(0, Math.min(imagesLimit, imagesLimit - legacyImagesUsed));
   let postersRemaining = isFiniteNumber(raw.postersRemaining) ? Math.max(0, Math.min(postersLimit, Math.floor(raw.postersRemaining))) : postersLimit;
   let bannersRemaining = isFiniteNumber(raw.bannersRemaining) ? Math.max(0, Math.min(bannersLimit, Math.floor(raw.bannersRemaining))) : bannersLimit;
   let videoRemaining = isFiniteNumber(raw.videoRemaining)
-    ? Math.max(0, Math.min(videoLimit, Math.floor(raw.videoRemaining)))
+    ? Math.max(0, Math.min(videoLimit, videoLimit - legacyVideosUsed))
     : videoLimit;
   let chatRemaining = isFiniteNumber(raw.chatRemaining)
     ? Math.max(0, Math.min(chatLimit, Math.floor(raw.chatRemaining)))
