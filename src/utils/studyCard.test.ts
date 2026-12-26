@@ -3,11 +3,38 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseDiagramBlock } from "../components/DiagramCard.tsx";
 
+import { buildSystemInstruction } from "./systemPrompt.ts";
+
 function runStudyCardTests() {
+  const sharedPromptSource = fs.readFileSync(path.resolve("src/utils/systemPrompt.ts"), "utf8");
   const cfSource = fs.readFileSync(path.resolve("functions/api/chat.ts"), "utf8");
   const serverSource = fs.readFileSync(path.resolve("server.ts"), "utf8");
 
-  const requiredPromptMarkers = [
+  assert.match(
+    cfSource,
+    /from\s+["']\.\.\/\.\.\/src\/utils\/systemPrompt\.ts["']/,
+    "functions/api/chat.ts must import shared systemPrompt.ts"
+  );
+  assert.match(
+    serverSource,
+    /from\s+["']\.\/src\/utils\/systemPrompt\.ts["']/,
+    "server.ts must import shared systemPrompt.ts"
+  );
+  assert.doesNotMatch(
+    cfSource,
+    /function\s+buildSystemInstruction/,
+    "functions/api/chat.ts must not duplicate buildSystemInstruction"
+  );
+  assert.doesNotMatch(
+    serverSource,
+    /function\s+buildSystemInstruction/,
+    "server.ts must not duplicate buildSystemInstruction"
+  );
+
+  const studyPrompt = buildSystemInstruction("Student", "", "Photosynthesis Class 9 Biology");
+  const generalPrompt = buildSystemInstruction("Student", "", "What is inflation?");
+
+  const studyMarkers = [
     "STUDY & EDUCATIONAL TOPICS",
     "Key Definitions (English)",
     "Process / Steps",
@@ -25,19 +52,24 @@ function runStudyCardTests() {
     "=====",
     "*****",
     "-----",
-    "EVERY OTHER TOPIC",
   ];
 
-  for (const marker of requiredPromptMarkers) {
+  const normalizedPromptSource = sharedPromptSource.replace(/\\`/g, "`");
+
+  for (const marker of studyMarkers) {
     assert.ok(
-      cfSource.includes(marker),
-      `functions/api/chat.ts missing study-card prompt marker: ${marker}`
+      normalizedPromptSource.includes(marker),
+      `src/utils/systemPrompt.ts missing study-card prompt marker: ${marker}`
     );
     assert.ok(
-      serverSource.includes(marker),
-      `server.ts missing study-card prompt marker: ${marker}`
+      studyPrompt.includes(marker),
+      `buildSystemInstruction study output missing study-card marker: ${marker}`
     );
   }
+  assert.ok(
+    normalizedPromptSource.includes("EVERY OTHER TOPIC") && generalPrompt.includes("EVERY OTHER TOPIC"),
+    "General prompt must include EVERY OTHER TOPIC rule"
+  );
 
   // Verify exact documented ```diagram syntax parses cleanly in DiagramCard
   const cycleBlock = [

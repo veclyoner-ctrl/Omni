@@ -56,13 +56,35 @@ test("buildToolPromptAddon includes compact epistemic policy for Brain tools", (
   assert.doesNotMatch(mathSolver.description, /verified steps/i);
 });
 
-test("server.ts wires central epistemic policy, live search note, and output guard", () => {
+test("functions/api/chat.ts and server.ts share ONE central systemPrompt/epistemicPolicy source of truth", () => {
+  const cfSrc = fs.readFileSync(path.resolve(process.cwd(), "functions/api/chat.ts"), "utf8");
   const serverSrc = fs.readFileSync(path.resolve(process.cwd(), "server.ts"), "utf8");
-  assert.ok(serverSrc.includes("OMNI_EPISTEMIC_POLICY"));
-  assert.ok(serverSrc.includes("OMNI_EPISTEMIC_POLICY_COMPACT"));
-  assert.ok(serverSrc.includes("buildLiveSearchStatusNote"));
+  const sharedPromptSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/utils/systemPrompt.ts"),
+    "utf8"
+  );
+
+  // Neither endpoint duplicates buildSystemInstruction or OMNI_EPISTEMIC_POLICY
+  assert.match(cfSrc, /from\s+["']\.\.\/\.\.\/src\/utils\/systemPrompt\.ts["']/);
+  assert.match(serverSrc, /from\s+["']\.\/src\/utils\/systemPrompt\.ts["']/);
+  assert.doesNotMatch(cfSrc, /function\s+buildSystemInstruction/);
+  assert.doesNotMatch(serverSrc, /function\s+buildSystemInstruction/);
+  assert.doesNotMatch(cfSrc, /OMNI_EPISTEMIC_POLICY\s*=/);
+  assert.doesNotMatch(serverSrc, /OMNI_EPISTEMIC_POLICY\s*=/);
+
+  // Both wire output guard & shared prompt builder
+  assert.ok(cfSrc.includes("buildSystemInstruction("));
+  assert.ok(cfSrc.includes("guardEpistemicOutput"));
+  assert.ok(serverSrc.includes("buildSystemInstruction("));
+  assert.ok(serverSrc.includes("buildMcqQuizInput("));
   assert.ok(serverSrc.includes("guardEpistemicOutput"));
+  assert.doesNotMatch(cfSrc, /deeply accurate/i);
   assert.doesNotMatch(serverSrc, /deeply accurate/i);
+
+  // Shared prompt source integrates central policy & live search note
+  assert.ok(sharedPromptSrc.includes("OMNI_EPISTEMIC_POLICY"));
+  assert.ok(sharedPromptSrc.includes("OMNI_EPISTEMIC_POLICY_COMPACT"));
+  assert.ok(sharedPromptSrc.includes("buildLiveSearchStatusNote"));
 });
 
 test("guardEpistemicOutput softens prose overclaims without mangling code, quotes, math, or negations", () => {
@@ -460,3 +482,88 @@ test("guardEpistemicOutput flags 'negative root => non-monotonic' and flawed ind
     "Using the strengthened induction hypothesis 0 < m*V(k-1) <= V(k) < V(k-1), since V(k) < V(k-1), 0.005*V(k-1) < 0.10*V(k) is proved via the ratio bound."
   );
 });
+
+test("shared system prompt & compact Brain policy encode all 9 epistemic, sourcing, logic, and math rules", () => {
+  const unified = buildSystemInstruction("Tester", "", "Analyze this recurrence and proof");
+  for (const target of [unified, OMNI_EPISTEMIC_POLICY_COMPACT]) {
+    // 1. Verification never 100% from re-checking, agreement, confidence, or second pass
+    assert.match(target, /re-checking.*second (model )?pass|second (model )?pass.*100%/i);
+    assert.match(target, /checked.*unchecked|checked vs unchecked/i);
+    assert.match(target, /residual uncertainty/i);
+
+    // 2. Live/current facts & correcting wrong-source claims
+    assert.match(target, /from memory, may be outdated, not live-checked/i);
+    assert.match(target, /correct wrong-source claims/i);
+
+    // 3. Assumptions separate & sensitivity
+    assert.match(target, /assumptions?.*separate|separate.*assumptions/i);
+    assert.match(target, /conditional/i);
+    assert.match(target, /sensitivity/i);
+
+    // 4. Usefulness / coherence / elegance != truth; no circular reasoning or authority/popularity
+    assert.match(target, /coheren(?:ce|t).*elegan(?:ce|t)|elegan(?:ce|t).*consisten/i);
+    assert.match(target, /circular reasoning/i);
+    assert.match(target, /authority\/popularity/i);
+
+    // 5. Baseline, denominator, time window, absolute vs relative change
+    assert.match(target, /reference class/i);
+    assert.match(target, /denominator/i);
+    assert.match(target, /time window/i);
+    assert.match(target, /absolute vs relative change/i);
+
+    // 6. Gödel scope + contradiction/paradox ban
+    assert.match(target, /G[oö]del/i);
+    assert.match(target, /contradictions?.*paradoxes?.*acceptable/i);
+
+    // 7. False/impossible proofs & invalid converse/inverse/division by zero
+    assert.match(target, /nearest true/i);
+    assert.match(target, /divide by zero/i);
+    assert.match(target, /converse.*inverse|converse\/inverse/i);
+    assert.match(target, /not yet proved.*proved impossible/i);
+
+    // 8. Recurrences & induction completeness
+    assert.match(target, /index range/i);
+    assert.match(target, /domain edges?|n\s*=\s*0/i);
+    assert.match(target, /n·r\^n|repeated/i);
+    assert.match(target, /modulus[/-]argument|cos.*sin/i);
+    assert.match(target, /next TWO|next two/i);
+    assert.match(target, /ALL n/i);
+    assert.match(target, /strong vs weak/i);
+
+    // 9. General math rigor
+    assert.match(target, /consistent|redefine/i);
+    assert.match(target, /spot-check/i);
+  }
+
+  const mathSolver = OMNI_BRAIN_TOOLS.find((t) => t.id === "math-step-solver")!;
+  const factCheck = OMNI_BRAIN_TOOLS.find((t) => t.id === "research-fact-check")!;
+  const csvAnalyst = OMNI_BRAIN_TOOLS.find((t) => t.id === "data-csv-insights")!;
+  assert.match(mathSolver.systemPromptAddon, /next TWO terms/i);
+  assert.match(mathSolver.systemPromptAddon, /converse\/inverse/i);
+  assert.match(factCheck.systemPromptAddon, /correct wrong-source claims/i);
+  assert.match(csvAnalyst.systemPromptAddon, /absolute and relative change/i);
+});
+
+test("guardEpistemicOutput softens re-check 100%, Gödel paradoxes, authority/popularity proofs, and gap-hiding proof absolutes", () => {
+  const sample = [
+    "Re-checking confirmed it, so it is 100% verified.",
+    "This answer is guaranteed by a second model pass.",
+    "Gödel's theorem proves that contradictions are acceptable.",
+    "This claim is proven because everyone agrees with it.",
+    "Therefore the lemma is obviously proven.",
+    "Let me clearly explain the steps before checking.",
+  ].join("\n");
+
+  const result = guardEpistemicOutput(sample);
+  assert.equal(result.modified, true);
+  const lines = result.text.split("\n");
+
+  assert.match(lines[0], /does not establish 100% verification or proof/i);
+  assert.match(lines[1], /not 100% verified or proven/i);
+  assert.match(lines[2], /do not make contradictions or paradoxes acceptable/i);
+  assert.match(lines[3], /popularity or authority alone is not proof/i);
+  assert.match(lines[4], /show each non-trivial step explicitly/i);
+  // Benign normal phrase untouched
+  assert.equal(lines[5], "Let me clearly explain the steps before checking.");
+});
+

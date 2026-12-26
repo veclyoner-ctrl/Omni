@@ -197,6 +197,7 @@ export interface C1C2SolutionResult {
   verification: InitialConditionVerification[];
   allInitialConditionsVerified: boolean;
   previewTerms?: Array<{ index: number; value: number }>;
+  nextTwoRecurrenceVerified?: boolean;
   monotonicity?: MonotonicityAnalysis;
   note: string;
 }
@@ -790,6 +791,21 @@ export function solveDiscreteInitialConditions(
   const [nb1, nb2] = evalBasis(nextN);
   const nextVal = solved.c1 * nb1 + solved.c2 * nb2;
 
+  const nextN2 = nextN + 1;
+  const [nb2_1, nb2_2] = evalBasis(nextN2);
+  const nextVal2 = solved.c1 * nb2_1 + solved.c2 * nb2_2;
+
+  let nextTwoRecurrenceVerified: boolean | undefined;
+  const ordered = [ic1, ic2].sort((x, y) => x.n - y.n);
+  if (ordered[1].n - ordered[0].n === 1 && Math.abs(quad.a) > EPS) {
+    const directNext1 = (-quad.b * ordered[1].value - quad.c * ordered[0].value) / quad.a;
+    const directNext2 = (-quad.b * directNext1 - quad.c * ordered[1].value) / quad.a;
+    const tol1 = Math.max(1e-6, 1e-6 * Math.abs(directNext1));
+    const tol2 = Math.max(1e-6, 1e-6 * Math.abs(directNext2));
+    nextTwoRecurrenceVerified =
+      Math.abs(nextVal - directNext1) <= tol1 && Math.abs(nextVal2 - directNext2) <= tol2;
+  }
+
   const monotonicity =
     quad.kind === "two_distinct_real"
       ? evaluateDiscreteMonotonicity(quad, { c1: solved.c1, c2: solved.c2 })
@@ -811,12 +827,14 @@ export function solveDiscreteInitialConditions(
     previewTerms: [
       ...verification.map((v, i) => ({ index: i === 0 ? ic1.n : ic2.n, value: v.actual })),
       { index: nextN, value: nextVal },
+      { index: nextN2, value: nextVal2 },
     ],
+    ...(nextTwoRecurrenceVerified !== undefined ? { nextTwoRecurrenceVerified } : {}),
     ...(monotonicity ? { monotonicity } : {}),
     note:
       solved.c1Exact && solved.c2Exact
-        ? "Exact rational C1, C2 solved from both initial conditions and checked by back-substitution."
-        : "C1, C2 solved from both initial conditions (floating-point display rounded for readability) and checked by back-substitution.",
+        ? "Exact rational C1, C2 solved from both initial conditions and checked by back-substitution and the next two direct recurrence terms."
+        : "C1, C2 solved from both initial conditions (floating-point display rounded for readability) and checked by back-substitution and the next two direct recurrence terms.",
   };
 }
 

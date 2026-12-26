@@ -49,10 +49,12 @@ test("worked example: r^2 + r - 2 = 0 (D=9, sign trap, r=1,-2), V0=1, V1=4 => C1
   assert.equal(ic.c2Display, "-1");
   assert.equal(ic.allInitialConditionsVerified, true);
   assert.equal(ic.systemEquations.length, 2);
-  assert.ok(ic.previewTerms);
+  assert.ok(ic.previewTerms && ic.previewTerms.length >= 4);
   assertClose(ic.previewTerms[0].value, 1); // V0
   assertClose(ic.previewTerms[1].value, 4); // V1
   assertClose(ic.previewTerms[2].value, -2); // V2 = 2 - (-2)^2 = -2
+  assertClose(ic.previewTerms[3].value, 10); // V3 = 2 - (-2)^3 = 10 = -(-2) + 2(4)
+  assert.equal(ic.nextTwoRecurrenceVerified, true);
 });
 
 test("exact rational fractions for C1 and C2 and shifted discrete indices (n=1,2)", () => {
