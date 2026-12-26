@@ -350,6 +350,16 @@ export function isImageCreateIntent(text: string): boolean {
       return true;
     }
 
+    // Hindi / Devanagari creation request (support mixed Hindi + English media nouns).
+    // Match only direct imperative creation verbs so tutorial/questions remain text chat.
+    if (
+      /[\\u0900-\\u097F]/.test(clause) &&
+      /(इमेज|तस्वीर|तसवीर|फोटो|पोस्टर|बैनर|थंबनेल|थम्बनेल|लोगो|फ्लायर|चित्र|वॉलपेपर)/.test(clause) &&
+      /(बनाओ|बना\\s*दो|बना\\s*दीजिए|बना\\s*दें|बनाकर\\s*दो|तैयार\\s*करो|तैयार\\s*कर\\s*दो|डिजाइन\\s*करो|डिज़ाइन\\s*करो|जनरेट\\s*करो|बना\\s*कर\\s*दीजिए)/.test(clause)
+    ) {
+      return true;
+    }
+
     // Roman Urdu creation request (strictly strong visual media noun + explicit make verb)
     const hasStrongMediaNoun = new RegExp(`\\b${STRONG_IMAGE_NOUN_PATTERN}\\b`, "i").test(n);
     const hasMakeVerbRu =
