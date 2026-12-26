@@ -459,7 +459,7 @@ export function isClientVideoIntent(text: string, hasVideoAttachment = false): b
   return isVideoIntent(text, hasVideoAttachment);
 }
 
-export type LimitPillPool = "images" | "video" | "chat";
+export type LimitPillPool = "images" | "posters" | "banners" | "video" | "chat";
 
 export interface ActiveLimitPillState {
   pool: LimitPillPool;
@@ -494,7 +494,7 @@ export function getVisibleLimitPill({
   now = Date.now(),
 }: VisibleLimitPillInput): ActiveLimitPillState | null {
   if (surface === "images") {
-    if (activeLimitPill?.pool === "images" && activeLimitPill.limitedUntil > now) {
+    if ((activeLimitPill?.pool === "images" || activeLimitPill?.pool === "posters" || activeLimitPill?.pool === "banners") && activeLimitPill.limitedUntil > now) {
       return activeLimitPill;
     }
     if (imageLimit && imageLimit.limitedUntil > now) {
@@ -526,7 +526,7 @@ export function getVisibleLimitPill({
   if (
     explicitMediaLimitJustHit &&
     activeLimitPill &&
-    (activeLimitPill.pool === "images" || activeLimitPill.pool === "video") &&
+    (activeLimitPill.pool === "images" || activeLimitPill.pool === "posters" || activeLimitPill.pool === "banners" || activeLimitPill.pool === "video") &&
     activeLimitPill.limitedUntil > now
   ) {
     return activeLimitPill;
