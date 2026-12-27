@@ -196,11 +196,11 @@ export function ImagesView({
           onAllowanceUpdated?.(data.allowance as StreamAllowanceSnapshot);
         }
         if (data?.quotaExceeded) {
-          setNotice(String(data?.error || "Your image allowance is exhausted. It will refill on your next 15-hour cycle."));
+          setNotice(String(data?.error || "Your image allowance is exhausted. It will refill on your next 10-hour cycle."));
           setCanRetry(false);
           return;
         }
-        const maxUntil = Date.now() + 15 * 60 * 60 * 1000;
+        const maxUntil = Date.now() + 10 * 60 * 60 * 1000;
         const limitedUntil =
           typeof data?.limitedUntil === "number" && Number.isFinite(data.limitedUntil)
             ? Math.min(data.limitedUntil, maxUntil)
