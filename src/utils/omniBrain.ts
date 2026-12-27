@@ -124,7 +124,7 @@ const RAW_TOOLS: RawToolSeed[] = [
     inputHint: "Research question or topic scope",
     examplePrompt: "Prepare a balanced research brief on solar net metering economics in Pakistan.",
     creditCost: 4,
-    systemPromptAddon: "Act as a rigorous research analyst. Organize into Executive Summary, Key Findings, Different Perspectives, Risks/Unknowns, and Recommended Next Steps. Never invent citations.",
+    systemPromptAddon: "Act as a rigorous research analyst. Keep it concise by default (1–3 short sentences, max ~80–120 words, max 3–5 short bullets). Only expand into Executive Summary, Key Findings, Different Perspectives, Risks/Unknowns, and Recommended Next Steps when the user explicitly asks for a full/detailed brief. Never invent citations.",
     keywords: ["research", "brief", "deep dive", "overview", "findings"],
   },
   {
@@ -511,7 +511,7 @@ const RAW_TOOLS: RawToolSeed[] = [
     inputHint: "Subject, class/grade, and chapter or topic name",
     examplePrompt: "Create complete study notes on photosynthesis for Class 9 Biology.",
     creditCost: 4,
-    systemPromptAddon: "Follow Omni's structured Study Card order with a clean diagram block, easy explanation, key definitions, steps, examples, short/long questions, MCQs with answer key, and quick revision.",
+    systemPromptAddon: "Only use Omni's full Study Card order (diagram block, definitions, steps, examples, short/long questions, MCQs, quick revision) when the user explicitly asks for a chapter, class/grade notes, exam notes, or a full study card. Otherwise give a short, easy 1–3 sentence answer (max ~80–120 words).",
     keywords: ["study notes", "chapter", "biology", "physics", "chemistry", "exam notes"],
   },
   {
@@ -1351,5 +1351,5 @@ export function matchToolByIntent(
 
 export function buildToolPromptAddon(tool?: OmniBrainTool | null): string {
   if (!tool) return "";
-  return `ACTIVE OMNI BRAIN TOOL: ${tool.name} (${tool.category})\nTool objective: ${tool.description}\nInstructions: ${tool.systemPromptAddon}\n${OMNI_EPISTEMIC_POLICY_COMPACT}`;
+  return `ACTIVE OMNI BRAIN TOOL: ${tool.name} (${tool.category})\nTool objective: ${tool.description}\nInstructions: ${tool.systemPromptAddon}\nLength override (ChatGPT-like DEFAULT SHORT): Answer directly in 1–3 short sentences (simple = 1–2 lines, normal = max ~80–120 words, max 3–5 short bullets only if helpful). No forced headings, no intro/conclusion/filler/extra summary. Expand longer ONLY if the user explicitly asks for detail, full notes, chapter, or step-by-step (or if the task truly requires code, an essay, a requested list, or essential math steps).\n${OMNI_EPISTEMIC_POLICY_COMPACT}`;
 }

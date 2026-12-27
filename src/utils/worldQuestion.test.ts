@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  buildMcqQuizInput,
   buildSystemInstruction,
   getGracefulFallbackAnswer,
   isWorldKnowledgeQuestion,
 } from "./systemPrompt.ts";
+import { buildToolPromptAddon, getToolById } from "./omniBrain.ts";
 import {
   isClientImageIntent,
   isClientVideoIntent,
@@ -40,7 +42,7 @@ function createBridgeFetch(
   };
 }
 
-describe("World-knowledge ordered answer system prompt", () => {
+describe("World-knowledge short answer system prompt", () => {
   it("classifies general/world questions in English, Roman Urdu, and Urdu script", () => {
     assert.equal(isWorldKnowledgeQuestion("How does a solar eclipse happen?"), true);
     assert.equal(isWorldKnowledgeQuestion("Who was the first person on the Moon?"), true);
@@ -50,26 +52,59 @@ describe("World-knowledge ordered answer system prompt", () => {
     assert.equal(isWorldKnowledgeQuestion("Translate hello to Urdu"), false);
   });
 
-  it("includes ordered answer structure in system instruction across languages", () => {
+  it("enforces short ChatGPT-like default answers across both backends and all languages", () => {
+    const cfSource = fs.readFileSync(path.resolve("functions/api/chat.ts"), "utf8");
+    const serverSource = fs.readFileSync(path.resolve("server.ts"), "utf8");
+    assert.match(cfSource, /from\s+["']\.\.\/\.\.\/src\/utils\/systemPrompt\.ts["']/);
+    assert.match(serverSource, /from\s+["']\.\/src\/utils\/systemPrompt\.ts["']/);
+
     const enPrompt = buildSystemInstruction("Ali", "", "How do airplanes stay in the air?");
     const ruPrompt = buildSystemInstruction("Ali", "", "Jahaz hawa mein kaise urta hai?");
     const urPrompt = buildSystemInstruction("Ali", "", "جہاز ہوا میں کیسے اڑتا ہے؟");
 
     for (const p of [enPrompt, ruPrompt, urPrompt]) {
-      assert.match(p, /WORLD & GENERAL KNOWLEDGE ORDERED ANSWER FORMAT/i);
-      assert.match(p, /short direct answer/i);
-      assert.match(p, /clear Markdown headings/i);
-      assert.match(p, /numbered points/i);
-      assert.match(p, /brief example/i);
-      assert.match(p, /one-line summary\/takeaway/i);
-      assert.match(p, /Summary:/);
-      assert.match(p, /Khulasa:/);
-      assert.match(p, /خلاصہ:/);
+      // Old forced ordered/summary format must be gone
+      assert.doesNotMatch(p, /WORLD & GENERAL KNOWLEDGE ORDERED ANSWER FORMAT/i);
+      assert.doesNotMatch(p, /Order EVERY world-knowledge answer like this/i);
+
+      // New ChatGPT-like short default rules
+      assert.match(p, /1–3 short sentences/i);
+      assert.match(p, /1–2 lines/i);
+      assert.match(p, /max ~80–120 words/i);
+      assert.match(p, /max 3–5 short bullets/i);
+      assert.match(p, /NO forced Introduction\/Explanation\/Conclusion/i);
+      assert.match(p, /NO forced headings/i);
+      assert.match(p, /NO extra summary at the end/i);
+      assert.match(p, /Sure! Here is\.\.\./i);
+      assert.match(p, /ONLY go longer if the user explicitly asks/i);
+      assert.match(p, /Math: show only necessary steps, compact/i);
+      assert.match(p, /MCQ:.*1-line reason/i);
+      assert.match(p, /Roman Urdu -> easy Roman Urdu/i);
     }
 
-    assert.match(enPrompt, /English ONLY/i);
-    assert.match(ruPrompt, /Roman Urdu/i);
-    assert.match(urPrompt, /Urdu script/i);
+    assert.match(enPrompt, /simple English reply ONLY/i);
+    assert.match(ruPrompt, /easy Roman Urdu reply ONLY/i);
+    assert.match(urPrompt, /Urdu script reply ONLY/i);
+
+    // Ordinary science/bio question must stay short instead of forcing full 12-section Study Card
+    const simpleBioPrompt = buildSystemInstruction("Ali", "", "What is photosynthesis?");
+    assert.doesNotMatch(simpleBioPrompt, /STUDY & EDUCATIONAL TOPICS/);
+    assert.match(simpleBioPrompt, /EVERY OTHER TOPIC \(DEFAULT SHORT, NO FORCED SECTIONS\)/);
+
+    // Explicit detail/class request still unlocks Study Card
+    const detailedBioPrompt = buildSystemInstruction("Ali", "", "Photosynthesis Class 9 Biology");
+    assert.match(detailedBioPrompt, /STUDY & EDUCATIONAL TOPICS/);
+
+    // MCQ quiz builder asks for answer + 1-line reason
+    assert.match(buildMcqQuizInput("Solar system"), /answer \+ 1-line reason/i);
+
+    // Brain tool addon also enforces concise default override
+    const studyToolAddon = buildToolPromptAddon(getToolById("edu-study-card"));
+    const researchToolAddon = buildToolPromptAddon(getToolById("research-deep-brief"));
+    assert.match(studyToolAddon, /DEFAULT SHORT/i);
+    assert.match(studyToolAddon, /max ~80–120 words/i);
+    assert.match(researchToolAddon, /DEFAULT SHORT/i);
+    assert.match(researchToolAddon, /only expand into Executive Summary/i);
   });
 
   it("never misroutes plain world-knowledge questions into image or video generation", () => {

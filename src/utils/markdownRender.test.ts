@@ -101,13 +101,14 @@ describe("Markdown rendering for beautiful assistant text answers", () => {
     assert.doesNotMatch(html, /\| --- \|/);
   });
 
-  it("configures readable typography (~16-17px, 1.7 line-height) and subtle card styling", () => {
+  it("configures compact readable typography (~15px, 1.55 line-height) and short-answer styling", () => {
     const css = fs.readFileSync(path.resolve("src/index.css"), "utf8");
-    assert.match(css, /\.omni-prose\s*\{[\s\S]*font-size:\s*1rem;/);
-    assert.match(css, /\.omni-prose\s*\{[\s\S]*line-height:\s*1\.7;/);
+    assert.match(css, /\.omni-prose\s*\{[\s\S]*font-size:\s*0\.9375rem;/);
+    assert.match(css, /\.omni-prose\s*\{[\s\S]*line-height:\s*1\.55;/);
     assert.match(css, /overflow-x:\s*auto/);
 
     const promptSrc = fs.readFileSync(path.resolve("src/utils/systemPrompt.ts"), "utf8");
-    assert.match(promptSrc, /short questions get short, crisp answers/i);
+    assert.match(promptSrc, /short questions get 1–2 lines/i);
+    assert.match(promptSrc, /max ~80–120 words/i);
   });
 });

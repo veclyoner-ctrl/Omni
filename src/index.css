@@ -183,20 +183,20 @@
   transform-origin: center;
 }
 
-/* Prose styling inside assistant markdown responses (ChatGPT-quality readability) */
+/* Prose styling inside assistant markdown responses (compact ChatGPT-like readability) */
 .omni-prose {
-  font-size: 1rem;
-  line-height: 1.7;
+  font-size: 0.9375rem;
+  line-height: 1.55;
   overflow-wrap: break-word;
   word-break: break-word;
 }
 @media (min-width: 640px) {
   .omni-prose {
-    font-size: 1.03125rem;
+    font-size: 0.96875rem;
   }
 }
 .omni-prose p {
-  margin: 0.7rem 0;
+  margin: 0.42rem 0;
 }
 .omni-prose p:first-child {
   margin-top: 0;
@@ -210,7 +210,7 @@
 .omni-prose h4 {
   font-weight: 700;
   letter-spacing: -0.018em;
-  line-height: 1.35;
+  line-height: 1.3;
   text-wrap: balance;
   color: #18181b;
 }
@@ -221,15 +221,15 @@
   color: #f4f4f5;
 }
 .omni-prose h1 {
-  font-size: 1.45rem;
-  margin: 0.25rem 0 0.85rem;
-  padding-bottom: 0.45rem;
+  font-size: 1.25rem;
+  margin: 0.15rem 0 0.5rem;
+  padding-bottom: 0.3rem;
   border-bottom: 1px solid var(--omni-border);
 }
 .omni-prose h2 {
-  font-size: 1.22rem;
-  margin: 1.35rem 0 0.6rem;
-  padding-bottom: 0.35rem;
+  font-size: 1.1rem;
+  margin: 0.85rem 0 0.35rem;
+  padding-bottom: 0.25rem;
   border-bottom: 1px solid var(--omni-border);
 }
 .omni-prose h2:first-child,
@@ -237,16 +237,16 @@
   margin-top: 0;
 }
 .omni-prose h3 {
-  font-size: 1.08rem;
-  margin: 1.15rem 0 0.45rem;
+  font-size: 0.99rem;
+  margin: 0.65rem 0 0.25rem;
   color: #27272a;
 }
 .dark .omni-prose h3 {
   color: #e4e4e7;
 }
 .omni-prose h4 {
-  font-size: 1rem;
-  margin: 0.9rem 0 0.35rem;
+  font-size: 0.94rem;
+  margin: 0.5rem 0 0.2rem;
   color: #3f3f46;
 }
 .dark .omni-prose h4 {
@@ -263,13 +263,13 @@
   font-style: italic;
 }
 .omni-prose ul {
-  margin: 0.65rem 0;
-  padding-inline-start: 1.4rem;
+  margin: 0.4rem 0;
+  padding-inline-start: 1.25rem;
   list-style-type: disc;
 }
 .omni-prose ul > li {
-  margin: 0.38rem 0;
-  padding-inline-start: 0.15rem;
+  margin: 0.2rem 0;
+  padding-inline-start: 0.12rem;
 }
 .omni-prose ul > li::marker {
   color: #71717a;
@@ -278,7 +278,7 @@
   color: #a1a1aa;
 }
 .omni-prose ol {
-  margin: 0.75rem 0;
+  margin: 0.45rem 0;
   padding-inline-start: 0;
   list-style: none;
   counter-reset: omni-step;
@@ -286,25 +286,25 @@
 .omni-prose ol > li {
   position: relative;
   counter-increment: omni-step;
-  padding-inline-start: 2.1rem;
-  margin: 0.6rem 0;
+  padding-inline-start: 1.85rem;
+  margin: 0.32rem 0;
 }
 .omni-prose ol > li::before {
   content: counter(omni-step);
   position: absolute;
   inset-inline-start: 0;
-  top: 0.22rem;
-  width: 1.45rem;
-  height: 1.45rem;
-  border-radius: 0.45rem;
+  top: 0.18rem;
+  width: 1.28rem;
+  height: 1.28rem;
+  border-radius: 0.4rem;
   border: 1px solid rgba(37, 99, 235, 0.22);
   background: rgba(37, 99, 235, 0.08);
   color: #1d4ed8;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-weight: 650;
-  line-height: 1.4rem;
+  line-height: 1.22rem;
   text-align: center;
 }
 .dark .omni-prose ol > li::before {
@@ -313,24 +313,24 @@
   color: #93c5fd;
 }
 .omni-prose ol ol {
-  margin: 0.4rem 0;
-  padding-inline-start: 1.25rem;
+  margin: 0.28rem 0;
+  padding-inline-start: 1.15rem;
   list-style-type: lower-alpha;
   counter-reset: none;
 }
 .omni-prose ol ol > li {
-  padding-inline-start: 0.25rem;
-  margin: 0.3rem 0;
+  padding-inline-start: 0.2rem;
+  margin: 0.2rem 0;
   counter-increment: none;
 }
 .omni-prose ol ol > li::before {
   content: none;
 }
 .omni-prose blockquote {
-  margin: 0.9rem 0;
-  padding: 0.7rem 1rem;
+  margin: 0.55rem 0;
+  padding: 0.5rem 0.8rem;
   border-inline-start: 3px solid rgba(37, 99, 235, 0.55);
-  border-radius: 0 0.75rem 0.75rem 0;
+  border-radius: 0 0.65rem 0.65rem 0;
   background: rgba(113, 113, 122, 0.06);
   color: #3f3f46;
 }
@@ -346,30 +346,30 @@
   margin-bottom: 0;
 }
 .omni-prose .omni-table-wrap {
-  margin: 0.95rem 0;
+  margin: 0.6rem 0;
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   border: 1px solid var(--omni-border);
-  border-radius: 0.85rem;
+  border-radius: 0.75rem;
   background: var(--omni-surface);
 }
 .omni-prose table {
   width: 100%;
   border-collapse: collapse;
   margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.5;
+  font-size: 0.875rem;
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
 }
 .omni-prose th,
 .omni-prose td {
   border-bottom: 1px solid rgba(113, 113, 122, 0.14);
   border-inline-end: 1px solid rgba(113, 113, 122, 0.1);
-  padding: 0.65rem 0.9rem;
+  padding: 0.45rem 0.65rem;
   text-align: start;
   vertical-align: top;
-  min-width: 100px;
+  min-width: 96px;
 }
 .omni-prose th:last-child,
 .omni-prose td:last-child {
@@ -402,7 +402,7 @@
   color: #60a5fa;
 }
 .omni-prose hr {
-  margin: 1.25rem 0;
+  margin: 0.8rem 0;
   border: 0;
   border-top: 1px solid var(--omni-border);
 }

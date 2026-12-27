@@ -428,7 +428,7 @@ export function MessageList({
     : undefined;
 
   return (
-    <div className="w-full max-w-[780px] mx-auto px-4 sm:px-5 pt-6 pb-8 space-y-6">
+    <div className="w-full max-w-[780px] mx-auto px-3.5 sm:px-5 pt-4 pb-5 space-y-4">
       {messages.map((msg) => {
         const isUser = msg.role === "user";
         if (isUser) {
@@ -593,7 +593,7 @@ export function MessageList({
               {/* Text / Markdown content (subtle airy card surface, smooth streaming) */}
               {msg.content && (
                 <div
-                  className={`my-0.5 min-h-[1.7rem] rounded-2xl border border-zinc-200/55 dark:border-zinc-800/70 bg-zinc-50/55 dark:bg-zinc-900/45 px-4 sm:px-5 py-3.5 omni-prose text-zinc-900 dark:text-zinc-100 ${
+                  className={`my-0.5 min-h-[1.45rem] rounded-2xl border border-zinc-200/55 dark:border-zinc-800/70 bg-zinc-50/55 dark:bg-zinc-900/45 px-3.5 sm:px-4 py-2.5 omni-prose text-zinc-900 dark:text-zinc-100 ${
                     hasUrdu ? "font-urdu text-right" : ""
                   }`}
                   dir={hasUrdu ? "rtl" : "ltr"}
@@ -871,7 +871,7 @@ export function MessageList({
 
               {/* Copy/Speak actions & subtle timestamp under assistant reply */}
               {!msg.statusText && (msg.content || msg.image) && (
-                <div className="mt-2.5 flex items-center justify-between text-xs text-zinc-400 dark:text-zinc-500">
+                <div className="mt-1.5 flex items-center justify-between text-xs text-zinc-400 dark:text-zinc-500">
                   <span className="text-[11px] font-normal tracking-tight select-none opacity-85">
                     {formatReplyTime(msg.timestamp)}
                   </span>
