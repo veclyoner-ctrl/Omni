@@ -100,6 +100,7 @@ import {
   getLocalizedChatFallback,
   streamChatWithRetry,
   stripClientContinuationOverlap,
+  type StreamAllowanceSnapshot,
 } from "./utils/chatStream";
 import {
   createInitialReplyStatus,
@@ -308,6 +309,36 @@ export default function App() {
   const persistAllowances = (next: UserAllowances) => {
     setAllowances(next);
     saveAllowances(next, user?.email);
+  };
+
+  const syncAllowanceFromServer = (snapshot?: StreamAllowanceSnapshot) => {
+    if (!snapshot) return;
+    const next: UserAllowances = {
+      ...allowances,
+      source: "supabase",
+      nextRefillAt:
+        typeof snapshot.nextRefillAt === "number"
+          ? snapshot.nextRefillAt
+          : allowances.nextRefillAt,
+    };
+    if (snapshot.pool === "images") {
+      next.imagesRemaining = Math.max(0, Math.min(snapshot.limit, snapshot.remaining));
+      next.imagesLimit = snapshot.limit;
+      next.imagesUsed = Math.max(next.imagesUsed ?? 0, snapshot.limit - next.imagesRemaining);
+    } else if (snapshot.pool === "chat") {
+      next.chatRemaining = Math.max(0, Math.min(snapshot.limit, snapshot.remaining));
+      next.chatLimit = snapshot.limit;
+    } else {
+      next.videoRemaining = Math.max(0, Math.min(snapshot.limit, snapshot.remaining));
+      next.videoLimit = snapshot.limit;
+    }
+    persistAllowances(next);
+    if (user && idToken && sessionExpiresAt > Date.now()) {
+      persistSession({ ...user, allowances: next }, idToken, sessionExpiresAt);
+    }
+    if (snapshot.pool === "images" && next.imagesRemaining <= 0 && next.nextRefillAt > Date.now()) {
+      setActiveLimitPill({ pool: "images", limitedUntil: next.nextRefillAt });
+    }
   };
 
   const tryConsumePool = (pool: AllowancePool): { ok: boolean; limitedUntil: number | null } => {
@@ -1592,34 +1623,7 @@ export default function App() {
           },
           onDone: (ev) => {
             cancelScheduledDelta();
-            if (ev.allowance) {
-              const nextAllowances: UserAllowances = {
-                ...allowances,
-                source: "supabase",
-                nextRefillAt:
-                  typeof ev.allowance.nextRefillAt === "number"
-                    ? ev.allowance.nextRefillAt
-                    : allowances.nextRefillAt,
-              };
-              if (ev.allowance.pool === "images") {
-                nextAllowances.imagesRemaining = Math.max(0, Math.min(ev.allowance.limit, ev.allowance.remaining));
-                nextAllowances.imagesLimit = ev.allowance.limit;
-                nextAllowances.imagesUsed = Math.max(
-                  nextAllowances.imagesUsed ?? 0,
-                  ev.allowance.limit - nextAllowances.imagesRemaining
-                );
-              } else if (ev.allowance.pool === "chat") {
-                nextAllowances.chatRemaining = Math.max(0, Math.min(ev.allowance.limit, ev.allowance.remaining));
-                nextAllowances.chatLimit = ev.allowance.limit;
-              } else {
-                nextAllowances.videoRemaining = Math.max(0, Math.min(ev.allowance.limit, ev.allowance.remaining));
-                nextAllowances.videoLimit = ev.allowance.limit;
-              }
-              persistAllowances(nextAllowances);
-              if (user && activeToken && sessionExpiresAt > Date.now()) {
-                persistSession({ ...user, allowances: nextAllowances }, activeToken, sessionExpiresAt);
-              }
-            }
+            syncAllowanceFromServer(ev.allowance);
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             if (
               typeof ev.credits === "number" &&
@@ -2353,6 +2357,7 @@ export default function App() {
                 showToast("Saved to Library");
               }}
               onImageLimitHit={(state) => persistImageLimit(state, false)}
+              onAllowanceUpdated={syncAllowanceFromServer}
               imageLimit={imageLimit}
               activeLimitPill={activeLimitPill}
               onImageLimitExpired={handleImageLimitExpired}
