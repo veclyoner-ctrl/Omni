@@ -397,7 +397,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
     }
   });
 
-  it("returns friendly retry message with retryImagePrompt (no raw codes or limit pill) when generation fails", async () => {
+  it("returns guaranteed local poster image (no error card, no retryImagePrompt, no limit pill) when all remote providers fail", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -424,6 +424,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
           },
         },
         {
+          sleepFn: async () => {},
           fetchFn: (async () =>
             new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 429 })) as typeof fetch,
         }
@@ -432,8 +433,10 @@ describe("Cloudflare Pages chat generates images immediately with no options men
       assert.ok(!body.includes('"type":"image_limit"'));
       assert.ok(!body.includes('"type":"quota_exceeded"'));
       assert.ok(!/RESOURCE_EXHAUSTED|limit full|10-hour|15h/i.test(body));
-      assert.ok(body.includes('"retryImagePrompt":"create a poster for a coffee shop"'));
-      assert.ok(body.includes("Retry"));
+      assert.ok(body.includes('"type":"image"'));
+      assert.ok(body.includes('"provider":"local-poster"'));
+      assert.ok(!body.includes('"retryImagePrompt"'));
+      assert.ok(!body.includes("Could not create"));
     } finally {
       globalThis.fetch = originalFetch;
     }

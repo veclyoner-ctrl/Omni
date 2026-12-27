@@ -12,6 +12,7 @@ export interface ChatStreamCallbacks {
     dataUrl: string;
     mimeType?: string;
     alt?: string;
+    aspectRatio?: string;
     edited?: boolean;
   }) => void;
   onLoginRequired?: (ev: { message?: string; action?: string }) => void;
@@ -307,6 +308,7 @@ export async function streamChatWithRetry(
                 dataUrl: ev.dataUrl,
                 mimeType: typeof ev.mimeType === "string" ? ev.mimeType : undefined,
                 alt: typeof ev.alt === "string" ? ev.alt : undefined,
+                aspectRatio: typeof ev.aspectRatio === "string" ? ev.aspectRatio : undefined,
                 edited: Boolean(ev.edited),
               });
             } else if (type === "login_required") {
@@ -402,6 +404,7 @@ export async function streamChatWithRetry(
               dataUrl: ev.dataUrl,
               mimeType: typeof ev.mimeType === "string" ? ev.mimeType : undefined,
               alt: typeof ev.alt === "string" ? ev.alt : undefined,
+              aspectRatio: typeof ev.aspectRatio === "string" ? ev.aspectRatio : undefined,
               edited: Boolean(ev.edited),
             });
           } else if (ev && ev.type === "done") {

@@ -1,6 +1,7 @@
 import { reserveOmniAllowance, refundOmniAllowance } from "./_shared/allowances.ts";
 import { verifyOmniGoogleRequest, type OmniGoogleAuthEnv } from "./_shared/google.ts";
 import { generateOmniImage } from "./_shared/geminiImage.ts";
+import { inferImageAspectRatio } from "../../src/utils/imageLimit.ts";
 
 interface Env extends OmniGoogleAuthEnv {
   GEMINI_API_KEY?: string;
@@ -73,82 +74,6 @@ function validateSourceImageDataUrl(value: unknown):
   return { ok: true, image: { mimeType: parsed.mimeType.toLowerCase(), data: parsed.data } };
 }
 
-function extractErrorStatus(rawText: string, httpStatus: number): string {
-  try {
-    const parsed = JSON.parse(rawText) as { error?: { status?: string } };
-    if (typeof parsed?.error?.status === "string" && parsed.error.status.trim()) {
-      return parsed.error.status.trim();
-    }
-  } catch {
-    // ignore
-  }
-  return `HTTP_${httpStatus}`;
-}
-
-function isImageQuotaStatus(status: number, errorStatus: string, rawText = ""): boolean {
-  const joined = `${errorStatus} ${rawText}`.toLowerCase();
-  return (
-    status === 429 ||
-    joined.includes("resource_exhausted") ||
-    joined.includes("rate limit") ||
-    joined.includes("too many requests") ||
-    joined.includes("quota") ||
-    joined.includes("limit exceeded")
-  );
-}
-
-function parseImageRetryInfo(
-  retryAfterHeader: string | null | undefined,
-  rawText: string
-): { retryAfterMs: number; isEstimated: boolean } {
-  const MIN_MS = 10 * 1000;
-  const MAX_MS = 15 * 60 * 60 * 1000;
-  const DEFAULT_EST_MS = 15 * 60 * 1000;
-
-  if (retryAfterHeader && retryAfterHeader.trim()) {
-    const val = retryAfterHeader.trim();
-    if (/^\d+$/.test(val)) {
-      return { retryAfterMs: Math.min(MAX_MS, Math.max(MIN_MS, Number(val) * 1000)), isEstimated: false };
-    }
-    const parsedDate = Date.parse(val);
-    if (Number.isFinite(parsedDate) && parsedDate > Date.now()) {
-      return { retryAfterMs: Math.min(MAX_MS, Math.max(MIN_MS, parsedDate - Date.now())), isEstimated: false };
-    }
-  }
-  try {
-    const parsed = JSON.parse(rawText) as { error?: { details?: Array<{ retryDelay?: string }> } };
-    const details = parsed?.error?.details;
-    if (Array.isArray(details)) {
-      for (const d of details) {
-        if (typeof d?.retryDelay === "string") {
-          const m = d.retryDelay.match(/^([\d.]+)s$/i);
-          if (m) {
-            return {
-              retryAfterMs: Math.min(MAX_MS, Math.max(MIN_MS, Math.ceil(Number(m[1]) * 1000))),
-              isEstimated: false,
-            };
-          }
-        }
-      }
-    }
-  } catch {
-    // ignore
-  }
-  const textMatch = rawText.match(/retry\s+(?:in|after)\s+([\d.]+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b/i);
-  if (textMatch) {
-    const amount = Number(textMatch[1]);
-    const unit = textMatch[2].toLowerCase();
-    const mult = unit.startsWith("h") ? 3600 : unit.startsWith("m") ? 60 : 1;
-    if (Number.isFinite(amount) && amount > 0) {
-      return {
-        retryAfterMs: Math.min(MAX_MS, Math.max(MIN_MS, Math.ceil(amount * mult * 1000))),
-        isEstimated: false,
-      };
-    }
-  }
-  return { retryAfterMs: DEFAULT_EST_MS, isEstimated: true };
-}
-
 function buildFriendlyImageRetryMsg(promptText: string): string {
   if (/[\u0600-\u06FF]/.test(promptText)) {
     return "ابھی یہ تصویر تیار نہیں ہو سکی — برائے مہربانی دوبارہ کوشش کریں۔";
@@ -158,6 +83,7 @@ function buildFriendlyImageRetryMsg(promptText: string): string {
   }
   return "Could not create that image right now — please tap Retry.";
 }
+
 export async function onRequestOptions(context: EventContext): Promise<Response> {
   return new Response(null, { status: 204, headers: getCorsHeaders(context.request) });
 }
@@ -197,7 +123,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   const validAspectRatios = new Set(["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]);
   const safeAspectRatio = typeof body.aspectRatio === "string" && validAspectRatios.has(body.aspectRatio)
     ? body.aspectRatio
-    : "1:1";
+    : inferImageAspectRatio(cleanPrompt);
 
   const editMode = String(body?.editMode || "");
   let finalPrompt = cleanPrompt;
@@ -222,7 +148,13 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
   parts.push({ text: finalPrompt });
 
-  const generated = await generateOmniImage(apiKey, parts, safeAspectRatio);
+  const normalizedSourceHref = sourceImageResult.image
+    ? `data:${sourceImageResult.image.mimeType};base64,${sourceImageResult.image.data}`
+    : null;
+
+  const generated = await generateOmniImage(apiKey, parts, safeAspectRatio, {
+    sourceImageDataUrl: normalizedSourceHref,
+  });
   if (generated.ok) {
     return jsonResponse(
       {
@@ -230,6 +162,8 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
         mimeType: generated.mimeType,
         prompt: cleanPrompt,
         aspectRatio: safeAspectRatio,
+        width: generated.width,
+        height: generated.height,
         edited: Boolean(body.sourceImageDataUrl),
         creditDeducted: 0,
         model: generated.model,

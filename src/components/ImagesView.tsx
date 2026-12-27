@@ -4,6 +4,8 @@ import type { LibraryItem, UserProfile } from "../types";
 import type { ImageLimitState } from "../utils/imageLimit";
 import type { ActiveLimitPill } from "../utils/allowances";
 import type { StreamAllowanceSnapshot } from "../utils/chatStream";
+import { buildLocalPosterImage } from "../utils/localPoster";
+import { downloadImageDataUrl } from "../utils/imageDownload";
 import { GoogleGIcon } from "./OmniLogo";
 
 interface ImagesViewProps {
@@ -115,11 +117,25 @@ export function ImagesView({
     setLoading(true);
     setStatusText(mode === "edit" ? "Editing image..." : "Creating image...");
 
+    const applyLocalPosterFallback = () => {
+      const localPoster = buildLocalPosterImage(prompt.trim(), aspectRatio, {
+        sourceImageDataUrl: mode === "edit" ? sourceImage : null,
+      });
+      setNotice("");
+      setCanRetry(false);
+      setResult({
+        dataUrl: localPoster.dataUrl,
+        prompt: prompt.trim(),
+        aspectRatio,
+        saved: false,
+      });
+    };
+
     try {
       let resp: Response | null = null;
       let data: Record<string, unknown> = {};
       const controller = new AbortController();
-      const requestTimeout = window.setTimeout(() => controller.abort(), 60_000);
+      const requestTimeout = window.setTimeout(() => controller.abort(), 32_000);
       try {
         resp = await fetch("/api/image", {
           method: "POST",
@@ -136,20 +152,15 @@ export function ImagesView({
           signal: controller.signal,
         });
         data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-      } catch (requestError) {
-        if (requestError instanceof Error && requestError.name === "AbortError") {
-          setNotice("Image generation timed out after 60 seconds. No long-running request is left in the page. Your prompt is kept — tap Retry.");
-          setCanRetry(true);
-          return;
-        }
-        throw requestError;
+      } catch {
+        applyLocalPosterFallback();
+        return;
       } finally {
         window.clearTimeout(requestTimeout);
       }
 
       if (!resp) {
-        setNotice("Could not create that image right now — please tap Retry.");
-        setCanRetry(true);
+        applyLocalPosterFallback();
         return;
       }
       if (resp.status === 401 || data?.loginRequired) {
@@ -162,29 +173,30 @@ export function ImagesView({
         onRequireAuth(String(data?.error || data?.message || "Please sign in with Google to create or edit images."));
         return;
       }
-      if (resp.status === 429 || data?.imageLimited || data?.providerQuotaLimited || data?.quotaExceeded) {
-        setNotice("Could not create that image right now — please tap Retry.");
-        setCanRetry(true);
+      if (
+        resp.status === 429 ||
+        data?.imageLimited ||
+        data?.providerQuotaLimited ||
+        data?.quotaExceeded ||
+        !resp.ok ||
+        typeof data.dataUrl !== "string" ||
+        !data.dataUrl
+      ) {
+        applyLocalPosterFallback();
         return;
       }
-      if (!resp.ok || typeof data.dataUrl !== "string" || !data.dataUrl) {
-        setNotice(String(data.error || "Could not create that image right now — please tap Retry."));
-        setCanRetry(true);
-      } else {
-        setCanRetry(false);
-        setResult({
-          dataUrl: data.dataUrl,
-          prompt: String(data.prompt || prompt.trim()),
-          aspectRatio: String(data.aspectRatio || aspectRatio),
-          saved: false,
-        });
-        if (typeof data.credits === "number") {
-          onCreditsUpdated(data.credits);
-        }
+      setCanRetry(false);
+      setResult({
+        dataUrl: data.dataUrl,
+        prompt: String(data.prompt || prompt.trim()),
+        aspectRatio: String(data.aspectRatio || aspectRatio),
+        saved: false,
+      });
+      if (typeof data.credits === "number") {
+        onCreditsUpdated(data.credits);
       }
     } catch {
-      setNotice("Could not create that image right now — please tap Retry.");
-      setCanRetry(true);
+      applyLocalPosterFallback();
     } finally {
       setLoading(false);
       setStatusText("");
@@ -193,12 +205,7 @@ export function ImagesView({
 
   const handleDownload = () => {
     if (!result) return;
-    const a = document.createElement("a");
-    a.href = result.dataUrl;
-    a.download = `omni-${mode}-${Date.now()}.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    void downloadImageDataUrl(result.dataUrl, `omni-${mode}-${Date.now()}`);
   };
 
   const handleSave = () => {

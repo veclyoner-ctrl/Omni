@@ -1,3 +1,5 @@
+import { buildLocalPosterImage, getLocalPosterDimensions } from "../../../src/utils/localPoster.ts";
+
 export const PUBLIC_IMAGE_MODELS = [
   "gemini-nano-banana-3",
   "gemini-3.1-flash-image",
@@ -5,10 +7,11 @@ export const PUBLIC_IMAGE_MODELS = [
 ] as const;
 
 export const IMAGE_FALLBACK_PROVIDER = "pollinations" as const;
-export const IMAGE_FALLBACK_MODELS = ["flux", "turbo"] as const;
+export const IMAGE_FALLBACK_MODELS = ["flux", "turbo", "flux"] as const;
 
-export const GEMINI_IMAGE_TIMEOUT_MS = 8_000;
-export const FALLBACK_IMAGE_TIMEOUT_MS = 16_000;
+export const GEMINI_IMAGE_TIMEOUT_MS = 4_500;
+export const FALLBACK_IMAGE_TIMEOUT_MS = 5_500;
+const MIN_FALLBACK_IMAGE_BYTES = 32;
 const MAX_FALLBACK_IMAGE_BYTES = 12 * 1024 * 1024;
 const MAX_FALLBACK_PROMPT_CHARS = 450;
 
@@ -18,7 +21,7 @@ export interface GeminiImageResult {
   mimeType: string;
   model: string;
   fallbackUsed?: boolean;
-  provider?: "gemini" | "pollinations";
+  provider?: "gemini" | "pollinations" | "local-poster";
   width?: number;
   height?: number;
 }
@@ -33,30 +36,11 @@ export interface GeminiImageFailure {
 export type GeminiImageOutcome = GeminiImageResult | GeminiImageFailure;
 
 export function getImageDimensionsForAspectRatio(aspectRatio: string): { width: number; height: number } {
-  switch ((aspectRatio || "1:1").trim()) {
-    case "3:4":
-      return { width: 768, height: 1024 };
-    case "9:16":
-      return { width: 720, height: 1280 };
-    case "2:3":
-      return { width: 768, height: 1152 };
-    case "4:5":
-      return { width: 832, height: 1024 };
-    case "16:9":
-      return { width: 1280, height: 720 };
-    case "21:9":
-      return { width: 1344, height: 576 };
-    case "3:2":
-      return { width: 1152, height: 768 };
-    case "4:3":
-      return { width: 1024, height: 768 };
-    case "5:4":
-      return { width: 1024, height: 832 };
-    case "1:1":
-    default:
-      return { width: 1024, height: 1024 };
-  }
+  return getLocalPosterDimensions(aspectRatio);
 }
+
+const DEFAULT_SLEEP = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 export function extractPromptTextFromParts(parts: unknown[]): string {
   const texts: string[] = [];
@@ -73,6 +57,21 @@ export function extractPromptTextFromParts(parts: unknown[]): string {
   const markerMatch = joined.match(/(?:user request|extra instruction)\s*:\s*(.+)$/is);
   const clean = (markerMatch?.[1] || joined).replace(/\s+/g, " ").trim();
   return clean.slice(0, MAX_FALLBACK_PROMPT_CHARS);
+}
+
+function extractInlineSourceDataUrlFromParts(parts: unknown[]): string | null {
+  for (const value of parts) {
+    if (!value || typeof value !== "object") continue;
+    const part = value as Record<string, unknown>;
+    const inline = part.inlineData as { mimeType?: string; data?: string } | undefined;
+    if (inline && typeof inline.data === "string" && inline.data) {
+      const mime = typeof inline.mimeType === "string" && inline.mimeType.startsWith("image/")
+        ? inline.mimeType
+        : "image/png";
+      return `data:${mime};base64,${inline.data}`;
+    }
+  }
+  return null;
 }
 
 export function detectImageMimeFromBytes(bytes: Uint8Array): string | null {
@@ -191,7 +190,12 @@ export async function generateGeminiImage(
   parts: unknown[],
   aspectRatio = "1:1",
   fetchFn: typeof fetch = fetch,
-  options?: { timeoutMs?: number },
+  options?: {
+    timeoutMs?: number;
+    backoffMs?: number;
+    sleepFn?: (ms: number) => Promise<void>;
+    onProgress?: (statusText: string) => void;
+  },
 ): Promise<GeminiImageOutcome> {
   const input = toInteractionInput(parts);
   if (!input.some((part) => part.type === "text")) {
@@ -199,13 +203,23 @@ export async function generateGeminiImage(
   }
 
   const timeoutMs = options?.timeoutMs ?? GEMINI_IMAGE_TIMEOUT_MS;
+  const backoffMs = options?.backoffMs ?? 120;
+  const sleepFn = options?.sleepFn ?? DEFAULT_SLEEP;
   let lastStatus = 0;
   let lastErrorStatus = "NO_IMAGE_OUTPUT";
   let lastRawText = "";
   let lastRetryAfterHeader: string | null = null;
   let quotaFailure: { status: number; errorStatus: string; rawText: string; retryAfterHeader: string | null } | null = null;
 
-  for (const model of PUBLIC_IMAGE_MODELS) {
+  for (let i = 0; i < PUBLIC_IMAGE_MODELS.length; i++) {
+    const model = PUBLIC_IMAGE_MODELS[i];
+    if (i > 0) {
+      options?.onProgress?.("Creating image… trying another model…");
+      if (backoffMs > 0) {
+        await sleepFn(backoffMs);
+      }
+    }
+
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const controller = new AbortController();
@@ -241,8 +255,6 @@ export async function generateGeminiImage(
         } catch {
           lastErrorStatus = `HTTP_${response.status}`;
         }
-        // Gemini quotas can be model-specific. Try the next configured image
-        // model once before reporting a provider-wide temporary limit.
         const quotaError = response.status === 429 || /resource_exhausted|rate.?limit|quota|too many requests|limit exceeded/i.test(
           `${lastErrorStatus} ${lastRawText}`
         );
@@ -280,14 +292,8 @@ export async function generateGeminiImage(
         ? "IMAGE_GENERATION_TIMEOUT"
         : error instanceof Error ? error.name : "NETWORK_ERROR";
       lastRawText = error instanceof Error ? error.message : String(error);
-      return {
-        ok: false,
-        status: lastStatus,
-        errorStatus: lastErrorStatus,
-        rawText: lastRawText,
-        retryAfterHeader: lastRetryAfterHeader,
-        quotaHit: false,
-      };
+      // Automatically continue trying remaining Gemini models before moving to fallback.
+      continue;
     }
   }
 
@@ -318,6 +324,9 @@ export async function generateFallbackImage(
   options?: {
     fetchFn?: typeof fetch;
     timeoutMs?: number;
+    backoffMs?: number;
+    sleepFn?: (ms: number) => Promise<void>;
+    onProgress?: (statusText: string) => void;
     seedGenerator?: (attempt: number) => number;
   },
 ): Promise<GeminiImageOutcome> {
@@ -335,24 +344,40 @@ export async function generateFallbackImage(
 
   const fetchFn = options?.fetchFn ?? fetch;
   const timeoutMs = options?.timeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS;
+  const backoffMs = options?.backoffMs ?? 150;
+  const sleepFn = options?.sleepFn ?? DEFAULT_SLEEP;
   const { width, height } = getImageDimensionsForAspectRatio(aspectRatio);
-  const encodedPrompt = encodeURIComponent(cleanPrompt);
 
   let lastStatus = 0;
   let lastErrorStatus = "FALLBACK_IMAGE_FAILED";
   let lastRawText = "";
-  let prevSeed = -1;
+  const seenSeeds = new Set<number>();
 
   for (let attempt = 0; attempt < IMAGE_FALLBACK_MODELS.length; attempt++) {
     const model = IMAGE_FALLBACK_MODELS[attempt];
+    if (attempt === 0) {
+      options?.onProgress?.("Trying backup image engine...");
+    } else {
+      options?.onProgress?.("Creating image… trying another model…");
+      if (backoffMs > 0) {
+        await sleepFn(backoffMs);
+      }
+    }
+
     let seed = options?.seedGenerator
       ? options.seedGenerator(attempt)
       : Math.floor(Math.random() * 1_000_000_000);
-    if (seed === prevSeed) {
+    while (seenSeeds.has(seed)) {
       seed = (seed + 7919) % 1_000_000_000;
     }
-    prevSeed = seed;
+    seenSeeds.add(seed);
 
+    // On final retry attempt, simplify punctuation/colons to give strict upstream URL parsers a cleaner prompt.
+    const attemptPrompt =
+      attempt === IMAGE_FALLBACK_MODELS.length - 1
+        ? cleanPrompt.replace(/[:;|]+/g, " ").replace(/\s+/g, " ").trim()
+        : cleanPrompt;
+    const encodedPrompt = encodeURIComponent(attemptPrompt || cleanPrompt);
     const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&model=${model}&nologo=true&seed=${seed}`;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -363,6 +388,7 @@ export async function generateFallbackImage(
         headers: {
           Accept: "image/jpeg, image/png, image/webp, image/*;q=0.8",
           "User-Agent": "OmniStudio/1.0",
+          "Cache-Control": "no-store",
         },
         signal: controller.signal,
       });
@@ -387,9 +413,13 @@ export async function generateFallbackImage(
       const buffer = await response.arrayBuffer();
       if (timeout) clearTimeout(timeout);
       const bytes = new Uint8Array(buffer);
-      if (bytes.byteLength === 0 || bytes.byteLength > MAX_FALLBACK_IMAGE_BYTES) {
+      if (bytes.byteLength < MIN_FALLBACK_IMAGE_BYTES || bytes.byteLength > MAX_FALLBACK_IMAGE_BYTES) {
         lastStatus = 502;
-        lastErrorStatus = bytes.byteLength === 0 ? "FALLBACK_EMPTY_IMAGE" : "FALLBACK_IMAGE_TOO_LARGE";
+        lastErrorStatus = bytes.byteLength === 0
+          ? "FALLBACK_EMPTY_IMAGE"
+          : bytes.byteLength < MIN_FALLBACK_IMAGE_BYTES
+          ? "FALLBACK_IMAGE_TOO_SMALL"
+          : "FALLBACK_IMAGE_TOO_LARGE";
         lastRawText = `bytes=${bytes.byteLength}`;
         continue;
       }
@@ -441,7 +471,12 @@ export async function generateOmniImage(
     fetchFn?: typeof fetch;
     geminiTimeoutMs?: number;
     fallbackTimeoutMs?: number;
+    backoffMs?: number;
+    sleepFn?: (ms: number) => Promise<void>;
+    onProgress?: (statusText: string) => void;
     seedGenerator?: (attempt: number) => number;
+    allowLocalPosterFallback?: boolean;
+    sourceImageDataUrl?: string | null;
   },
 ): Promise<GeminiImageOutcome> {
   const fetchFn = options?.fetchFn ?? fetch;
@@ -451,6 +486,9 @@ export async function generateOmniImage(
   if (trimmedKey) {
     const geminiResult = await generateGeminiImage(trimmedKey, parts, aspectRatio, fetchFn, {
       timeoutMs: options?.geminiTimeoutMs ?? GEMINI_IMAGE_TIMEOUT_MS,
+      backoffMs: options?.backoffMs,
+      sleepFn: options?.sleepFn,
+      onProgress: options?.onProgress,
     });
     if (geminiResult.ok) {
       return geminiResult;
@@ -477,6 +515,9 @@ export async function generateOmniImage(
   const fallbackResult = await generateFallbackImage(cleanPrompt, aspectRatio, {
     fetchFn,
     timeoutMs: options?.fallbackTimeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS,
+    backoffMs: options?.backoffMs,
+    sleepFn: options?.sleepFn,
+    onProgress: options?.onProgress,
     seedGenerator: options?.seedGenerator,
   });
 
@@ -484,10 +525,18 @@ export async function generateOmniImage(
     return fallbackResult;
   }
 
-  console.warn("[omni/image] Fallback image provider also failed", {
+  console.warn("[omni/image] Remote fallback failed; checking guaranteed local poster", {
     status: fallbackResult.status,
     errorStatus: fallbackResult.errorStatus,
   });
+
+  if (options?.allowLocalPosterFallback !== false) {
+    options?.onProgress?.("Creating local poster...");
+    const sourceHref = options?.sourceImageDataUrl ?? extractInlineSourceDataUrlFromParts(parts);
+    return buildLocalPosterImage(cleanPrompt, aspectRatio, {
+      sourceImageDataUrl: sourceHref,
+    });
+  }
 
   return geminiFailure || fallbackResult;
 }

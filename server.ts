@@ -46,6 +46,7 @@ import {
   detectAnswerTruncation,
 } from "./src/utils/answerCompleteness.ts";
 import {
+  inferImageAspectRatio,
   isImageCreateIntent,
   isImageEditIntent,
   isMediaNegationOrExplainOnly,
@@ -417,12 +418,28 @@ function parseImageRetryInfo(
 async function callPublicImageChain(
   apiKey: string,
   parts: Array<Record<string, unknown>>,
-  aspectRatio = "1:1"
+  aspectRatio = "1:1",
+  options?: {
+    onProgress?: (statusText: string) => void;
+    sourceImageDataUrl?: string | null;
+  }
 ): Promise<
-  | { ok: true; dataUrl: string; mimeType: string; model: string }
+  | {
+      ok: true;
+      dataUrl: string;
+      mimeType: string;
+      model: string;
+      fallbackUsed?: boolean;
+      provider?: string;
+      width?: number;
+      height?: number;
+    }
   | { ok: false; status: number; errorStatus: string; quotaHit?: boolean; retryAfterMs?: number; isEstimated?: boolean }
 > {
-  const result = await generateOmniImage(apiKey, parts, aspectRatio);
+  const result = await generateOmniImage(apiKey, parts, aspectRatio, {
+    onProgress: options?.onProgress,
+    sourceImageDataUrl: options?.sourceImageDataUrl,
+  });
   if (result.ok) return result;
   if (result.quotaHit) {
     const { retryAfterMs, isEstimated } = parseImageRetryInfo(result.retryAfterHeader, result.rawText);
@@ -1917,20 +1934,20 @@ async function startServer() {
       }
 
       const isEditWithSource = imageEdit && imageParts.length > 0;
+      let sourceImageDataUrl: string | null = null;
+      for (const p of imageParts) {
+        const inline = p.inlineData as { mimeType?: string; data?: string } | undefined;
+        if (inline?.data && inline?.mimeType?.startsWith("image/")) {
+          sourceImageDataUrl = `data:${inline.mimeType};base64,${inline.data}`;
+          break;
+        }
+      }
       sendEvent({
         type: "status",
         text: isEditWithSource ? "Editing image..." : "Creating image...",
       });
 
-      const lowerImg = cleanPrompt.toLowerCase();
-      const inferredAspectRatio =
-        /(banner|thumbnail|youtube|landscape|header|desktop\s+wallpaper|widescreen|بینر|تھمب نیل)/.test(lowerImg)
-          ? "16:9"
-          : /(wallpaper|phone\s+wallpaper|mobile\s+wallpaper|story|reel\s+cover|vertical|portrait|وال پیپر)/.test(lowerImg)
-          ? "9:16"
-          : /(poster|flyer|brochure|پوسٹر|فلائر)/.test(lowerImg)
-          ? "3:4"
-          : "1:1";
+      const inferredAspectRatio = inferImageAspectRatio(cleanPrompt);
 
       const instructionText = isEditWithSource
         ? `Edit the attached photo accurately and photorealistically according to the user's request. CRITICAL: Preserve the person's exact face, facial features, identity, expression, hair, skin tone (enhance naturally only if requested), and body pose unless the user explicitly asks to change them. Blend lighting, shadows, and edges seamlessly with the new background or edits.\nUser request: ${cleanPrompt}`
@@ -1939,7 +1956,11 @@ async function startServer() {
       const result = await callPublicImageChain(
         geminiKey,
         [...imageParts, { text: instructionText }],
-        inferredAspectRatio
+        inferredAspectRatio,
+        {
+          onProgress: (statusText) => sendEvent({ type: "status", text: statusText }),
+          sourceImageDataUrl,
+        }
       );
 
       if (result.ok) {
@@ -1949,8 +1970,13 @@ async function startServer() {
           dataUrl: result.dataUrl,
           mimeType: result.mimeType,
           alt: cleanPrompt,
+          aspectRatio: inferredAspectRatio,
+          width: result.width,
+          height: result.height,
           edited: isEditWithSource,
           model: result.model,
+          fallbackUsed: Boolean(result.fallbackUsed),
+          provider: result.provider || "gemini",
         });
         sendEvent({
           type: "done",
@@ -2727,7 +2753,7 @@ async function startServer() {
 
     const {
       prompt = "",
-      aspectRatio = "1:1",
+      aspectRatio = "",
       sourceImageDataUrl = null,
       editMode = "",
     } = req.body ?? {};
@@ -2739,7 +2765,7 @@ async function startServer() {
     }
 
     const validRatios = new Set(["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]);
-    const safeRatio = validRatios.has(aspectRatio) ? aspectRatio : "1:1";
+    const safeRatio = validRatios.has(aspectRatio) ? aspectRatio : inferImageAspectRatio(cleanPrompt);
 
     let finalPrompt = cleanPrompt;
     if (editMode === "background") {
@@ -2765,7 +2791,13 @@ async function startServer() {
     }
     parts.push({ text: finalPrompt });
 
-    const result = await callPublicImageChain(geminiKey, parts, safeRatio);
+    const normalizedSourceHref = sourceImageResult.image
+      ? `data:${sourceImageResult.image.mimeType};base64,${sourceImageResult.image.data}`
+      : null;
+
+    const result = await callPublicImageChain(geminiKey, parts, safeRatio, {
+      sourceImageDataUrl: normalizedSourceHref,
+    });
     if (!result.ok) {
       const errMsg = /[\u0600-\u06FF]/.test(cleanPrompt)
         ? "ابھی یہ تصویر تیار نہیں ہو سکی — برائے مہربانی دوبارہ کوشش کریں۔"
@@ -2785,9 +2817,13 @@ async function startServer() {
       mimeType: result.mimeType,
       prompt: cleanPrompt,
       aspectRatio: safeRatio,
+      width: result.width,
+      height: result.height,
       edited: Boolean(sourceImageDataUrl),
       creditDeducted: 0,
       model: result.model,
+      fallbackUsed: Boolean(result.fallbackUsed),
+      provider: result.provider || "gemini",
     });
   });
 
@@ -2970,6 +3006,7 @@ async function startServer() {
         chat: hasKey ? "configured" : "not-configured",
         imageGeneration: hasKey ? "configured" : "not-configured",
         imageFallback: "configured",
+        localPosterFallback: "configured",
         imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
         imageFallbackModels: IMAGE_FALLBACK_MODELS,
         imageModels: PUBLIC_IMAGE_MODELS,

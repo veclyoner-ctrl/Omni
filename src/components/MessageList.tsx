@@ -18,6 +18,7 @@ import {
   ImageOff,
   RotateCw,
   Film,
+  Maximize2,
 } from "lucide-react";
 import type { Attachment, ChatMessage, VoiceLang, VoiceType, WorkflowTemplate } from "../types";
 import { CodeBlock } from "./CodeBlock";
@@ -30,6 +31,7 @@ import { speakOmniText, stopOmniSpeech } from "../utils/tts";
 import { getStatusDisplayFromText } from "../utils/replyStatus";
 import { formatReplyTime } from "../utils/formatTime";
 import { sanitizeUnclosedLatexForRender } from "../utils/answerCompleteness";
+import { downloadImageDataUrl } from "../utils/imageDownload";
 
 
 interface MessageListProps {
@@ -160,12 +162,7 @@ function SpeakButton({
 }
 
 function downloadDataUrl(dataUrl: string, filename: string) {
-  const a = document.createElement("a");
-  a.href = dataUrl;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  void downloadImageDataUrl(dataUrl, filename);
 }
 
 function extractReactText(node: React.ReactNode): string {
@@ -728,13 +725,26 @@ export function MessageList({
                       className="w-full h-auto object-cover"
                     />
                   </button>
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightboxImage({
+                          dataUrl: msg.image!.dataUrl,
+                          prompt: msg.image!.prompt,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span>Open</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
                         downloadDataUrl(
                           msg.image!.dataUrl,
-                          `omni-image-${Date.now()}.png`
+                          `omni-image-${Date.now()}`
                         )
                       }
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity cursor-pointer"
@@ -781,7 +791,7 @@ export function MessageList({
               )}
 
               {/* In-app Retry button on temporary media provider failures (never loses prompt) */}
-              {msg.retryImagePrompt && !readOnly && onRetryImage && (
+              {msg.retryImagePrompt && !msg.image && !readOnly && onRetryImage && (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button
                     type="button"

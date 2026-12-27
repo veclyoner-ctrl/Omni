@@ -71,6 +71,7 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
       chat: hasKey ? "configured" : "not-configured",
       imageGeneration: hasKey ? "configured" : "not-configured",
       imageFallback: "configured",
+      localPosterFallback: "configured",
       imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
       imageFallbackModels: IMAGE_FALLBACK_MODELS,
       imageModels: PUBLIC_IMAGE_MODELS,

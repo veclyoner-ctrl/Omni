@@ -1,3 +1,5 @@
+import { isClientImageIntent, isImageEditIntent } from "./imageLimit.ts";
+
 export type ReplyStatusKind = "searching" | "thinking" | "writing";
 export type ReplyStatusPhase = "searching" | "thinking" | "writing" | "almost_ready" | "done" | "error";
 
@@ -96,7 +98,13 @@ export function getStatusDisplayFromText(statusText?: string): ReplyStatusDispla
   if (lower.includes("writing")) {
     return { phase: "writing", emoji: "✍️", text };
   }
-  if (lower.includes("image") || lower.includes("editing")) {
+  if (
+    lower.includes("image") ||
+    lower.includes("editing") ||
+    lower.includes("trying") ||
+    lower.includes("backup") ||
+    lower.includes("poster")
+  ) {
     return { phase: "thinking", emoji: "🎨", text };
   }
   if (lower.includes("quiz")) {
@@ -109,6 +117,13 @@ export function createInitialReplyStatus(
   prompt: string,
   hasAttachments = false
 ): ReplyStatusState {
+  if (isClientImageIntent(prompt, hasAttachments)) {
+    const isEdit = isImageEditIntent(prompt, hasAttachments);
+    return {
+      phase: "thinking",
+      text: isEdit ? "Editing image..." : "Creating image...",
+    };
+  }
   const kind = classifyReplyStatus(prompt, hasAttachments);
   return {
     phase: kind,
@@ -163,6 +178,17 @@ export function transitionReplyStatus(
 
   if (current.phase === "almost_ready") {
     return current;
+  }
+
+  if (
+    raw.includes("image") ||
+    raw.includes("creating") ||
+    raw.includes("editing") ||
+    raw.includes("trying") ||
+    raw.includes("backup") ||
+    raw.includes("poster")
+  ) {
+    return { phase: "thinking", text: event.text.trim() };
   }
 
   if (

@@ -94,6 +94,31 @@ function runReplyStatusTests() {
   const clearedByError = transitionReplyStatus(initialThinking, { type: "error" });
   assert.deepEqual(clearedByError, { phase: "error", text: "" });
 
+  // 6. Image generation starts with Creating image... and surfaces auto-retry updates
+  const initialImg = createInitialReplyStatus("16:9 poster: pahad park neeli nehar");
+  assert.deepEqual(initialImg, { phase: "thinking", text: "Creating image..." });
+  const retryingImg = transitionReplyStatus(initialImg, {
+    type: "server_status",
+    text: "Creating image… trying another model…",
+  });
+  assert.deepEqual(retryingImg, {
+    phase: "thinking",
+    text: "Creating image… trying another model…",
+  });
+  const backupImg = transitionReplyStatus(retryingImg, {
+    type: "server_status",
+    text: "Trying backup image engine...",
+  });
+  assert.deepEqual(backupImg, {
+    phase: "thinking",
+    text: "Trying backup image engine...",
+  });
+  assert.deepEqual(getStatusDisplayFromText(retryingImg.text), {
+    phase: "thinking",
+    emoji: "🎨",
+    text: "Creating image… trying another model…",
+  });
+
   console.log("ALL REPLY STATUS TESTS PASSED!");
 }
 

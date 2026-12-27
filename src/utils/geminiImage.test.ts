@@ -11,17 +11,25 @@ import {
 } from "../../functions/api/_shared/geminiImage.ts";
 import { onRequestGet as healthGet } from "../../functions/api/health.ts";
 import { onRequestPost as chatOnRequestPost } from "../../functions/api/chat.ts";
+import { inferImageAspectRatio, isImageCreateIntent } from "./imageLimit.ts";
+import { buildLocalPosterImage, buildLocalPosterSvg } from "./localPoster.ts";
 
-// Minimal valid image byte headers for magic-byte validation tests.
-const SAMPLE_PNG_BYTES = new Uint8Array([
+function padBytes(header: number[], total = 48): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(new ArrayBuffer(total));
+  out.set(header, 0);
+  return out;
+}
+
+// Valid image byte headers (>= 32 bytes) for magic-byte + min-size validation tests.
+const SAMPLE_PNG_BYTES = padBytes([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
   0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
 ]);
-const SAMPLE_JPEG_BYTES = new Uint8Array([
+const SAMPLE_JPEG_BYTES = padBytes([
   0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46,
   0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x48,
 ]);
-const SAMPLE_WEBP_BYTES = new Uint8Array([
+const SAMPLE_WEBP_BYTES = padBytes([
   0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00,
   0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20,
 ]);
@@ -38,7 +46,7 @@ describe("Gemini image Interactions API", () => {
     const result = await generateGeminiImage("test-key", [
       { inlineData: { mimeType: "image/jpeg", data: "aW1hZ2U=" } },
       { text: "Create a poster" },
-    ], "3:4", fetchFn);
+    ], "3:4", fetchFn, { backoffMs: 0 });
 
     assert.equal(result.ok, true);
     if (!result.ok) return;
@@ -69,7 +77,7 @@ describe("Gemini image Interactions API", () => {
         steps: [{ type: "model_output", content: [{ type: "image", data: "aGVsbG8=", mime_type: "image/webp" }] }],
       }), { status: 200 });
     };
-    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
+    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn, { backoffMs: 0 });
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.model, "gemini-3.1-flash-image");
@@ -92,7 +100,7 @@ describe("Gemini image Interactions API", () => {
         output_image: { data: "aGVsbG8=", mime_type: "image/png" },
       }), { status: 200 });
     };
-    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
+    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn, { backoffMs: 0 });
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.model, "gemini-3.1-flash-lite-image");
@@ -112,7 +120,7 @@ describe("Gemini image Interactions API", () => {
         headers: { "Retry-After": "60" },
       });
     };
-    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
+    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn, { backoffMs: 0 });
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.quotaHit, true);
@@ -120,23 +128,23 @@ describe("Gemini image Interactions API", () => {
     assert.equal(calls, 3);
   });
 
-  it("stops on a provider timeout instead of cycling through fallback models", async () => {
+  it("auto-retries remaining Gemini models when the first model times out", async () => {
     let calls = 0;
     const fetchFn: typeof fetch = async () => {
       calls += 1;
       throw new DOMException("Request timed out", "AbortError");
     };
-    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
+    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn, { backoffMs: 0 });
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.status, 504);
     assert.equal(result.errorStatus, "IMAGE_GENERATION_TIMEOUT");
-    assert.equal(calls, 1);
+    assert.equal(calls, 3);
   });
 });
 
-describe("Image fallback chain, bytes validation, poster dimensions & retry state", () => {
-  it("maps poster and wallpaper aspect ratios to portrait dimensions", () => {
+describe("Image fallback chain, bytes validation, poster dimensions & guaranteed local poster", () => {
+  it("maps poster and wallpaper aspect ratios to portrait dimensions and prioritizes explicit 16:9", () => {
     const poster = getImageDimensionsForAspectRatio("3:4");
     assert.deepEqual(poster, { width: 768, height: 1024 });
     assert.ok(poster.height > poster.width);
@@ -150,6 +158,12 @@ describe("Image fallback chain, bytes validation, poster dimensions & retry stat
     assert.ok(banner.width > banner.height);
 
     assert.deepEqual(getImageDimensionsForAspectRatio("1:1"), { width: 1024, height: 1024 });
+
+    assert.equal(inferImageAspectRatio("16:9 poster: pahad park neeli nehar"), "16:9");
+    assert.equal(inferImageAspectRatio("16:9 poster pahad park neeli nehar"), "16:9");
+    assert.equal(inferImageAspectRatio("poster banao"), "3:4");
+    assert.equal(isImageCreateIntent("16:9 poster: pahad park neeli nehar"), true);
+    assert.equal(isImageCreateIntent("16:9 poster pahad park neeli nehar"), true);
   });
 
   it("detects valid PNG, JPEG, and WebP magic bytes and rejects bogus bytes", () => {
@@ -186,7 +200,7 @@ describe("Image fallback chain, bytes validation, poster dimensions & retry stat
       "test-key",
       [{ text: "Generate a polished poster. User request: coffee shop poster" }],
       "3:4",
-      { fetchFn, seedGenerator: (attempt) => 100 + attempt }
+      { fetchFn, backoffMs: 0, seedGenerator: (attempt) => 100 + attempt }
     );
 
     assert.equal(result.ok, true);
@@ -206,7 +220,7 @@ describe("Image fallback chain, bytes validation, poster dimensions & retry stat
     assert.ok(fallbackUrl.includes("coffee%20shop%20poster"));
   });
 
-  it("auto-retries fallback once with a different model and seed when first attempt returns invalid bytes or HTML", async () => {
+  it("auto-retries fallback across different models and seeds when first attempt returns HTML or invalid bytes", async () => {
     const urls: string[] = [];
     const fetchFn: typeof fetch = async (input) => {
       urls.push(String(input));
@@ -224,6 +238,7 @@ describe("Image fallback chain, bytes validation, poster dimensions & retry stat
 
     const result = await generateFallbackImage("sunset mountain wallpaper", "9:16", {
       fetchFn,
+      backoffMs: 0,
       seedGenerator: () => 4242,
     });
     assert.equal(result.ok, true);
@@ -239,15 +254,21 @@ describe("Image fallback chain, bytes validation, poster dimensions & retry stat
   });
 
   it("rejects spoofed image content-type if bytes are not a real image", async () => {
-    const fetchFn: typeof fetch = async () =>
-      new Response(new TextEncoder().encode("{\"error\":\"rate limited\"}"), {
+    const urls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      urls.push(String(input));
+      return new Response(new TextEncoder().encode("{\"error\":\"rate limited by remote proxy\"}"), {
         status: 200,
         headers: { "Content-Type": "image/png" },
       });
-    const result = await generateFallbackImage("test image", "1:1", { fetchFn });
+    };
+    const result = await generateFallbackImage("test image", "1:1", { fetchFn, backoffMs: 0 });
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.errorStatus, "FALLBACK_INVALID_IMAGE_BYTES");
+    assert.equal(urls.length, 3);
+    const seeds = urls.map((u) => new URL(u).searchParams.get("seed"));
+    assert.equal(new Set(seeds).size, 3);
   });
 
   it("keeps Gemini edit first and falls back gracefully with preserved prompt when Gemini edit fails", async () => {
@@ -270,7 +291,7 @@ describe("Image fallback chain, bytes validation, poster dimensions & retry stat
         { text: "Edit the photo. User request: make background a neon city" },
       ],
       "3:4",
-      { fetchFn }
+      { fetchFn, backoffMs: 0 }
     );
     assert.ok(seen[0].includes("generativelanguage.googleapis.com"));
     assert.equal(result.ok, true);
@@ -287,10 +308,123 @@ describe("Image fallback chain, bytes validation, poster dimensions & retry stat
         status: 200,
         headers: { "Content-Type": "image/png" },
       });
-    const result = await generateOmniImage("", [{ text: "minimalist logo for Cafe" }], "1:1", { fetchFn });
+    const result = await generateOmniImage("", [{ text: "minimalist logo for Cafe" }], "1:1", {
+      fetchFn,
+      backoffMs: 0,
+    });
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.provider, "pollinations");
+  });
+
+  it("renders a valid 16:9 scenic local poster for pahad park neeli nehar when all remote providers fail", async () => {
+    const progressEvents: string[] = [];
+    const fetchFn: typeof fetch = async () =>
+      new Response("<html><body>502 Bad Gateway</body></html>", {
+        status: 502,
+        headers: { "Content-Type": "text/html" },
+      });
+
+    const result = await generateOmniImage(
+      "test-key",
+      [{ text: "Generate a clean image. User request: 16:9 poster: pahad park neeli nehar" }],
+      inferImageAspectRatio("16:9 poster: pahad park neeli nehar"),
+      {
+        fetchFn,
+        backoffMs: 0,
+        onProgress: (msg) => progressEvents.push(msg),
+      }
+    );
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.provider, "local-poster");
+    assert.equal(result.fallbackUsed, true);
+    assert.equal(result.mimeType, "image/svg+xml");
+    assert.equal(result.width, 1280);
+    assert.equal(result.height, 720);
+    assert.ok(result.dataUrl.startsWith("data:image/svg+xml;base64,"));
+
+    const decodedSvg = Buffer.from(
+      result.dataUrl.replace("data:image/svg+xml;base64,", ""),
+      "base64"
+    ).toString("utf8");
+    assert.ok(decodedSvg.includes('width="1280"'));
+    assert.ok(decodedSvg.includes('height="720"'));
+    assert.ok(decodedSvg.includes('id="scene-mountains"'));
+    assert.ok(decodedSvg.includes('id="scene-park"'));
+    assert.ok(decodedSvg.includes('id="scene-canal"'));
+    assert.ok(decodedSvg.includes("pahad park neeli nehar"));
+
+    assert.ok(progressEvents.some((p) => p.includes("trying another model")));
+    assert.ok(progressEvents.some((p) => p.includes("backup image engine")));
+    assert.ok(progressEvents.some((p) => p.includes("local poster")));
+  });
+
+  it("escapes XML special characters safely in local poster SVG output", () => {
+    const svg = buildLocalPosterSvg(`16:9 poster <script>alert("xss")</script> & park`, "16:9");
+    assert.ok(!svg.includes("<script>"));
+    assert.ok(svg.includes("&lt;script&gt;"));
+    assert.ok(svg.includes("&amp; park"));
+
+    const built = buildLocalPosterImage("pahad park neeli nehar", "16:9");
+    assert.equal(built.width, 1280);
+    assert.equal(built.height, 720);
+  });
+
+  it("streams live status updates and guaranteed local poster image from /api/chat when all remote providers fail", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("https://oauth2.googleapis.com/tokeninfo")) {
+        return new Response(
+          JSON.stringify({
+            iss: "https://accounts.google.com",
+            aud: "test-client.apps.googleusercontent.com",
+            sub: "user-123",
+            email: "test@example.com",
+            email_verified: "true",
+            exp: String(Math.floor(Date.now() / 1000) + 3600),
+          }),
+          { status: 200 }
+        );
+      }
+      throw new Error("Unexpected global fetch: " + url);
+    }) as typeof fetch;
+
+    try {
+      const resp = await chatOnRequestPost(
+        {
+          request: new Request("https://example.com/api/chat", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer test-token",
+            },
+            body: JSON.stringify({ prompt: "16:9 poster: pahad park neeli nehar" }),
+          }),
+          env: {
+            GEMINI_API_KEY: "test-gemini-key",
+            GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+          },
+        },
+        {
+          sleepFn: async () => {},
+          fetchFn: (async () =>
+            new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 429 })) as typeof fetch,
+        }
+      );
+
+      const text = await resp.text();
+      assert.ok(text.includes('"type":"status"'));
+      assert.ok(text.includes('"type":"image"'));
+      assert.ok(text.includes('"aspectRatio":"16:9"'));
+      assert.ok(text.includes('"provider":"local-poster"'));
+      assert.ok(!text.includes('"retryImagePrompt"'));
+      assert.ok(!text.includes("Could not create"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it("streams an inline image from /api/chat when Gemini fails and fallback succeeds", async () => {
@@ -330,6 +464,7 @@ describe("Image fallback chain, bytes validation, poster dimensions & retry stat
           },
         },
         {
+          sleepFn: async () => {},
           fetchFn: (async (input: RequestInfo | URL) => {
             const url = String(input);
             if (url.includes("generativelanguage.googleapis.com")) {
@@ -353,15 +488,16 @@ describe("Image fallback chain, bytes validation, poster dimensions & retry stat
     }
   });
 
-  it("reports imageFallback configured in /api/health", async () => {
+  it("reports imageFallback and localPosterFallback configured in /api/health", async () => {
     const resp = await healthGet({
       request: new Request("https://omni-98f.pages.dev/api/health"),
       env: { GEMINI_API_KEY: "k", GOOGLE_CLIENT_ID: "c" },
     });
     const data = (await resp.json()) as {
-      checks: { imageFallback: string; imageFallbackProvider: string };
+      checks: { imageFallback: string; localPosterFallback: string; imageFallbackProvider: string };
     };
     assert.equal(data.checks.imageFallback, "configured");
+    assert.equal(data.checks.localPosterFallback, "configured");
     assert.equal(data.checks.imageFallbackProvider, "pollinations");
   });
 

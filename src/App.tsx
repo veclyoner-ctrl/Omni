@@ -116,6 +116,7 @@ import {
   saveImageLimit,
   type ImageLimitState,
 } from "./utils/imageLimit";
+import { buildLocalPosterImage } from "./utils/localPoster";
 import {
   applyRefillIfDue,
   consumeAllowance,
@@ -1153,16 +1154,32 @@ export default function App() {
         }
       }
 
-      if (!resp) {
+      const applyClientLocalPoster = () => {
+        const aspectRatio = inferImageAspectRatio(imgPrompt);
+        const localPoster = buildLocalPosterImage(imgPrompt, aspectRatio, {
+          sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
+        });
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
           isRetryingImage: false,
-          content: "Could not create that image right now — please tap Retry.",
-          retryImagePrompt: imgPrompt,
-          retryKind: "image",
+          content: "",
+          retryImagePrompt: undefined,
+          retryKind: undefined,
+          image: {
+            dataUrl: localPoster.dataUrl,
+            mimeType: localPoster.mimeType,
+            prompt: imgPrompt,
+            aspectRatio,
+            edited: Boolean(sourceImageAtt),
+            savedToLibrary: false,
+          },
           showNextStepLine: false,
         }));
+      };
+
+      if (!resp) {
+        applyClientLocalPoster();
         return;
       }
 
@@ -1197,30 +1214,16 @@ export default function App() {
         handleRequireAuth("Log in with Google first, and I will create that image/poster right away.");
         return;
       }
-      if (resp.status === 429 || data?.imageLimited || data?.providerQuotaLimited || data?.quotaExceeded) {
-        updateAssistantMessage(chatId, assistantId, (m) => ({
-          ...m,
-          statusText: undefined,
-          isRetryingImage: false,
-          content: "Could not create that image right now — please tap Retry.",
-          retryImagePrompt: imgPrompt,
-          retryKind: "image",
-          showNextStepLine: false,
-        }));
-        return;
-      }
-      if (!resp.ok || typeof data.dataUrl !== "string" || !data.dataUrl) {
-        updateAssistantMessage(chatId, assistantId, (m) => ({
-          ...m,
-          statusText: undefined,
-          isRetryingImage: false,
-          content: String(
-            data.error || "Could not create that image right now — please tap Retry."
-          ),
-          retryImagePrompt: imgPrompt,
-          retryKind: "image",
-          showNextStepLine: false,
-        }));
+      if (
+        resp.status === 429 ||
+        data?.imageLimited ||
+        data?.providerQuotaLimited ||
+        data?.quotaExceeded ||
+        !resp.ok ||
+        typeof data.dataUrl !== "string" ||
+        !data.dataUrl
+      ) {
+        applyClientLocalPoster();
         return;
       }
       if (typeof data.credits === "number" && effectiveUser && sessionExpiresAt > Date.now()) {
@@ -1238,20 +1241,32 @@ export default function App() {
           dataUrl: data.dataUrl as string,
           mimeType: typeof data.mimeType === "string" ? data.mimeType : "image/png",
           prompt: imgPrompt,
-          aspectRatio: typeof data.aspectRatio === "string" ? data.aspectRatio : undefined,
+          aspectRatio: typeof data.aspectRatio === "string" ? data.aspectRatio : inferImageAspectRatio(imgPrompt),
           edited: Boolean(sourceImageAtt),
           savedToLibrary: false,
         },
         showNextStepLine: false,
       }));
     } catch {
+      const aspectRatio = inferImageAspectRatio(imgPrompt);
+      const localPoster = buildLocalPosterImage(imgPrompt, aspectRatio, {
+        sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
+      });
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
         isRetryingImage: false,
-        content: "Could not create that image right now — please tap Retry.",
-        retryImagePrompt: imgPrompt,
-        retryKind: "image",
+        content: "",
+        retryImagePrompt: undefined,
+        retryKind: undefined,
+        image: {
+          dataUrl: localPoster.dataUrl,
+          mimeType: localPoster.mimeType,
+          prompt: imgPrompt,
+          aspectRatio,
+          edited: Boolean(sourceImageAtt),
+          savedToLibrary: false,
+        },
         showNextStepLine: false,
       }));
     }
@@ -1659,6 +1674,21 @@ export default function App() {
     }
 
     const activeToken = overrideToken ?? getValidIdToken();
+    const sourceImageAttForChat = sentAtts.find(
+      (a) =>
+        (a.type === "image" || (typeof a.mimeType === "string" && a.mimeType.startsWith("image/"))) &&
+        typeof a.dataUrl === "string" &&
+        a.dataUrl.startsWith("data:image/")
+    );
+    const buildChatLocalPoster = () => {
+      const aspectRatio = inferImageAspectRatio(text);
+      const localPoster = buildLocalPosterImage(text, aspectRatio, {
+        sourceImageDataUrl: sourceImageAttForChat?.dataUrl || null,
+      });
+      return { localPoster, aspectRatio };
+    };
+    let sawLoginRequired = false;
+    let sawReceivedImage = false;
     let streamedAccumulated = "";
     let hasPaintedFirstDelta = false;
     let deltaRafId: number | null = null;
@@ -1753,14 +1783,20 @@ export default function App() {
           },
           onImage: (ev) => {
             cancelScheduledDelta();
+            sawReceivedImage = true;
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
+              isRetryingImage: false,
+              retryImagePrompt: undefined,
+              retryKind: undefined,
+              content: "",
               image: {
                 dataUrl: ev.dataUrl,
                 mimeType: ev.mimeType || "image/png",
                 prompt: ev.alt || text || "Omni image",
+                aspectRatio: ev.aspectRatio || (isImgIntentNow ? inferImageAspectRatio(text) : undefined),
                 edited: Boolean(ev.edited),
                 savedToLibrary: false,
               },
@@ -1768,6 +1804,7 @@ export default function App() {
           },
           onLoginRequired: (ev) => {
             cancelScheduledDelta();
+            sawLoginRequired = true;
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             if (effectiveUser) {
               // Never clear stored session or open login modal once signed in — refresh silently
@@ -1809,6 +1846,28 @@ export default function App() {
             clearImageLimit(user?.email);
             setImageLimit(null);
             setActiveLimitPill(null);
+            if (isImgIntentNow && effectiveUser) {
+              const { localPoster, aspectRatio } = buildChatLocalPoster();
+              sawReceivedImage = true;
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                statusText: undefined,
+                isRetryingImage: false,
+                content: "",
+                retryImagePrompt: undefined,
+                retryKind: undefined,
+                image: {
+                  dataUrl: localPoster.dataUrl,
+                  mimeType: localPoster.mimeType,
+                  prompt: text,
+                  aspectRatio,
+                  edited: Boolean(sourceImageAttForChat),
+                  savedToLibrary: false,
+                },
+                showNextStepLine: false,
+              }));
+              return;
+            }
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
@@ -1848,6 +1907,29 @@ export default function App() {
             cancelScheduledDelta();
             setActiveLimitPill(null);
             setExplicitMediaLimitJustHit(false);
+            if (isImgIntentNow && effectiveUser) {
+              const { localPoster, aspectRatio } = buildChatLocalPoster();
+              sawReceivedImage = true;
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                statusText: undefined,
+                isRetryingImage: false,
+                content: "",
+                retryImagePrompt: undefined,
+                retryKind: undefined,
+                image: {
+                  dataUrl: localPoster.dataUrl,
+                  mimeType: localPoster.mimeType,
+                  prompt: text,
+                  aspectRatio,
+                  edited: Boolean(sourceImageAttForChat),
+                  savedToLibrary: false,
+                },
+                showNextStepLine: false,
+              }));
+              sendLockRef.current = false;
+              return;
+            }
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
@@ -1873,6 +1955,28 @@ export default function App() {
             ) {
               const nextUser = { ...user, credits: ev.credits };
               persistSession(nextUser, activeToken, sessionExpiresAt);
+            }
+            if (ev.retryImagePrompt && !sawReceivedImage && isImgIntentNow && effectiveUser && !sawLoginRequired) {
+              const { localPoster, aspectRatio } = buildChatLocalPoster();
+              sawReceivedImage = true;
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                statusText: undefined,
+                isRetryingImage: false,
+                content: "",
+                retryImagePrompt: undefined,
+                retryKind: undefined,
+                image: {
+                  dataUrl: localPoster.dataUrl,
+                  mimeType: localPoster.mimeType,
+                  prompt: text,
+                  aspectRatio,
+                  edited: Boolean(sourceImageAttForChat),
+                  savedToLibrary: false,
+                },
+                showNextStepLine: false,
+              }));
+              return;
             }
             updateAssistantMessage(chatId, assistantId, (m) => {
               const rawFinal =
@@ -1902,8 +2006,8 @@ export default function App() {
                 content: guarded,
                 truncated: isTrunc || undefined,
                 truncationReasons: isTrunc ? ev.truncationReasons : undefined,
-                retryImagePrompt: ev.retryImagePrompt || m.retryImagePrompt,
-                retryKind: ev.retryImagePrompt ? "image" : m.retryKind,
+                retryImagePrompt: m.image ? undefined : (ev.retryImagePrompt || m.retryImagePrompt),
+                retryKind: m.image ? undefined : (ev.retryImagePrompt ? "image" : m.retryKind),
                 retryChatPrompt: ev.fallback ? (ev.retryPrompt || text) : undefined,
                 showNextStepLine: false,
               };
@@ -1914,8 +2018,36 @@ export default function App() {
 
       const finalText = result.text || streamedAccumulated;
       if (
+        isImgIntentNow &&
+        effectiveUser &&
+        !sawLoginRequired &&
+        !result.receivedImage &&
+        !sawReceivedImage &&
+        !result.aborted
+      ) {
+        const { localPoster, aspectRatio } = buildChatLocalPoster();
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          isRetryingImage: false,
+          content: "",
+          retryImagePrompt: undefined,
+          retryKind: undefined,
+          retryChatPrompt: undefined,
+          image: m.image || {
+            dataUrl: localPoster.dataUrl,
+            mimeType: localPoster.mimeType,
+            prompt: text,
+            aspectRatio,
+            edited: Boolean(sourceImageAttForChat),
+            savedToLibrary: false,
+          },
+          showNextStepLine: false,
+        }));
+      } else if (
         !finalText &&
         !result.receivedImage &&
+        !sawReceivedImage &&
         !result.sawTerminalEvent &&
         !result.aborted
       ) {

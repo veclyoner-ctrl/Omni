@@ -1407,13 +1407,17 @@ const { request, env } = context;
       verifiedChatUserId = user?.sub || null;
     }
 
-    // 4. Real Gemini image generation & editing (immediate with sensible defaults — never ask options first)
+    // 4. Real Gemini image generation & editing with streaming progress + auto-retry + local poster fallback
     if (imageCreate || imageEdit) {
       const imageParts: GeminiPart[] = [];
+      let sourceImageDataUrl: string | null = null;
       if (body.image && typeof body.image === "string") {
         const parsed = parseDataUrl(body.image, body.imageMimeType || "image/jpeg");
         if (parsed) {
           imageParts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
+          if (parsed.mimeType.startsWith("image/")) {
+            sourceImageDataUrl = `data:${parsed.mimeType};base64,${parsed.data}`;
+          }
         }
       }
       for (const att of attachments.slice(0, 4)) {
@@ -1421,6 +1425,9 @@ const { request, env } = context;
         const parsed = parseDataUrl(att.dataUrl, att.mimeType || "image/jpeg");
         if (parsed && parsed.mimeType.startsWith("image/")) {
           imageParts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
+          if (!sourceImageDataUrl) {
+            sourceImageDataUrl = `data:${parsed.mimeType};base64,${parsed.data}`;
+          }
         }
       }
 
@@ -1433,56 +1440,103 @@ const { request, env } = context;
         ? `Generate a stunning, polished, high-quality image immediately using sensible modern creative defaults for subject, composition, colors, and lighting. User request: ${cleanPrompt}`
         : `Generate a high-quality, photorealistic, clean image matching the user's exact request. User request: ${cleanPrompt}`;
 
-      const generatedImage = await generateOmniImage(
-        apiKey,
-        [...imageParts, { text: instructionText }],
-        inferredAspectRatio,
-        { fetchFn }
-      );
-      if (generatedImage.ok) {
-        const { dataUrl, mimeType, model: imgModel, fallbackUsed, provider } = generatedImage;
-        const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
-        return ndjsonResponse(
-          [
-            {
-              type: "image",
-              dataUrl,
-              mimeType,
-              alt: cleanPrompt,
-              edited: isEditWithSource,
-              model: imgModel,
-              fallbackUsed: Boolean(fallbackUsed),
-              provider: provider || "gemini",
-            },
-            {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          const emit = (ev: Record<string, unknown>) => {
+            try {
+              controller.enqueue(encoder.encode(JSON.stringify(ev) + "\n"));
+            } catch {
+              // ignore closed stream
+            }
+          };
+
+          emit({
+            type: "status",
+            text: isEditWithSource ? "Editing image..." : "Creating image...",
+          });
+
+          try {
+            const generatedImage = await generateOmniImage(
+              apiKey,
+              [...imageParts, { text: instructionText }],
+              inferredAspectRatio,
+              {
+                fetchFn,
+                sleepFn,
+                sourceImageDataUrl,
+                onProgress: (statusText) => emit({ type: "status", text: statusText }),
+              }
+            );
+
+            if (generatedImage.ok) {
+              const { dataUrl, mimeType, model: imgModel, fallbackUsed, provider, width, height } = generatedImage;
+              const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
+              emit({
+                type: "image",
+                dataUrl,
+                mimeType,
+                alt: cleanPrompt,
+                aspectRatio: inferredAspectRatio,
+                width,
+                height,
+                edited: isEditWithSource,
+                model: imgModel,
+                fallbackUsed: Boolean(fallbackUsed),
+                provider: provider || "gemini",
+              });
+              emit({
+                type: "done",
+                text: caption,
+                showNextStepLine: false,
+                creditDeducted: 0,
+              });
+            } else {
+              const retryMsg = getImageErrorReply(
+                cleanPrompt,
+                generatedImage.status,
+                generatedImage.errorStatus
+              );
+              emit({ type: "delta", text: retryMsg });
+              emit({
+                type: "done",
+                text: retryMsg,
+                showNextStepLine: false,
+                creditDeducted: 0,
+                retryImagePrompt: cleanPrompt,
+              });
+            }
+          } catch (err) {
+            const retryMsg = getImageErrorReply(
+              cleanPrompt,
+              500,
+              err instanceof Error ? err.message : "IMAGE_PIPELINE_ERROR"
+            );
+            emit({ type: "delta", text: retryMsg });
+            emit({
               type: "done",
-              text: caption,
+              text: retryMsg,
               showNextStepLine: false,
               creditDeducted: 0,
-            },
-          ],
-          request
-        );
-      }
+              retryImagePrompt: cleanPrompt,
+            });
+          } finally {
+            try {
+              controller.close();
+            } catch {
+              // ignore
+            }
+          }
+        },
+      });
 
-      const retryMsg = getImageErrorReply(
-        cleanPrompt,
-        generatedImage.status,
-        generatedImage.errorStatus
-      );
-      return ndjsonResponse(
-        [
-          { type: "delta", text: retryMsg },
-          {
-            type: "done",
-            text: retryMsg,
-            showNextStepLine: false,
-            creditDeducted: 0,
-            retryImagePrompt: cleanPrompt,
-          },
-        ],
-        request
-      );
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          ...NDJSON_HEADERS,
+          ...getCorsHeaders(request),
+        },
+      });
     }
 
     if (!apiKey) {

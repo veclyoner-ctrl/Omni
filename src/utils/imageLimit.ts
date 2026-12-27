@@ -352,14 +352,14 @@ export function isImageCreateIntent(text: string): boolean {
       }
     }
 
-    // Short noun-first image request only when purely visual (e.g. "poster for my coffee shop", "logo for TechNova")
+    // Short noun-first image request only when purely visual (e.g. "poster for my coffee shop", "16:9 poster pahad park neeli nehar")
     const wordCount = n.split(/\s+/).length;
-    if (wordCount <= 12 && !hasTextMathCodeOrChallengeSignal(clause)) {
+    if (wordCount <= 14 && !hasTextMathCodeOrChallengeSignal(clause)) {
       const nounFirst = new RegExp(
-        `^(?:please\\s+|plz\\s+)?(?:a\\s+|an\\s+|my\\s+|ek\\s+|aik\\s+)?(?:[a-z0-9'-]+\\s+){0,2}${STRONG_IMAGE_NOUN_PATTERN}(?:\\s+(?:for|of|about|with|showing|featuring)\\b|\\s*$)`,
+        `^(?:please\\s+|plz\\s+)?(?:a\\s+|an\\s+|my\\s+|ek\\s+|aik\\s+)?(?:(?:\\d+\\s+\\d+\\s+)|(?:[a-z0-9'-]+\\s+){0,2})${STRONG_IMAGE_NOUN_PATTERN}(?:\\s+(?:for|of|about|with|showing|featuring)\\b|\\s+[a-z0-9'-]{2,}|\\s*$)`,
         "i"
       ).test(n);
-      if (nounFirst && !/\b(what|why|how|when|where|who|which|is|are|was|were|can\s+an)\b/i.test(n)) {
+      if (nounFirst && !/\b(what|why|how|when|where|who|which|is|are|was|were|can\s+an|should|does|do|did|mean|meaning|makes|good|better|best)\b/i.test(n)) {
         return true;
       }
     }
@@ -458,12 +458,45 @@ export interface VisibleLimitPillInput {
  *   an explicit media generation/edit request in chat directly hit the media quota limit
  *   (and clear as soon as chat text is edited or sent).
  */
+const SUPPORTED_ASPECT_RATIOS = new Set([
+  "1:1",
+  "2:3",
+  "3:2",
+  "3:4",
+  "4:3",
+  "4:5",
+  "5:4",
+  "9:16",
+  "16:9",
+  "21:9",
+]);
+
 export function inferImageAspectRatio(prompt: string): string {
   const lower = (prompt || "").toLowerCase();
-  if (/(banner|thumbnail|youtube|landscape|header|desktop\s+wallpaper|widescreen|بینر|تھمب نیل)/.test(lower)) {
+
+  // Explicit ratio notation ALWAYS overrides generic noun defaults (e.g. "16:9 poster" -> "16:9")
+  const explicitMatch = lower.match(/\b(21|16|9|4|3|5|2|1)\s*[:x×/]\s*(9|16|4|3|5|2|1)\b/);
+  if (explicitMatch) {
+    const candidate = `${explicitMatch[1]}:${explicitMatch[2]}`;
+    if (SUPPORTED_ASPECT_RATIOS.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  if (/\b(widescreen|wide\s+screen|landscape|horizontal)\b/.test(lower)) {
     return "16:9";
   }
-  if (/(wallpaper|phone\s+wallpaper|mobile\s+wallpaper|story|reel\s+cover|vertical|portrait|وال پیپر)/.test(lower)) {
+  if (/\b(vertical|portrait\s+mode|tall\s+poster)\b/.test(lower)) {
+    return "9:16";
+  }
+  if (/\b(square)\b/.test(lower)) {
+    return "1:1";
+  }
+
+  if (/(banner|thumbnail|youtube|header|desktop\s+wallpaper|بینر|تھمب نیل)/.test(lower)) {
+    return "16:9";
+  }
+  if (/(wallpaper|phone\s+wallpaper|mobile\s+wallpaper|story|reel\s+cover|وال پیپر)/.test(lower)) {
     return "9:16";
   }
   if (/(poster|flyer|brochure|پوسٹر|فلائر)/.test(lower)) {
