@@ -164,7 +164,7 @@ function normalizeMediaText(text: string): string {
  * so text/math/code/copy prompts always stay in free text chat.
  */
 const STRONG_IMAGE_NOUN_PATTERN =
-  "(image|images|tasveer|tasweer|photo|photos|pic|pics|picture|pictures|poster|posters|banner|banners|thumbnail|thumbnails|flyer|flyers|brochure|brochures|wallpaper|wallpapers|portrait|portraits|painting|paintings|illustration|illustrations|artwork|infographic|infographics|logo|logos|dp|avatar|avatars|(?:business|visiting|wedding|invitation|greeting)\\s+card|book\\s+cover|album\\s+cover|magazine\\s+cover|profile\\s+picture)";
+  "(image|images|tasveer|tasweer|photo|photos|pic|pics|picture|pictures|poster|posters|banner|banners|thumbnail|thumbnails|flyer|flyers|brochure|brochures|wallpaper|wallpapers|portrait|portraits|painting|paintings|illustration|illustrations|artwork|infographic|infographics|logo|logos|dp|avatar|avatars|(?:business|visiting|wedding|invitation|greeting)\s+card|book\s+cover|album\s+cover|magazine\s+cover|profile\s+picture)";
 
 /**
  * Signals that a prompt is a text/math/logic/challenge/code/writing question.
@@ -458,6 +458,18 @@ export function isVideoIntent(text: string, hasVideoAttachment = false): boolean
       n
     )
   );
+}
+
+export function isVideoGenerationIntent(text: string): boolean {
+  const trimmed = (text || "").trim();
+  if (!trimmed || isMediaNegationOrExplainOnly(trimmed) || isImageCreateIntent(trimmed)) return false;
+  const n = normalizeMediaText(trimmed);
+  if (hasTextMathCodeOrChallengeSignal(trimmed)) return false;
+  const hasVideoNoun = /\b(video|videos|reel|reels|clip|clips|movie|animation)\b/i.test(n) ||
+    /(ویڈیو|ریل|کلپ)/.test(trimmed);
+  const hasCreateVerb = /\b(create|generate|make|render|produce|banao|bnao|bna\s*do|bna\s*kar\s*do|bana\s*do|bana\s*kar\s*do|banado|bnado|banwao|banwa\s*do)\b/i.test(n) ||
+    /(بناؤ|بنا دو|بنا دیں|بنا کر دو|بنا کر دیں|تیار کرو|جنریٹ)/.test(trimmed);
+  return hasVideoNoun && hasCreateVerb;
 }
 
 export function isClientVideoIntent(text: string, hasVideoAttachment = false): boolean {

@@ -93,6 +93,7 @@ import {
   clearImageLimit,
   isClientImageIntent,
   isClientVideoIntent,
+  isVideoGenerationIntent,
   isMediaNegationOrExplainOnly,
   loadImageLimit,
   saveImageLimit,
@@ -289,6 +290,7 @@ export default function App() {
   const [explicitMediaLimitJustHit, setExplicitMediaLimitJustHit] = useState(false);
   const [activeTool, setActiveTool] = useState<OmniBrainTool | null>(null);
   const [smartToolsTab, setSmartToolsTab] = useState<"brain" | "video" | "bmi" | "zakat" | "percentage" | "discount" | "units" | "whatsapp" | "cv" | "ai">("brain");
+  const [pendingVideoPrompt, setPendingVideoPrompt] = useState<string | null>(null);
 
   // Sync per-user image limit and allowance pools on login/logout
   useEffect(() => {
@@ -1429,6 +1431,28 @@ export default function App() {
     const explainOnly = isMediaNegationOrExplainOnly(text);
     const activeAuthToken = overrideToken ?? getValidIdToken();
     const isAuthenticated = Boolean(user && activeAuthToken);
+    const isVideoGenerationQuery = !explainOnly && isVideoGenerationIntent(text);
+    if (isVideoGenerationQuery) {
+      if (!isAuthenticated) {
+        removeAssistantPlaceholder(chatId, assistantId);
+        sendLockRef.current = false;
+        handleRequireAuth("Sign in with Google to generate a video with Gemini Omni.", "tools");
+        return;
+      }
+      setPendingVideoPrompt(text);
+      setSmartToolsTab("video");
+      setActiveView("tools");
+      updateAssistantMessage(chatId, assistantId, (m) => ({
+        ...m,
+        statusText: undefined,
+        content: "I opened Video Studio and filled in your prompt. Review the Google API cost note and tap **Generate video** when you are ready.",
+        videoTool: true,
+        showNextStepLine: false,
+      }));
+      sendLockRef.current = false;
+      return;
+    }
+
     const isVideoEditQuery =
       !explainOnly &&
       (sentActiveTool?.executionMode === "video_studio" ||
@@ -1440,19 +1464,16 @@ export default function App() {
         handleRequireAuth("Sign in with Google to create or edit videos. Plain text chat is free without signing in.", "tools");
         return;
       }
-      const videoCheck = tryConsumePool("video");
-      if (!videoCheck.ok) {
-        setExplicitMediaLimitJustHit(true);
-        removeAssistantPlaceholder(chatId, assistantId);
-        sendLockRef.current = false;
-        return;
-      }
+      // Opening Video Studio does not consume a video allowance. The server
+      // reserves one authoritative credit only when an export actually starts.
+      setSmartToolsTab("video");
+      setActiveView("tools");
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
         content: hasVideoAtt
-          ? "Ready to edit your video right inside Omni! Open **Omni Video Studio** below to replace or blur the background, trim clips, apply filters, add title text, and export your edited video directly in your browser."
-          : "I can edit and replace video backgrounds right inside Omni! Open **Omni Video Studio** below and upload your video clip — then tell or select the background, trim, filter, or text overlay you want.",
+          ? "Open Video Studio to upload and edit your clip: trim it, change or blur the background, apply filters, add titles, and export the result."
+          : "Video Studio is ready. Upload your clip to trim it, change or blur the background, apply filters, add titles, and export the result.",
         videoTool: true,
         showNextStepLine: false,
       }));
@@ -2554,6 +2575,8 @@ export default function App() {
                 idToken={idToken || ""}
                 onAllowanceUpdated={syncAllowanceFromServer}
                 initialTab={smartToolsTab}
+                initialVideoPrompt={pendingVideoPrompt}
+                onVideoPromptHandled={() => setPendingVideoPrompt(null)}
                 onOpenImages={() => handleNavigate("images")}
                 onSelectBrainTool={(tool) => {
                   setActiveTool(tool);
