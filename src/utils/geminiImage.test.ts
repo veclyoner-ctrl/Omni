@@ -27,13 +27,10 @@ describe("Gemini image Interactions API", () => {
       mime_type: "image/png",
       aspect_ratio: "3:4",
     });
-    assert.deepEqual(captured.requestBody?.input, [{
-      type: "user_input",
-      content: [
-        { type: "image", mime_type: "image/jpeg", data: "aW1hZ2U=" },
-        { type: "text", text: "Create a poster" },
-      ],
-    }]);
+    assert.deepEqual(captured.requestBody?.input, [
+      { type: "image", mime_type: "image/jpeg", data: "aW1hZ2U=" },
+      { type: "text", text: "Create a poster" },
+    ]);
   });
 
   it("falls back to the next supported image model when the preferred model is unavailable", async () => {
@@ -56,17 +53,47 @@ describe("Gemini image Interactions API", () => {
     assert.equal(models.length, 2);
   });
 
-  it("stops immediately on provider quota errors instead of waiting through model fallbacks", async () => {
+  it("tries the fallback image model after a model-specific quota response", async () => {
+    const models: string[] = [];
+    const fetchFn: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { model: string };
+      models.push(body.model);
+      if (models.length < 3) {
+        return new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), {
+          status: 429,
+          headers: { "Retry-After": "60" },
+        });
+      }
+      return new Response(JSON.stringify({
+        output_image: { data: "aGVsbG8=", mime_type: "image/png" },
+      }), { status: 200 });
+    };
+    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.model, "gemini-3.1-flash-lite-image");
+    assert.deepEqual(models, [
+      "gemini-nano-banana-3",
+      "gemini-3.1-flash-image",
+      "gemini-3.1-flash-lite-image",
+    ]);
+  });
+
+  it("reports quota only after every configured image model is exhausted", async () => {
     let calls = 0;
     const fetchFn: typeof fetch = async () => {
       calls += 1;
-      return new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 429 });
+      return new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), {
+        status: 429,
+        headers: { "Retry-After": "60" },
+      });
     };
     const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.quotaHit, true);
-    assert.equal(calls, 1);
+    assert.equal(result.status, 429);
+    assert.equal(calls, 3);
   });
   it("stops on a provider timeout instead of cycling through fallback models", async () => {
     let calls = 0;
