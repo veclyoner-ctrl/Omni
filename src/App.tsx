@@ -2423,6 +2423,7 @@ export default function App() {
             (user && idToken ? (
               <SmartToolsView
                 idToken={idToken}
+                onAllowanceUpdated={syncAllowanceFromServer}
                 initialTab={smartToolsTab}
                 onOpenImages={() => handleNavigate("images")}
                 onSelectBrainTool={(tool) => {
