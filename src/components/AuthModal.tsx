@@ -26,6 +26,7 @@ interface GoogleIdentityAccountsId {
     }
   ) => void;
   disableAutoSelect?: () => void;
+  prompt?: () => void;
 }
 
 declare global {
@@ -43,13 +44,14 @@ interface AuthModalProps {
   reason?: string;
   onClose: () => void;
   onSuccess: (credential: string) => Promise<void>;
+  autoPrompt?: boolean;
 }
 
 const GOOGLE_CLIENT_ID = (
   import.meta.env.VITE_GOOGLE_CLIENT_ID || ""
 ).trim();
 
-export function AuthModal({ open, reason, onClose, onSuccess }: AuthModalProps) {
+export function AuthModal({ open, reason, onClose, onSuccess, autoPrompt = false }: AuthModalProps) {
   const buttonContainerRef = useRef<HTMLDivElement>(null);
   const [gsiReady, setGsiReady] = useState(false);
   const [scriptFailed, setScriptFailed] = useState(false);
@@ -103,7 +105,7 @@ export function AuthModal({ open, reason, onClose, onSuccess }: AuthModalProps) 
               setLoading(false);
             }
           },
-          auto_select: false,
+          auto_select: autoPrompt,
           cancel_on_tap_outside: true,
           context: "signin",
         });
@@ -117,6 +119,7 @@ export function AuthModal({ open, reason, onClose, onSuccess }: AuthModalProps) 
           logo_alignment: "left",
           width: Math.min(320, Math.max(240, container.clientWidth || 300)),
         });
+        if (autoPrompt) gsi.prompt?.();
         setGsiReady(true);
         setScriptFailed(false);
         return true;
@@ -142,7 +145,7 @@ export function AuthModal({ open, reason, onClose, onSuccess }: AuthModalProps) 
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [open]);
+  }, [open, autoPrompt]);
 
   if (!open) return null;
 

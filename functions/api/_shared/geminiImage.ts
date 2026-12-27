@@ -1,9 +1,7 @@
 export const PUBLIC_IMAGE_MODELS = [
   "gemini-nano-banana-3",
   "gemini-3.1-flash-image",
-  "gemini-3.1-flash-lite-image",
-  "gemini-3-pro-image",
-  "gemini-2.5-flash-image",
+  
 ] as const;
 
 export interface GeminiImageResult {
@@ -81,25 +79,30 @@ export async function generateGeminiImage(
   let lastRetryAfterHeader: string | null = null;
 
   for (const model of PUBLIC_IMAGE_MODELS) {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
+      const controller = new AbortController();
+      timeout = setTimeout(() => controller.abort(), 45_000);
       const response = await fetchFn("https://generativelanguage.googleapis.com/v1beta/interactions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-          "Api-Revision": "2026-05-20",
-        },
-        body: JSON.stringify({
-          model,
-          input,
-          response_format: {
-            type: "image",
-            mime_type: "image/png",
-            aspect_ratio: aspectRatio,
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+            "Api-Revision": "2026-05-20",
           },
-        }),
+          signal: controller.signal,
+          body: JSON.stringify({
+            model,
+            input,
+            response_format: {
+              type: "image",
+              mime_type: "image/png",
+              aspect_ratio: aspectRatio,
+            },
+          }),
       });
       const rawText = await response.text();
+      if (timeout) clearTimeout(timeout);
       if (!response.ok) {
         lastStatus = response.status;
         lastRawText = rawText;
@@ -134,9 +137,20 @@ export async function generateGeminiImage(
       lastErrorStatus = "NO_IMAGE_OUTPUT";
       lastRawText = rawText;
     } catch (error) {
-      lastStatus = 0;
-      lastErrorStatus = error instanceof Error ? error.name : "NETWORK_ERROR";
+      if (timeout) clearTimeout(timeout);
+      lastStatus = error instanceof Error && error.name === "AbortError" ? 504 : 0;
+      lastErrorStatus = error instanceof Error && error.name === "AbortError"
+        ? "IMAGE_GENERATION_TIMEOUT"
+        : error instanceof Error ? error.name : "NETWORK_ERROR";
       lastRawText = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        status: lastStatus,
+        errorStatus: lastErrorStatus,
+        rawText: lastRawText,
+        retryAfterHeader: lastRetryAfterHeader,
+        quotaHit: false,
+      };
     }
   }
 
