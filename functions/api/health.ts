@@ -58,6 +58,7 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
       chat: hasKey ? "configured" : "not-configured",
       imageGeneration: hasKey ? "configured" : "not-configured",
       imageModels: PUBLIC_IMAGE_MODELS,
+      models: PUBLIC_MODELS,
       googleAuth: Boolean(env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID) ? "configured" : "not-configured",
     },
   };
