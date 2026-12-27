@@ -298,7 +298,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: stri
       const reserveData = await reserveResponse.json().catch(() => ({})) as {
         reservationKey?: string;
         error?: string;
-        allowance?: { remaining?: number; limit?: number };
+        allowance?: { remaining?: number; limit?: number; nextRefillAt?: number | null };
       };
       if (!reserveResponse.ok || typeof reserveData.reservationKey !== "string") {
         failureMessage = reserveData.error || "Could not verify your video export allowance.";
