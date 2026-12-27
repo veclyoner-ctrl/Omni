@@ -1502,12 +1502,12 @@ async function startServer() {
     res.json({
       profile: {
         ...profile,
-        creditSource: profile.profileSource,
+        creditSource: "local-store",
         isNewUser,
         allowances,
       },
       allowances,
-      creditSource: profile.profileSource,
+      creditSource: "local-store",
       isNewUser,
       expiresAt: verified.expMs,
       projects: store.projects[userKey] ?? [],
