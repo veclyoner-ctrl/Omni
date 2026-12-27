@@ -2953,7 +2953,7 @@ async function startServer() {
     );
     const ttsPrompt = buildCloudTtsPrompt(cleanText, { language: langStr, isChild });
 
-    // 1) Primary: gemini-2.5-flash-preview-tts (parity with functions/api/tts.ts)
+    // 1) Primary: current Gemini 3.8 Flash TTS model
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 16000);
