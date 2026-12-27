@@ -24,6 +24,7 @@ import {
   detectAnswerTruncation,
 } from "../../src/utils/answerCompleteness.ts";
 import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv } from "./_shared/allowances.ts";
+import { generateGeminiImage } from "./_shared/geminiImage.ts";
 import {
   isImageCreateIntent,
   isImageEditIntent,
@@ -783,14 +784,6 @@ const PUBLIC_GEMINI_CHAIN = [
   "gemini-flash-latest",
 ] as const;
 
-// Confirmed available via GET /v1beta/models (all support generateContent)
-const PUBLIC_IMAGE_CHAIN = [
-  "gemini-2.5-flash-image",
-  "gemini-3.1-flash-lite-image",
-  "gemini-3.1-flash-image",
-  "gemini-3-pro-image",
-] as const;
-
 interface VerifiedGoogleUser {
   sub: string;
   email: string;
@@ -1495,123 +1488,52 @@ const { request, env } = context;
       }
       const imageReservation = imageAllowanceResult.reservation;
 
-      const imagePayload = {
-        contents: [
-          {
-            role: "user",
-            parts: [...imageParts, { text: instructionText }],
-          },
-        ],
-        generationConfig: {
-          responseModalities: ["TEXT", "IMAGE"],
-        },
-      };
-
-      let lastStatus = 0;
-      let lastErrorStatus = "NO_IMAGE_OUTPUT";
-      let lastRawErr = "";
-      let lastRetryAfterHeader: string | null = null;
-      let hitQuota = false;
-
-      for (const imgModel of PUBLIC_IMAGE_CHAIN) {
-        const imgEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(imgModel)}:generateContent`;
-        try {
-          const resp = await fetchFn(imgEndpoint, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-goog-api-key": apiKey,
-            },
-            body: JSON.stringify(imagePayload),
-          });
-          const rawText = await resp.text();
-          if (!resp.ok) {
-            lastStatus = resp.status;
-            lastErrorStatus = extractErrorStatus(rawText, resp.status);
-            lastRawErr = rawText;
-            lastRetryAfterHeader = resp.headers.get("retry-after");
-            if (isImageQuotaError(resp.status, lastErrorStatus, rawText)) {
-              hitQuota = true;
-            }
-            console.error("[omni/image] failed", {
+      const generatedImage = await generateGeminiImage(
+        apiKey,
+        [...imageParts, { text: instructionText }],
+        "1:1",
+        fetchFn
+      );
+      if (generatedImage.ok) {
+        const { dataUrl, mimeType, model: imgModel } = generatedImage;
+        const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
+        return ndjsonResponse(
+          [
+            {
+              type: "image",
+              dataUrl,
+              mimeType,
+              alt: cleanPrompt,
+              edited: isEditWithSource,
               model: imgModel,
-              status: resp.status,
-              errorStatus: lastErrorStatus,
-            });
-            continue;
-          }
-
-          let parsed: GeminiResponse = {};
-          try {
-            parsed = JSON.parse(rawText) as GeminiResponse;
-          } catch {
-            lastStatus = 502;
-            lastErrorStatus = "INVALID_JSON";
-            continue;
-          }
-
-          const parts = parsed.candidates?.[0]?.content?.parts ?? [];
-          const imgPart = parts.find(
-            (p) =>
-              p?.inlineData?.data &&
-              typeof p.inlineData.data === "string" &&
-              (p.inlineData.mimeType || "image/png").startsWith("image/")
-          );
-
-          if (imgPart?.inlineData?.data) {
-            const mimeType = imgPart.inlineData.mimeType || "image/png";
-            const dataUrl = `data:${mimeType};base64,${imgPart.inlineData.data}`;
-            const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
-            return ndjsonResponse(
-              [
-                {
-                  type: "image",
-                  dataUrl,
-                  mimeType,
-                  alt: cleanPrompt,
-                  edited: isEditWithSource,
-                  model: imgModel,
-                  allowance: {
-                    pool: "images",
-                    remaining: imageReservation.remaining,
-                    limit: imageReservation.limit,
-                    nextRefillAt: imageReservation.nextRefillAt,
-                  },
-                },
-                {
-                  type: "done",
-                  text: caption,
-                  showNextStepLine: false,
-                  creditDeducted: 0,
-                  allowance: {
-                    pool: "images",
-                    remaining: imageReservation.remaining,
-                    limit: imageReservation.limit,
-                    nextRefillAt: imageReservation.nextRefillAt,
-                  },
-                },
-              ],
-              request
-            );
-          }
-
-          lastStatus = 200;
-          lastErrorStatus = "NO_IMAGE_PART";
-          console.error("[omni/image] no image part", {
-            model: imgModel,
-            status: 200,
-            errorStatus: "NO_IMAGE_PART",
-          });
-        } catch (e) {
-          lastStatus = 0;
-          lastErrorStatus = e instanceof Error ? e.name : "NETWORK_ERROR";
-          console.error("[omni/image] fetch error", {
-            model: imgModel,
-            status: 0,
-            errorStatus: lastErrorStatus,
-          });
-        }
+              allowance: {
+                pool: "images",
+                remaining: imageReservation.remaining,
+                limit: imageReservation.limit,
+                nextRefillAt: imageReservation.nextRefillAt,
+              },
+            },
+            {
+              type: "done",
+              text: caption,
+              showNextStepLine: false,
+              creditDeducted: 0,
+              allowance: {
+                pool: "images",
+                remaining: imageReservation.remaining,
+                limit: imageReservation.limit,
+                nextRefillAt: imageReservation.nextRefillAt,
+              },
+            },
+          ],
+          request
+        );
       }
+      const lastStatus = generatedImage.status;
+      const lastErrorStatus = generatedImage.errorStatus;
+      const lastRawErr = generatedImage.rawText;
+      const lastRetryAfterHeader = generatedImage.retryAfterHeader;
+      const hitQuota = generatedImage.quotaHit;
 
       const refundSucceeded = await refundOmniAllowance(env, imageReservation);
       if (!refundSucceeded) {
