@@ -2687,6 +2687,7 @@ async function startServer() {
           ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
           : "Omni could not verify your image allowance right now. Please try again shortly.",
         quotaExceeded: imageAllowanceResult.reason === "exhausted",
+        allowance: imageAllowanceResult.reason === "exhausted" ? imageAllowanceResult.allowance : undefined,
         creditDeducted: 0,
       });
       return;
