@@ -20,10 +20,10 @@ Omni uses one authoritative Supabase project for profile records, allowance pool
 - Migration `supabase/migrations/20261227054056_omni_google_identity_linking.sql` adds `identity_provider`, generated `provider_subject`, `email_verified`, and `last_seen_at`, plus a unique provider/subject index and an activity timestamp trigger. Existing profile IDs and related allowance/ledger rows are preserved.
 - Express workspace data is keyed by the verified subject. Legacy email-keyed data is moved only when the existing stored profile's ID proves it belongs to the same Google subject; email equality alone never merges accounts.
 - The current Google ID token is **not** a Supabase Auth access token. The current application does not create a Supabase Auth session; server-side profile and initial-allowance provisioning uses the service-role RPC. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser.
-- **Quota enforcement status:** authenticated chat requests in the Express `/api/chat` route now reserve from `chat` through the service-role-only `consume_omni_allowance` RPC. Inline chat image generation and both Express `/api/image` and Cloudflare Pages `functions/api/image.ts` reserve from `images` before calling Gemini.
+- **Quota enforcement status:** authenticated non-continuation chat requests in both Express and Cloudflare Pages `/api/chat` reserve one `chat` allowance through the service-role-only `consume_omni_allowance` RPC. Inline chat image generation and both Express `/api/image` and Cloudflare Pages `functions/api/image.ts` reserve from `images` before calling Gemini. Guest chat remains outside account quota because it has no verified Google subject.
 - Reservations use unique idempotency keys. Provider failures are refunded through the service-role-only `refund_omni_allowance` RPC; the database locks and verifies the original debit and caps the refund at the configured pool limit.
 - The authenticated browser flow now treats local allowance data as a display cache and reconciles server-returned balances. It no longer locally debits authenticated chat or image requests. If Supabase URL/service-role configuration is missing or the RPC is unavailable, authenticated server quota operations fail closed rather than falling back to browser-controlled balances.
-- **Remaining quota boundary:** guest chat has no verified account identity and remains local-only. Omni AI video generation is server-enforced through authenticated `/api/video/generate` reservations; browser editing/render/export still runs locally and reserves one video credit at export time. Cloudflare Pages also has an `/api/chat` Pages Function; authenticated chat and inline image reservations are enforced there as well.
+- **Remaining quota boundary:** guest chat has no verified account identity and remains local-only. Omni AI video generation is server-enforced through authenticated `/api/video/generate` reservations; browser editing/render/export still runs locally and reserves one video credit at export time. The browser editor does not perform server-side rendering or AI segmentation.
 - **Credit balance limitation:** the Express credit balance is stored in `data/omni_store.json`; Cloudflare Pages returns a stateless default. The Supabase `omni_profiles.credits` column is not currently the source of truth for the app's displayed/deducted credits. API responses now label that source honestly.
 
 ## New-User Allowance Pools & 10-Hour Rolling Refill
@@ -32,7 +32,7 @@ The intended independent pools are:
 - **Video generation + editing/export**: `4/4`
 - **Chat messages**: `200/200`
 
-The database RPC provisions these pools and supports a 10-hour refill cycle. AI video generation uses Gemini Omni 1.2 Flash through the Gemini Interactions API (`/v1beta/interactions`), with a signed job token for status polling and guarded quota refunds. It requires a Gemini API Paid Tier 1 project and may incur Google API charges. Runtime reservations are implemented for authenticated Express chat, Express inline chat image generation, Express `/api/image`, and Cloudflare Pages `/api/image`; provider failures trigger a guarded refund. Authenticated client allowance values are display caches reconciled from server responses, not the enforcement source. The remaining gaps are guest chat (no verified account identity) and browser-only Video Studio editing/export (there is no server-side render/export service for edits). These paths must not be described as server-enforced quota boundaries.
+The database RPC provisions these pools and supports a 10-hour refill cycle. Authenticated non-continuation chat requests in both Express and Cloudflare Pages reserve one chat credit; inline chat image generation and both `/api/image` endpoints reserve one image credit. AI video generation uses Gemini Omni 1.2 Flash through the Gemini Interactions API (`/v1beta/interactions`), with a signed job token for status polling and guarded quota refunds. It requires a Gemini API Paid Tier 1 project and may incur Google API charges. Provider failures trigger guarded refunds. Authenticated client allowance values are display caches reconciled from server responses, not the enforcement source. Guest chat remains local-only, and browser-only Video Studio editing/export is not server-side rendering.
 
 ## Environment Variables
 Listed as empty placeholders in `.env.example`:
@@ -44,10 +44,21 @@ Listed as empty placeholders in `.env.example`:
 | `SUPABASE_SERVICE_ROLE_KEY` | **Strictly server-only secret** | Authorizes server-only RPCs. Never prefix with `VITE_` or commit to Git. |
 
 ## Existing Database Migration Setup
-The connected project has migration history beyond the two SQL files currently present in this repository. Do not run a blind `supabase db push` from this repository until the missing remote migration files/history have been reconciled. The identity migration filename below now matches the version recorded in the connected project's migration registry:
 
-```
-supabase/migrations/20261227054056_omni_google_identity_linking.sql
-```
+The connected Supabase project has nine migration versions in its remote registry. The repository contains the source files for the identity, refund, consume-hardening, workspace, and 30-image migrations. Four earlier remote migrations are not present in the repository, so do not run a blind `supabase db push` until those historical SQL files have been recovered and reconciled.
 
-The baseline schema is documented in `supabase/migrations/001_omni_auth_credits.sql`. The identity migration was already applied to the connected project and must not be manually re-applied.
+| Remote version | Migration name | Repository status |
+| :--- | :--- | :--- |
+| `20261226170925` | `optimize_omni_profile_rls_policies` | Missing source file |
+| `20261226180125` | `harden_omni_table_privileges` | Missing source file |
+| `20261226202959` | `omni_entitlement_pools` | Missing source file |
+| `20261226203029` | `index_omni_room_ledger` | Missing source file |
+| `20261227054056` | `omni_google_identity_linking` | Present |
+| `20261227060057` | `omni_allowance_refunds` | Present |
+| `20261227060205` | `omni_allowance_consume_hardening` | Present |
+| `20261227060826` | `omni_workspace_state_persistence` | Present |
+| `20261227124656` | `omni_30_images_10h_refill` | Present; filename aligned with remote version |
+
+The 30-image migration was previously named with version `20261227124500` in the repository while Supabase recorded `20261227124656`. The repository filename is now aligned to the already-applied remote version. This is a filename/history reconciliation only; no SQL was re-applied and no user allowance rows were changed.
+
+The baseline schema is documented in `supabase/migrations/001_omni_auth_credits.sql`; it is not one of the nine versions currently returned by the remote migration registry. The identity migration was already applied to the connected project and must not be manually re-applied.
