@@ -60,7 +60,11 @@ export async function onRequestGet({ request, env }: EventContext): Promise<Resp
 
   return jsonResponse(
     request,
-    { ...result.data, workspaceSource: "supabase" },
+    {
+      ...result.data,
+      workspaceSource: "supabase",
+      workspaceEmpty: !result.data.updated_at,
+    },
     200
   );
 }
