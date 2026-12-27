@@ -544,10 +544,10 @@ export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: stri
           </div>
           <div>
             <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Omni Video Studio (In-Browser)
+              Omni Video Studio (AI Generate + Edit)
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Upload any clip to trim, blur or replace background (chroma key), apply color grades, add title overlays, and export WebM right inside Omni.
+              Generate short MP4 videos with Gemini, or upload a clip to trim, change backgrounds, apply color grades, add titles, and export WebM right inside Omni.
             </p>
           </div>
         </div>
