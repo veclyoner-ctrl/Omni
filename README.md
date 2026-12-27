@@ -27,5 +27,6 @@ npx tsx --test src/utils/*.test.ts
 ```
 
 ## Supabase Status
-- Omni uses one connected authoritative Supabase project for profiles and allowance pools. Credentials remain server-side and are never committed to Git.
-- Google profile identity is keyed by the verified provider `sub`, not email. See [`SUPABASE.md`](./SUPABASE.md) and the profile-linking migration ([`supabase/migrations/20261227000100_omni_google_identity_linking.sql`](./supabase/migrations/20261227000100_omni_google_identity_linking.sql)).
+- Omni uses one connected authoritative Supabase project for profile records and initial allowance provisioning. Credentials remain server-side and are never committed to Git.
+- Google profile identity is keyed by the verified provider `sub`, not email. See [`SUPABASE.md`](./SUPABASE.md) and the identity-linking migration ([`supabase/migrations/20261227054056_omni_google_identity_linking.sql`](./supabase/migrations/20261227054056_omni_google_identity_linking.sql)).
+- Important: the browser currently decrements its local allowance copy. The database has an atomic `consume_omni_allowance` RPC, but the application runtime does not yet call it for each request; quotas are therefore not yet authoritative against a modified client or across devices.
