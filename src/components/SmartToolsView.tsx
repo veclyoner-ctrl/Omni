@@ -31,6 +31,7 @@ interface SmartToolsViewProps {
   onSelectBrainTool?: (tool: OmniBrainTool) => void;
   onOpenImages?: () => void;
   initialTab?: ToolId;
+  idToken: string | null;
 }
 
 type ToolId =
@@ -50,6 +51,7 @@ export function SmartToolsView({
   onSelectBrainTool,
   onOpenImages,
   initialTab = "brain",
+  idToken,
 }: SmartToolsViewProps) {
   const [active, setActive] = useState<ToolId>(initialTab);
   const [copied, setCopied] = useState(false);
@@ -395,7 +397,7 @@ export function SmartToolsView({
         )}
 
         {/* In-Browser Video Studio */}
-        {active === "video" && <VideoStudio />}
+        {active === "video" && <VideoStudio authToken={idToken} />}
 
         {/* BMI */}
         {active === "bmi" && (
