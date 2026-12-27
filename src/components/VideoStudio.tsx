@@ -23,7 +23,7 @@ function parseHexToRgb(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-export function VideoStudio({ authToken }: { authToken: string | null }) {
+export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: string | null; onAllowanceUpdated?: (snapshot: { pool: "video"; remaining: number; limit: number; nextRefillAt?: number | null }) => void }) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoName, setVideoName] = useState("");
   const [duration, setDuration] = useState(0);
@@ -306,6 +306,14 @@ export function VideoStudio({ authToken }: { authToken: string | null }) {
         return;
       }
       reservationKey = reserveData.reservationKey;
+      if (typeof reserveData.allowance?.remaining === "number" && typeof reserveData.allowance?.limit === "number") {
+        onAllowanceUpdated?.({
+          pool: "video",
+          remaining: reserveData.allowance.remaining,
+          limit: reserveData.allowance.limit,
+          nextRefillAt: typeof reserveData.allowance.nextRefillAt === "number" ? reserveData.allowance.nextRefillAt : null,
+        });
+      }
       setStatusNote("Rendering edited video in your browser...");
 
       const stream = canvas.captureStream(24);
