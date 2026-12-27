@@ -648,7 +648,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
           )}
         </div>
         <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-          Requires Gemini API Paid Tier 1. Google API billing applies (720p is currently listed at about $0.07/second); each generation also uses one Omni video allowance.
+          Requires Gemini API Paid Tier 1. Google API billing applies (720p is currently listed at about $0.07/second; 1080p may cost more); each generation also uses one Omni video allowance.
         </p>
       </section>
 
@@ -902,6 +902,16 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
                 </>
               )}
             </button>
+            {videoUrl && (
+              <a
+                href={videoUrl}
+                download={videoName || "omni-original-video.mp4"}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download Original</span>
+              </a>
+            )}
             {exportedUrl && (
               <a
                 href={exportedUrl}
