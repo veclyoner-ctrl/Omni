@@ -63,7 +63,20 @@ export async function reserveOmniAllowance(
   reason: string
 ): Promise<
   | { ok: true; reservation: OmniAllowanceReservation }
-  | { ok: false; reason: "not_configured" | "unavailable" | "exhausted" }
+  | {
+      ok: false;
+      reason: "not_configured" | "unavailable";
+    }
+  | {
+      ok: false;
+      reason: "exhausted";
+      allowance: {
+        pool: OmniAllowancePool;
+        remaining: number;
+        limit: number;
+        nextRefillAt: number | null;
+      };
+    }
 > {
   const config = getSupabaseConfig(env);
   if (!config) return { ok: false, reason: "not_configured" };
@@ -94,12 +107,20 @@ export async function reserveOmniAllowance(
     pool === "video" ? row.video_limit :
     row.chat_limit;
 
-  if (row.allowed !== true) return { ok: false, reason: "exhausted" };
   if (typeof remaining !== "number" || typeof limit !== "number") {
     return { ok: false, reason: "unavailable" };
   }
 
   const parsedNext = row.next_refill_at ? Date.parse(row.next_refill_at) : NaN;
+  const nextRefillAt = Number.isFinite(parsedNext) ? parsedNext : null;
+  if (row.allowed !== true) {
+    return {
+      ok: false,
+      reason: "exhausted",
+      allowance: { pool, remaining, limit, nextRefillAt },
+    };
+  }
+
   return {
     ok: true,
     reservation: {
@@ -108,7 +129,7 @@ export async function reserveOmniAllowance(
       idempotencyKey,
       remaining,
       limit,
-      nextRefillAt: Number.isFinite(parsedNext) ? parsedNext : null,
+      nextRefillAt,
     },
   };
 }
