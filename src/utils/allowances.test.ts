@@ -221,10 +221,23 @@ describe("Media intent negation and ordered text explanation", () => {
     assert.equal(isClientVideoIntent(p2), false);
   });
 
-  it("still routes direct poster creation requests to image generation", () => {
-    assert.equal(isMediaNegationOrExplainOnly("make a poster"), false);
-    assert.equal(isClientImageIntent("make a poster"), true);
-    assert.equal(isClientImageIntent("ek sale poster banao"), true);
+  it("routes common English, Roman Urdu, and Urdu poster/image requests to image generation", () => {
+    const prompts = [
+      "make a poster",
+      "ek sale poster banao",
+      "mujhe ek poster chahiye",
+      "mujhe image bana kar de do",
+      "poster bana kar do",
+      "I want a poster for my shop",
+      "Please create a banner for my website",
+      "مجھے ایک پوسٹر چاہیے",
+      "میرے لیے تصویر بنا کر دیں",
+      "پوسٹر بنا دیں",
+    ];
+    for (const prompt of prompts) {
+      assert.equal(isClientImageIntent(prompt), true, `Client missed image request: ${prompt}`);
+      assert.equal(backendIsImageCreateIntent(prompt), true, `Backend missed image request: ${prompt}`);
+    }
   });
 });
 
