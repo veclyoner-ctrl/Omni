@@ -106,8 +106,22 @@ export function ImagesView({
   const handleUpload = (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
+    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    if (!allowedTypes.has(file.type.toLowerCase())) {
+      setNotice("Please upload a JPEG, PNG, or WebP image.");
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setNotice("Image must be 8 MB or smaller.");
+      return;
+    }
+    setNotice("");
     const reader = new FileReader();
-    reader.onload = () => setSourceImage(String(reader.result));
+    reader.onerror = () => setNotice("Could not read this image. Please try another file.");
+    reader.onload = () => {
+      if (typeof reader.result === "string") setSourceImage(reader.result);
+      else setNotice("Could not read this image. Please try another file.");
+    };
     reader.readAsDataURL(file);
   };
 
@@ -347,7 +361,7 @@ export function ImagesView({
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 className="hidden"
                 onChange={(e) => handleUpload(e.target.files)}
               />

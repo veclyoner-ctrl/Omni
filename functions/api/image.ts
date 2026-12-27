@@ -55,6 +55,30 @@ function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | nul
   return { mimeType: match[1].trim(), data: match[2].trim() };
 }
 
+const MAX_SOURCE_IMAGE_BYTES = 8 * 1024 * 1024;
+const ALLOWED_SOURCE_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function validateSourceImageDataUrl(value: unknown):
+  | { ok: true; image: { mimeType: string; data: string } | null }
+  | { ok: false; status: 400 | 413; error: string } {
+  if (value === null || value === undefined || value === "") return { ok: true, image: null };
+  if (typeof value !== "string") return { ok: false, status: 400, error: "Invalid source image." };
+  const parsed = parseDataUrl(value);
+  if (!parsed || !ALLOWED_SOURCE_IMAGE_MIME_TYPES.has(parsed.mimeType.toLowerCase())) {
+    return { ok: false, status: 400, error: "Use a JPEG, PNG, or WebP image to edit." };
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(parsed.data) || parsed.data.length % 4 !== 0) {
+    return { ok: false, status: 400, error: "The uploaded image data is invalid." };
+  }
+  const padding = parsed.data.endsWith("==") ? 2 : parsed.data.endsWith("=") ? 1 : 0;
+  const byteLength = Math.floor(parsed.data.length * 3 / 4) - padding;
+  if (byteLength <= 0) return { ok: false, status: 400, error: "The uploaded image is empty." };
+  if (byteLength > MAX_SOURCE_IMAGE_BYTES) {
+    return { ok: false, status: 413, error: "Images must be 8 MB or smaller." };
+  }
+  return { ok: true, image: { mimeType: parsed.mimeType.toLowerCase(), data: parsed.data } };
+}
+
 function extractErrorStatus(rawText: string, httpStatus: number): string {
   try {
     const parsed = JSON.parse(rawText) as { error?: { status?: string } };
@@ -233,12 +257,16 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     finalPrompt = `Subtly beautify and professionally enhance this photo while preserving the person's exact face and identity, with balanced lighting, crisp clarity, and natural skin tones. Extra instruction: ${cleanPrompt}`;
   }
 
+  const sourceImageResult = validateSourceImageDataUrl(body.sourceImageDataUrl);
+  if (!sourceImageResult.ok) {
+    return jsonResponse({ error: sourceImageResult.error, creditDeducted: 0 }, sourceImageResult.status, request);
+  }
+  if (body.editMode && !sourceImageResult.image) {
+    return jsonResponse({ error: "Upload an image before applying an edit.", creditDeducted: 0 }, 400, request);
+  }
   const parts: Array<Record<string, unknown>> = [];
-  if (typeof body.sourceImageDataUrl === "string" && body.sourceImageDataUrl.startsWith("data:")) {
-    const parsed = parseDataUrl(body.sourceImageDataUrl);
-    if (parsed) {
-      parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
-    }
+  if (sourceImageResult.image) {
+    parts.push({ inlineData: sourceImageResult.image });
   }
   parts.push({ text: finalPrompt });
 
