@@ -23,6 +23,7 @@ import {
   computeChatMaxOutputTokens,
   detectAnswerTruncation,
 } from "../../src/utils/answerCompleteness.ts";
+import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv } from "./_shared/allowances.ts";
 import {
   isImageCreateIntent,
   isImageEditIntent,
@@ -47,7 +48,7 @@ export {
   stripContinuationOverlap,
 };
 
-interface Env {
+interface Env extends OmniAllowanceEnv {
   GEMINI_API_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
@@ -1385,6 +1386,7 @@ const { request, env } = context;
     const imageEdit = isImageEditIntent(cleanPrompt, hasImageAttachment);
     const imageCreate = !explainOnly && !imageEdit && (vagueImage || isImageCreateIntent(cleanPrompt));
     const videoAction = !explainOnly && isVideoIntent(cleanPrompt);
+    let verifiedMediaUserId: string | null = null;
 
     if (hasPersonalAttachment || imageEdit || imageCreate || videoAction) {
       const actionType: "image" | "edit" | "video" | "file" = imageCreate ? "image" : videoAction
@@ -1418,6 +1420,7 @@ const { request, env } = context;
           request
         );
       }
+      verifiedMediaUserId = verifiedUser.sub;
     }
 
     // 4. Intent understanding: truly vague image request (no subject) asks what kind
@@ -1458,6 +1461,40 @@ const { request, env } = context;
         ? `Edit the attached photo accurately and photorealistically according to the user's request. CRITICAL: Preserve the person's exact face, facial features, identity, expression, hair, skin tone (enhance naturally only if requested), and body pose unless the user explicitly asks to change them. Blend lighting, shadows, and edges seamlessly with the new background or edits.\nUser request: ${cleanPrompt}`
         : `Generate a high-quality, photorealistic, clean image matching the user's exact request. User request: ${cleanPrompt}`;
 
+      if (!verifiedMediaUserId) {
+        const message = "Omni could not verify your image allowance right now. Please try again shortly.";
+        return ndjsonResponse(
+          [{ type: "delta", text: message }, { type: "done", text: message, showNextStepLine: false, creditDeducted: 0 }],
+          request
+        );
+      }
+
+      const imageAllowanceResult = await reserveOmniAllowance(
+        env,
+        verifiedMediaUserId,
+        "images",
+        "pages_chat_image_generation"
+      );
+      if (!imageAllowanceResult.ok) {
+        const message = imageAllowanceResult.reason === "exhausted"
+          ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
+          : "Omni could not verify your image allowance right now. Please try again shortly.";
+        if (imageAllowanceResult.reason === "exhausted") {
+          return ndjsonResponse(
+            [
+              { type: "quota_exceeded", pool: "images", allowance: imageAllowanceResult.allowance },
+              { type: "done", text: message, showNextStepLine: false, creditDeducted: 0, allowance: imageAllowanceResult.allowance },
+            ],
+            request
+          );
+        }
+        return ndjsonResponse(
+          [{ type: "delta", text: message }, { type: "done", text: message, showNextStepLine: false, creditDeducted: 0 }],
+          request
+        );
+      }
+      const imageReservation = imageAllowanceResult.reservation;
+
       const imagePayload = {
         contents: [
           {
@@ -1466,7 +1503,7 @@ const { request, env } = context;
           },
         ],
         generationConfig: {
-          responseModalities: ["IMAGE", "TEXT"],
+          responseModalities: ["TEXT", "IMAGE"],
         },
       };
 
@@ -1479,7 +1516,7 @@ const { request, env } = context;
       for (const imgModel of PUBLIC_IMAGE_CHAIN) {
         const imgEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(imgModel)}:generateContent`;
         try {
-          const resp = await fetch(imgEndpoint, {
+          const resp = await fetchFn(imgEndpoint, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -1534,12 +1571,24 @@ const { request, env } = context;
                   alt: cleanPrompt,
                   edited: isEditWithSource,
                   model: imgModel,
+                  allowance: {
+                    pool: "images",
+                    remaining: imageReservation.remaining,
+                    limit: imageReservation.limit,
+                    nextRefillAt: imageReservation.nextRefillAt,
+                  },
                 },
                 {
                   type: "done",
                   text: caption,
                   showNextStepLine: false,
                   creditDeducted: 0,
+                  allowance: {
+                    pool: "images",
+                    remaining: imageReservation.remaining,
+                    limit: imageReservation.limit,
+                    nextRefillAt: imageReservation.nextRefillAt,
+                  },
                 },
               ],
               request
@@ -1562,6 +1611,15 @@ const { request, env } = context;
             errorStatus: lastErrorStatus,
           });
         }
+      }
+
+      const refundSucceeded = await refundOmniAllowance(env, imageReservation);
+      if (!refundSucceeded) {
+        console.error("[omni/image] allowance refund failed after generation failure", {
+          pool: "images",
+          userId: verifiedMediaUserId,
+          errorStatus: lastErrorStatus,
+        });
       }
 
       if (hitQuota) {
