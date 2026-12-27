@@ -4,7 +4,6 @@ import type { LibraryItem, UserProfile } from "../types";
 import type { ImageLimitState } from "../utils/imageLimit";
 import type { ActiveLimitPill } from "../utils/allowances";
 import type { StreamAllowanceSnapshot } from "../utils/chatStream";
-import { buildLocalPosterImage } from "../utils/localPoster";
 import { downloadImageDataUrl } from "../utils/imageDownload";
 import { GoogleGIcon } from "./OmniLogo";
 
@@ -117,25 +116,11 @@ export function ImagesView({
     setLoading(true);
     setStatusText(mode === "edit" ? "Editing image..." : "Creating image...");
 
-    const applyLocalPosterFallback = () => {
-      const localPoster = buildLocalPosterImage(prompt.trim(), aspectRatio, {
-        sourceImageDataUrl: mode === "edit" ? sourceImage : null,
-      });
-      setNotice("");
-      setCanRetry(false);
-      setResult({
-        dataUrl: localPoster.dataUrl,
-        prompt: prompt.trim(),
-        aspectRatio,
-        saved: false,
-      });
-    };
-
     try {
       let resp: Response | null = null;
       let data: Record<string, unknown> = {};
       const controller = new AbortController();
-      const requestTimeout = window.setTimeout(() => controller.abort(), 32_000);
+      const requestTimeout = window.setTimeout(() => controller.abort(), 45_000);
       try {
         resp = await fetch("/api/image", {
           method: "POST",
@@ -152,15 +137,22 @@ export function ImagesView({
           signal: controller.signal,
         });
         data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-      } catch {
-        applyLocalPosterFallback();
+      } catch (err) {
+        const aborted = (err as { name?: string })?.name === "AbortError";
+        setNotice(
+          aborted
+            ? "Image creation took too long — please tap Retry."
+            : "Connection interrupted — please tap Retry."
+        );
+        setCanRetry(true);
         return;
       } finally {
         window.clearTimeout(requestTimeout);
       }
 
       if (!resp) {
-        applyLocalPosterFallback();
+        setNotice("Could not create that image right now — please tap Retry.");
+        setCanRetry(true);
         return;
       }
       if (resp.status === 401 || data?.loginRequired) {
@@ -182,7 +174,8 @@ export function ImagesView({
         typeof data.dataUrl !== "string" ||
         !data.dataUrl
       ) {
-        applyLocalPosterFallback();
+        setNotice("Could not create that image right now — please tap Retry.");
+        setCanRetry(true);
         return;
       }
       setCanRetry(false);
@@ -196,7 +189,8 @@ export function ImagesView({
         onCreditsUpdated(data.credits);
       }
     } catch {
-      applyLocalPosterFallback();
+      setNotice("Could not create that image right now — please tap Retry.");
+      setCanRetry(true);
     } finally {
       setLoading(false);
       setStatusText("");

@@ -116,7 +116,6 @@ import {
   saveImageLimit,
   type ImageLimitState,
 } from "./utils/imageLimit";
-import { buildLocalPosterImage } from "./utils/localPoster";
 import {
   applyRefillIfDue,
   consumeAllowance,
@@ -1129,6 +1128,8 @@ export default function App() {
       let resp: Response | null = null;
       let data: Record<string, unknown> = {};
       for (let attempt = 0; attempt < 2; attempt++) {
+        const controller = new AbortController();
+        const requestTimeout = window.setTimeout(() => controller.abort(), 45_000);
         try {
           resp = await fetch("/api/image", {
             method: "POST",
@@ -1141,6 +1142,7 @@ export default function App() {
               aspectRatio: inferImageAspectRatio(imgPrompt),
               sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
             }),
+            signal: controller.signal,
           });
           data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
           // Backend already runs Gemini + Pollinations fallback retry chain; do not double-wait on HTTP responses.
@@ -1151,35 +1153,27 @@ export default function App() {
             continue;
           }
           throw err;
+        } finally {
+          window.clearTimeout(requestTimeout);
         }
       }
 
-      const applyClientLocalPoster = () => {
-        const aspectRatio = inferImageAspectRatio(imgPrompt);
-        const localPoster = buildLocalPosterImage(imgPrompt, aspectRatio, {
-          sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
-        });
+      const applyFriendlyRetryError = (
+        message = "Could not create that image right now — please tap Retry."
+      ) => {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
           isRetryingImage: false,
-          content: "",
-          retryImagePrompt: undefined,
-          retryKind: undefined,
-          image: {
-            dataUrl: localPoster.dataUrl,
-            mimeType: localPoster.mimeType,
-            prompt: imgPrompt,
-            aspectRatio,
-            edited: Boolean(sourceImageAtt),
-            savedToLibrary: false,
-          },
+          content: message,
+          retryImagePrompt: imgPrompt,
+          retryKind: "image",
           showNextStepLine: false,
         }));
       };
 
       if (!resp) {
-        applyClientLocalPoster();
+        applyFriendlyRetryError();
         return;
       }
 
@@ -1223,7 +1217,7 @@ export default function App() {
         typeof data.dataUrl !== "string" ||
         !data.dataUrl
       ) {
-        applyClientLocalPoster();
+        applyFriendlyRetryError();
         return;
       }
       if (typeof data.credits === "number" && effectiveUser && sessionExpiresAt > Date.now()) {
@@ -1248,25 +1242,13 @@ export default function App() {
         showNextStepLine: false,
       }));
     } catch {
-      const aspectRatio = inferImageAspectRatio(imgPrompt);
-      const localPoster = buildLocalPosterImage(imgPrompt, aspectRatio, {
-        sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
-      });
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
         isRetryingImage: false,
-        content: "",
-        retryImagePrompt: undefined,
-        retryKind: undefined,
-        image: {
-          dataUrl: localPoster.dataUrl,
-          mimeType: localPoster.mimeType,
-          prompt: imgPrompt,
-          aspectRatio,
-          edited: Boolean(sourceImageAtt),
-          savedToLibrary: false,
-        },
+        content: "Could not create that image right now — please tap Retry.",
+        retryImagePrompt: imgPrompt,
+        retryKind: "image",
         showNextStepLine: false,
       }));
     }
@@ -1674,19 +1656,6 @@ export default function App() {
     }
 
     const activeToken = overrideToken ?? getValidIdToken();
-    const sourceImageAttForChat = sentAtts.find(
-      (a) =>
-        (a.type === "image" || (typeof a.mimeType === "string" && a.mimeType.startsWith("image/"))) &&
-        typeof a.dataUrl === "string" &&
-        a.dataUrl.startsWith("data:image/")
-    );
-    const buildChatLocalPoster = () => {
-      const aspectRatio = inferImageAspectRatio(text);
-      const localPoster = buildLocalPosterImage(text, aspectRatio, {
-        sourceImageDataUrl: sourceImageAttForChat?.dataUrl || null,
-      });
-      return { localPoster, aspectRatio };
-    };
     let sawLoginRequired = false;
     let sawReceivedImage = false;
     let streamedAccumulated = "";
@@ -1846,31 +1815,10 @@ export default function App() {
             clearImageLimit(user?.email);
             setImageLimit(null);
             setActiveLimitPill(null);
-            if (isImgIntentNow && effectiveUser) {
-              const { localPoster, aspectRatio } = buildChatLocalPoster();
-              sawReceivedImage = true;
-              updateAssistantMessage(chatId, assistantId, (m) => ({
-                ...m,
-                statusText: undefined,
-                isRetryingImage: false,
-                content: "",
-                retryImagePrompt: undefined,
-                retryKind: undefined,
-                image: {
-                  dataUrl: localPoster.dataUrl,
-                  mimeType: localPoster.mimeType,
-                  prompt: text,
-                  aspectRatio,
-                  edited: Boolean(sourceImageAttForChat),
-                  savedToLibrary: false,
-                },
-                showNextStepLine: false,
-              }));
-              return;
-            }
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
+              isRetryingImage: false,
               content: "Could not create that image right now — please tap Retry.",
               retryImagePrompt: isImgIntentNow ? text : undefined,
               retryKind: isImgIntentNow ? "image" : undefined,
@@ -1907,32 +1855,10 @@ export default function App() {
             cancelScheduledDelta();
             setActiveLimitPill(null);
             setExplicitMediaLimitJustHit(false);
-            if (isImgIntentNow && effectiveUser) {
-              const { localPoster, aspectRatio } = buildChatLocalPoster();
-              sawReceivedImage = true;
-              updateAssistantMessage(chatId, assistantId, (m) => ({
-                ...m,
-                statusText: undefined,
-                isRetryingImage: false,
-                content: "",
-                retryImagePrompt: undefined,
-                retryKind: undefined,
-                image: {
-                  dataUrl: localPoster.dataUrl,
-                  mimeType: localPoster.mimeType,
-                  prompt: text,
-                  aspectRatio,
-                  edited: Boolean(sourceImageAttForChat),
-                  savedToLibrary: false,
-                },
-                showNextStepLine: false,
-              }));
-              sendLockRef.current = false;
-              return;
-            }
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
+              isRetryingImage: false,
               content: isImgIntentNow
                 ? "Could not create that image right now — please tap Retry."
                 : "Please tap Retry to continue.",
@@ -1956,28 +1882,6 @@ export default function App() {
               const nextUser = { ...user, credits: ev.credits };
               persistSession(nextUser, activeToken, sessionExpiresAt);
             }
-            if (ev.retryImagePrompt && !sawReceivedImage && isImgIntentNow && effectiveUser && !sawLoginRequired) {
-              const { localPoster, aspectRatio } = buildChatLocalPoster();
-              sawReceivedImage = true;
-              updateAssistantMessage(chatId, assistantId, (m) => ({
-                ...m,
-                statusText: undefined,
-                isRetryingImage: false,
-                content: "",
-                retryImagePrompt: undefined,
-                retryKind: undefined,
-                image: {
-                  dataUrl: localPoster.dataUrl,
-                  mimeType: localPoster.mimeType,
-                  prompt: text,
-                  aspectRatio,
-                  edited: Boolean(sourceImageAttForChat),
-                  savedToLibrary: false,
-                },
-                showNextStepLine: false,
-              }));
-              return;
-            }
             updateAssistantMessage(chatId, assistantId, (m) => {
               const rawFinal =
                 ev.epistemicFlags?.length && typeof ev.text === "string" && ev.text
@@ -1989,21 +1893,27 @@ export default function App() {
               const guarded = rawFinal
                 ? guardEpistemicOutput(rawFinal, { userPrompt: text }).text
                 : rawFinal;
+              const finalContent =
+                guarded ||
+                (ev.retryImagePrompt && !m.image
+                  ? "Could not create that image right now — please tap Retry."
+                  : guarded);
               const isTrunc =
                 typeof ev.truncated === "boolean"
                   ? ev.truncated
                   : Boolean(
-                      guarded &&
+                      finalContent &&
                         detectAnswerTruncation({
-                          text: guarded,
+                          text: finalContent,
                           finishReason: ev.finishReason,
                         }).truncated
                     );
               return {
                 ...m,
                 statusText: undefined,
+                isRetryingImage: false,
                 timestamp: m.timestamp || Date.now(),
-                content: guarded,
+                content: finalContent,
                 truncated: isTrunc || undefined,
                 truncationReasons: isTrunc ? ev.truncationReasons : undefined,
                 retryImagePrompt: m.image ? undefined : (ev.retryImagePrompt || m.retryImagePrompt),
@@ -2023,25 +1933,20 @@ export default function App() {
         !sawLoginRequired &&
         !result.receivedImage &&
         !sawReceivedImage &&
+        !result.sawTerminalEvent &&
         !result.aborted
       ) {
-        const { localPoster, aspectRatio } = buildChatLocalPoster();
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
           isRetryingImage: false,
-          content: "",
-          retryImagePrompt: undefined,
-          retryKind: undefined,
+          timestamp: m.timestamp || Date.now(),
+          content: m.image
+            ? m.content
+            : m.content || "Could not create that image right now — please tap Retry.",
+          retryImagePrompt: m.image ? undefined : (m.retryImagePrompt || text),
+          retryKind: m.image ? undefined : "image",
           retryChatPrompt: undefined,
-          image: m.image || {
-            dataUrl: localPoster.dataUrl,
-            mimeType: localPoster.mimeType,
-            prompt: text,
-            aspectRatio,
-            edited: Boolean(sourceImageAttForChat),
-            savedToLibrary: false,
-          },
           showNextStepLine: false,
         }));
       } else if (
@@ -2106,6 +2011,18 @@ export default function App() {
           const partialTrunc = partialContent
             ? detectAnswerTruncation({ text: partialContent }).truncated
             : false;
+          if (isImgIntentNow && effectiveUser && !sawLoginRequired && !sawReceivedImage && !m.image) {
+            return {
+              ...m,
+              statusText: undefined,
+              isRetryingImage: false,
+              content: partialContent || "Could not create that image right now — please tap Retry.",
+              retryImagePrompt: text,
+              retryKind: "image",
+              truncated: partialTrunc || undefined,
+              showNextStepLine: false,
+            };
+          }
           return {
             ...m,
             statusText: undefined,

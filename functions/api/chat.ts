@@ -34,6 +34,7 @@ import {
   isVideoIntent,
 } from "../../src/utils/imageLimit.ts";
 import { buildSelectedPluginsPromptAddon } from "../../src/utils/plugins.ts";
+import { buildEnrichedImagePrompt } from "../../src/utils/imagePromptEnricher.ts";
 
 export {
   type BrainIntent,
@@ -1407,17 +1408,13 @@ const { request, env } = context;
       verifiedChatUserId = user?.sub || null;
     }
 
-    // 4. Real Gemini image generation & editing with streaming progress + auto-retry + local poster fallback
+    // 4. Real Gemini + real fallback photorealistic image generation & editing (honest Retry if all providers fail)
     if (imageCreate || imageEdit) {
       const imageParts: GeminiPart[] = [];
-      let sourceImageDataUrl: string | null = null;
       if (body.image && typeof body.image === "string") {
         const parsed = parseDataUrl(body.image, body.imageMimeType || "image/jpeg");
         if (parsed) {
           imageParts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
-          if (parsed.mimeType.startsWith("image/")) {
-            sourceImageDataUrl = `data:${parsed.mimeType};base64,${parsed.data}`;
-          }
         }
       }
       for (const att of attachments.slice(0, 4)) {
@@ -1425,20 +1422,18 @@ const { request, env } = context;
         const parsed = parseDataUrl(att.dataUrl, att.mimeType || "image/jpeg");
         if (parsed && parsed.mimeType.startsWith("image/")) {
           imageParts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
-          if (!sourceImageDataUrl) {
-            sourceImageDataUrl = `data:${parsed.mimeType};base64,${parsed.data}`;
-          }
         }
       }
 
       const isEditWithSource = imageEdit && imageParts.length > 0;
       const inferredAspectRatio = inferImageAspectRatio(cleanPrompt);
       const isBriefRequest = vagueImage || cleanPrompt.trim().split(/\s+/).length <= 3;
-      const instructionText = isEditWithSource
-        ? `Edit the attached photo accurately and photorealistically according to the user's request. CRITICAL: Preserve the person's exact face, facial features, identity, expression, hair, skin tone (enhance naturally only if requested), and body pose unless the user explicitly asks to change them. Blend lighting, shadows, and edges seamlessly with the new background or edits.\nUser request: ${cleanPrompt}`
-        : isBriefRequest
-        ? `Generate a stunning, polished, high-quality image immediately using sensible modern creative defaults for subject, composition, colors, and lighting. User request: ${cleanPrompt}`
-        : `Generate a high-quality, photorealistic, clean image matching the user's exact request. User request: ${cleanPrompt}`;
+      const instructionText = buildEnrichedImagePrompt(cleanPrompt, {
+        aspectRatio: inferredAspectRatio,
+        isEdit: isEditWithSource,
+        brief: isBriefRequest,
+        forFallbackProvider: false,
+      });
 
       const encoder = new TextEncoder();
       const stream = new ReadableStream({
@@ -1464,7 +1459,7 @@ const { request, env } = context;
               {
                 fetchFn,
                 sleepFn,
-                sourceImageDataUrl,
+                isEdit: isEditWithSource,
                 onProgress: (statusText) => emit({ type: "status", text: statusText }),
               }
             );

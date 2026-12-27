@@ -53,6 +53,7 @@ import {
   isVagueImageRequest,
   isVideoIntent,
 } from "./src/utils/imageLimit.ts";
+import { buildEnrichedImagePrompt } from "./src/utils/imagePromptEnricher.ts";
 import {
   OMNI_CANONICAL_MANIFEST_JSON,
   OMNI_MANIFEST_HEADERS,
@@ -421,7 +422,7 @@ async function callPublicImageChain(
   aspectRatio = "1:1",
   options?: {
     onProgress?: (statusText: string) => void;
-    sourceImageDataUrl?: string | null;
+    isEdit?: boolean;
   }
 ): Promise<
   | {
@@ -438,7 +439,7 @@ async function callPublicImageChain(
 > {
   const result = await generateOmniImage(apiKey, parts, aspectRatio, {
     onProgress: options?.onProgress,
-    sourceImageDataUrl: options?.sourceImageDataUrl,
+    isEdit: options?.isEdit,
   });
   if (result.ok) return result;
   if (result.quotaHit) {
@@ -1934,24 +1935,19 @@ async function startServer() {
       }
 
       const isEditWithSource = imageEdit && imageParts.length > 0;
-      let sourceImageDataUrl: string | null = null;
-      for (const p of imageParts) {
-        const inline = p.inlineData as { mimeType?: string; data?: string } | undefined;
-        if (inline?.data && inline?.mimeType?.startsWith("image/")) {
-          sourceImageDataUrl = `data:${inline.mimeType};base64,${inline.data}`;
-          break;
-        }
-      }
       sendEvent({
         type: "status",
         text: isEditWithSource ? "Editing image..." : "Creating image...",
       });
 
       const inferredAspectRatio = inferImageAspectRatio(cleanPrompt);
-
-      const instructionText = isEditWithSource
-        ? `Edit the attached photo accurately and photorealistically according to the user's request. CRITICAL: Preserve the person's exact face, facial features, identity, expression, hair, skin tone (enhance naturally only if requested), and body pose unless the user explicitly asks to change them. Blend lighting, shadows, and edges seamlessly with the new background or edits.\nUser request: ${cleanPrompt}`
-        : `Generate a high-quality, clean, visually striking image using sensible composition, lighting, and style defaults matching the user's request (if the prompt is brief, create an appealing scenic/modern artwork). User request: ${cleanPrompt}`;
+      const isBriefRequest = vagueImage || cleanPrompt.trim().split(/\s+/).length <= 3;
+      const instructionText = buildEnrichedImagePrompt(cleanPrompt, {
+        aspectRatio: inferredAspectRatio,
+        isEdit: isEditWithSource,
+        brief: isBriefRequest,
+        forFallbackProvider: false,
+      });
 
       const result = await callPublicImageChain(
         geminiKey,
@@ -1959,7 +1955,7 @@ async function startServer() {
         inferredAspectRatio,
         {
           onProgress: (statusText) => sendEvent({ type: "status", text: statusText }),
-          sourceImageDataUrl,
+          isEdit: isEditWithSource,
         }
       );
 
@@ -2767,13 +2763,13 @@ async function startServer() {
     const validRatios = new Set(["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]);
     const safeRatio = validRatios.has(aspectRatio) ? aspectRatio : inferImageAspectRatio(cleanPrompt);
 
-    let finalPrompt = cleanPrompt;
+    let rawPromptForModel = cleanPrompt;
     if (editMode === "background") {
-      finalPrompt = `Keep the person/subject's exact identity, face, hair, and pose intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
+      rawPromptForModel = `Keep the person/subject exact identity, face, hair, and pose intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
     } else if (editMode === "outfit") {
-      finalPrompt = `Keep the person's face, expression, identity, pose, and background consistent, and change the outfit to: ${cleanPrompt}`;
+      rawPromptForModel = `Keep the person face, expression, identity, pose, and background consistent, and change the outfit to: ${cleanPrompt}`;
     } else if (editMode === "beautify") {
-      finalPrompt = `Subtly beautify and professionally enhance this photo while preserving the person's exact face and identity, with balanced lighting, crisp clarity, and natural skin tones. Extra instruction: ${cleanPrompt}`;
+      rawPromptForModel = `Subtly beautify and enhance this photo while preserving exact face and identity with natural clarity and lighting: ${cleanPrompt}`;
     }
 
     const sourceImageResult = validateSourceImageDataUrl(sourceImageDataUrl);
@@ -2785,18 +2781,20 @@ async function startServer() {
       res.status(400).json({ error: "Upload an image before applying an edit.", creditDeducted: 0 });
       return;
     }
+    const isEdit = Boolean(sourceImageResult.image || editMode);
+    const enrichedPrompt = buildEnrichedImagePrompt(rawPromptForModel, {
+      aspectRatio: safeRatio,
+      isEdit,
+      forFallbackProvider: false,
+    });
     const parts: Array<Record<string, unknown>> = [];
     if (sourceImageResult.image) {
       parts.push({ inlineData: sourceImageResult.image });
     }
-    parts.push({ text: finalPrompt });
-
-    const normalizedSourceHref = sourceImageResult.image
-      ? `data:${sourceImageResult.image.mimeType};base64,${sourceImageResult.image.data}`
-      : null;
+    parts.push({ text: enrichedPrompt });
 
     const result = await callPublicImageChain(geminiKey, parts, safeRatio, {
-      sourceImageDataUrl: normalizedSourceHref,
+      isEdit,
     });
     if (!result.ok) {
       const errMsg = /[\u0600-\u06FF]/.test(cleanPrompt)
@@ -3006,7 +3004,6 @@ async function startServer() {
         chat: hasKey ? "configured" : "not-configured",
         imageGeneration: hasKey ? "configured" : "not-configured",
         imageFallback: "configured",
-        localPosterFallback: "configured",
         imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
         imageFallbackModels: IMAGE_FALLBACK_MODELS,
         imageModels: PUBLIC_IMAGE_MODELS,

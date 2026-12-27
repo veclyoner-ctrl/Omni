@@ -12,7 +12,13 @@ import {
 import { onRequestGet as healthGet } from "../../functions/api/health.ts";
 import { onRequestPost as chatOnRequestPost } from "../../functions/api/chat.ts";
 import { inferImageAspectRatio, isImageCreateIntent } from "./imageLimit.ts";
-import { buildLocalPosterImage, buildLocalPosterSvg } from "./localPoster.ts";
+import {
+  buildEnrichedImagePrompt,
+  hasExplicitNonPhotoStyle,
+  isNatureParkPosterScene,
+  isPosterRequest,
+  PHOTOREALISTIC_BAN_CLAUSE,
+} from "./imagePromptEnricher.ts";
 
 function padBytes(header: number[], total = 48): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(new ArrayBuffer(total));
@@ -143,7 +149,7 @@ describe("Gemini image Interactions API", () => {
   });
 });
 
-describe("Image fallback chain, bytes validation, poster dimensions & guaranteed local poster", () => {
+describe("Image fallback chain, bytes validation, photorealistic enrichment & honest retry", () => {
   it("maps poster and wallpaper aspect ratios to portrait dimensions and prioritizes explicit 16:9", () => {
     const poster = getImageDimensionsForAspectRatio("3:4");
     assert.deepEqual(poster, { width: 768, height: 1024 });
@@ -317,7 +323,61 @@ describe("Image fallback chain, bytes validation, poster dimensions & guaranteed
     assert.equal(result.provider, "pollinations");
   });
 
-  it("renders a valid 16:9 scenic local poster for pahad park neeli nehar when all remote providers fail", async () => {
+  it("enriches poster and nature-park scenes with photorealistic DSLR direction, mountain/spring-water/park framing, and cartoon bans", async () => {
+    const prompt = "16:9 poster: pahad park neeli nehar";
+    assert.equal(isPosterRequest(prompt), true);
+    assert.equal(isNatureParkPosterScene(prompt), true);
+    assert.equal(isNatureParkPosterScene("chashma pani aur khoobsurat park poster"), true);
+    assert.equal(hasExplicitNonPhotoStyle(prompt), false);
+    assert.equal(hasExplicitNonPhotoStyle("make a pencil sketch of mountains"), true);
+
+    const geminiEnriched = buildEnrichedImagePrompt(prompt, { aspectRatio: "16:9" });
+    assert.match(geminiEnriched, /photorealistic/i);
+    assert.match(geminiEnriched, /DSLR photo quality/i);
+    assert.match(geminiEnriched, /natural cinematic lighting/i);
+    assert.match(geminiEnriched, /depth of field/i);
+    assert.match(geminiEnriched, /rich.*color grading/i);
+    assert.match(geminiEnriched, /graphic designer/i);
+    assert.match(geminiEnriched, /legible title typography layout/i);
+    assert.match(geminiEnriched, /mountains.*background/i);
+    assert.match(geminiEnriched, /spring water/i);
+    assert.match(geminiEnriched, /park.*both left and right sides/i);
+    assert.ok(geminiEnriched.includes(PHOTOREALISTIC_BAN_CLAUSE));
+
+    const fallbackEnriched = buildEnrichedImagePrompt(prompt, {
+      aspectRatio: "16:9",
+      forFallbackProvider: true,
+    });
+    assert.match(fallbackEnriched, /^16:9 poster: pahad park neeli nehar,/);
+    assert.match(fallbackEnriched, /real DSLR photograph/i);
+    assert.match(fallbackEnriched, /no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design/i);
+    assert.match(fallbackEnriched, /mountains background/i);
+    assert.match(fallbackEnriched, /spring water/i);
+    assert.match(fallbackEnriched, /park framing both left and right sides/i);
+
+    const sketchEnriched = buildEnrichedImagePrompt("make a pencil sketch of mountains", {
+      aspectRatio: "3:4",
+      forFallbackProvider: true,
+    });
+    assert.ok(!sketchEnriched.includes("no cartoon"));
+    assert.ok(!sketchEnriched.includes("Strictly no cartoon"));
+
+    let seenFallbackUrl = "";
+    const fetchFn: typeof fetch = async (input) => {
+      seenFallbackUrl = String(input);
+      return new Response(SAMPLE_PNG_BYTES, {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      });
+    };
+    const fallbackRes = await generateFallbackImage(prompt, "16:9", { fetchFn, backoffMs: 0 });
+    assert.equal(fallbackRes.ok, true);
+    assert.ok(seenFallbackUrl.includes("photorealistic"));
+    assert.ok(seenFallbackUrl.includes("no%20cartoon"));
+    assert.ok(seenFallbackUrl.includes("spring%20water"));
+  });
+
+  it("never substitutes a cartoon/SVG local poster when all remote providers fail", async () => {
     const progressEvents: string[] = [];
     const fetchFn: typeof fetch = async () =>
       new Response("<html><body>502 Bad Gateway</body></html>", {
@@ -336,43 +396,14 @@ describe("Image fallback chain, bytes validation, poster dimensions & guaranteed
       }
     );
 
-    assert.equal(result.ok, true);
-    if (!result.ok) return;
-    assert.equal(result.provider, "local-poster");
-    assert.equal(result.fallbackUsed, true);
-    assert.equal(result.mimeType, "image/svg+xml");
-    assert.equal(result.width, 1280);
-    assert.equal(result.height, 720);
-    assert.ok(result.dataUrl.startsWith("data:image/svg+xml;base64,"));
-
-    const decodedSvg = Buffer.from(
-      result.dataUrl.replace("data:image/svg+xml;base64,", ""),
-      "base64"
-    ).toString("utf8");
-    assert.ok(decodedSvg.includes('width="1280"'));
-    assert.ok(decodedSvg.includes('height="720"'));
-    assert.ok(decodedSvg.includes('id="scene-mountains"'));
-    assert.ok(decodedSvg.includes('id="scene-park"'));
-    assert.ok(decodedSvg.includes('id="scene-canal"'));
-    assert.ok(decodedSvg.includes("pahad park neeli nehar"));
-
+    assert.equal(result.ok, false);
+    assert.ok(!("dataUrl" in result));
+    assert.ok(!progressEvents.some((p) => p.includes("local poster")));
     assert.ok(progressEvents.some((p) => p.includes("trying another model")));
     assert.ok(progressEvents.some((p) => p.includes("backup image engine")));
-    assert.ok(progressEvents.some((p) => p.includes("local poster")));
   });
 
-  it("escapes XML special characters safely in local poster SVG output", () => {
-    const svg = buildLocalPosterSvg(`16:9 poster <script>alert("xss")</script> & park`, "16:9");
-    assert.ok(!svg.includes("<script>"));
-    assert.ok(svg.includes("&lt;script&gt;"));
-    assert.ok(svg.includes("&amp; park"));
-
-    const built = buildLocalPosterImage("pahad park neeli nehar", "16:9");
-    assert.equal(built.width, 1280);
-    assert.equal(built.height, 720);
-  });
-
-  it("streams live status updates and guaranteed local poster image from /api/chat when all remote providers fail", async () => {
+  it("streams live status updates and emits an honest retry error (no cartoon/SVG fallback) from /api/chat when all remote providers fail", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -417,11 +448,12 @@ describe("Image fallback chain, bytes validation, poster dimensions & guaranteed
 
       const text = await resp.text();
       assert.ok(text.includes('"type":"status"'));
-      assert.ok(text.includes('"type":"image"'));
-      assert.ok(text.includes('"aspectRatio":"16:9"'));
-      assert.ok(text.includes('"provider":"local-poster"'));
-      assert.ok(!text.includes('"retryImagePrompt"'));
-      assert.ok(!text.includes("Could not create"));
+      assert.ok(!text.includes('"type":"image"'));
+      assert.ok(!text.includes("image/svg+xml"));
+      assert.ok(!text.includes("local-poster"));
+      assert.ok(text.includes('"retryImagePrompt":"16:9 poster: pahad park neeli nehar"'));
+      assert.ok(text.includes("Could not create that image right now"));
+      assert.ok(text.includes("Retry"));
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -488,17 +520,17 @@ describe("Image fallback chain, bytes validation, poster dimensions & guaranteed
     }
   });
 
-  it("reports imageFallback and localPosterFallback configured in /api/health", async () => {
+  it("reports imageFallback configured (and no localPosterFallback) in /api/health", async () => {
     const resp = await healthGet({
       request: new Request("https://omni-98f.pages.dev/api/health"),
       env: { GEMINI_API_KEY: "k", GOOGLE_CLIENT_ID: "c" },
     });
     const data = (await resp.json()) as {
-      checks: { imageFallback: string; localPosterFallback: string; imageFallbackProvider: string };
+      checks: Record<string, string>;
     };
     assert.equal(data.checks.imageFallback, "configured");
-    assert.equal(data.checks.localPosterFallback, "configured");
     assert.equal(data.checks.imageFallbackProvider, "pollinations");
+    assert.equal("localPosterFallback" in data.checks, false);
   });
 
   it("exposes visible Retry progress state in App.tsx and MessageList.tsx", () => {

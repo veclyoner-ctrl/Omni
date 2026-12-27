@@ -2,6 +2,7 @@ import { reserveOmniAllowance, refundOmniAllowance } from "./_shared/allowances.
 import { verifyOmniGoogleRequest, type OmniGoogleAuthEnv } from "./_shared/google.ts";
 import { generateOmniImage } from "./_shared/geminiImage.ts";
 import { inferImageAspectRatio } from "../../src/utils/imageLimit.ts";
+import { buildEnrichedImagePrompt } from "../../src/utils/imagePromptEnricher.ts";
 
 interface Env extends OmniGoogleAuthEnv {
   GEMINI_API_KEY?: string;
@@ -126,13 +127,13 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     : inferImageAspectRatio(cleanPrompt);
 
   const editMode = String(body?.editMode || "");
-  let finalPrompt = cleanPrompt;
+  let rawPromptForModel = cleanPrompt;
   if (editMode === "background") {
-    finalPrompt = `Keep the person/subject's exact identity, face, hair, and pose intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
+    rawPromptForModel = `Keep the person/subject exact identity, face, hair, and pose intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
   } else if (editMode === "outfit") {
-    finalPrompt = `Keep the person's face, expression, identity, pose, and background consistent, and change the outfit to: ${cleanPrompt}`;
+    rawPromptForModel = `Keep the person face, expression, identity, pose, and background consistent, and change the outfit to: ${cleanPrompt}`;
   } else if (editMode === "beautify") {
-    finalPrompt = `Subtly beautify and professionally enhance this photo while preserving the person's exact face and identity, with balanced lighting, crisp clarity, and natural skin tones. Extra instruction: ${cleanPrompt}`;
+    rawPromptForModel = `Subtly beautify and enhance this photo while preserving exact face and identity with natural clarity and lighting: ${cleanPrompt}`;
   }
 
   const sourceImageResult = validateSourceImageDataUrl(body.sourceImageDataUrl);
@@ -142,18 +143,20 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   if (body.editMode && !sourceImageResult.image) {
     return jsonResponse({ error: "Upload an image before applying an edit.", creditDeducted: 0 }, 400, request);
   }
+  const isEdit = Boolean(sourceImageResult.image || editMode);
+  const enrichedPrompt = buildEnrichedImagePrompt(rawPromptForModel, {
+    aspectRatio: safeAspectRatio,
+    isEdit,
+    forFallbackProvider: false,
+  });
   const parts: Array<Record<string, unknown>> = [];
   if (sourceImageResult.image) {
     parts.push({ inlineData: sourceImageResult.image });
   }
-  parts.push({ text: finalPrompt });
-
-  const normalizedSourceHref = sourceImageResult.image
-    ? `data:${sourceImageResult.image.mimeType};base64,${sourceImageResult.image.data}`
-    : null;
+  parts.push({ text: enrichedPrompt });
 
   const generated = await generateOmniImage(apiKey, parts, safeAspectRatio, {
-    sourceImageDataUrl: normalizedSourceHref,
+    isEdit,
   });
   if (generated.ok) {
     return jsonResponse(
