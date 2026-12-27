@@ -1356,13 +1356,8 @@ export default function App() {
           sendLockRef.current = false;
           return;
         }
-        const imgCheck = tryConsumePool("images");
-        if (!imgCheck.ok) {
-          setExplicitMediaLimitJustHit(true);
-          removeAssistantPlaceholder(chatId, assistantId);
-          sendLockRef.current = false;
-          return;
-        }
+        // The authenticated server route reserves the image allowance atomically.
+        // Keep the local state as a display cache only; never debit it here.
       }
     } else {
       // Plain text query: never show or leave behind an image/video timer pill
@@ -1370,11 +1365,15 @@ export default function App() {
       if (activeLimitPill && activeLimitPill.pool !== "chat") {
         setActiveLimitPill(null);
       }
-      const chatCheck = tryConsumePool("chat");
-      if (!chatCheck.ok) {
-        removeAssistantPlaceholder(chatId, assistantId);
-        sendLockRef.current = false;
-        return;
+      // Signed-in chat usage is reserved by the server. Guest chat retains a
+      // local-only allowance because it has no verified account identity.
+      if (!isAuthenticated) {
+        const chatCheck = tryConsumePool("chat");
+        if (!chatCheck.ok) {
+          removeAssistantPlaceholder(chatId, assistantId);
+          sendLockRef.current = false;
+          return;
+        }
       }
     }
 
@@ -1593,6 +1592,34 @@ export default function App() {
           },
           onDone: (ev) => {
             cancelScheduledDelta();
+            if (ev.allowance) {
+              const nextAllowances: UserAllowances = {
+                ...allowances,
+                source: "supabase",
+                nextRefillAt:
+                  typeof ev.allowance.nextRefillAt === "number"
+                    ? ev.allowance.nextRefillAt
+                    : allowances.nextRefillAt,
+              };
+              if (ev.allowance.pool === "images") {
+                nextAllowances.imagesRemaining = Math.max(0, Math.min(ev.allowance.limit, ev.allowance.remaining));
+                nextAllowances.imagesLimit = ev.allowance.limit;
+                nextAllowances.imagesUsed = Math.max(
+                  nextAllowances.imagesUsed ?? 0,
+                  ev.allowance.limit - nextAllowances.imagesRemaining
+                );
+              } else if (ev.allowance.pool === "chat") {
+                nextAllowances.chatRemaining = Math.max(0, Math.min(ev.allowance.limit, ev.allowance.remaining));
+                nextAllowances.chatLimit = ev.allowance.limit;
+              } else {
+                nextAllowances.videoRemaining = Math.max(0, Math.min(ev.allowance.limit, ev.allowance.remaining));
+                nextAllowances.videoLimit = ev.allowance.limit;
+              }
+              persistAllowances(nextAllowances);
+              if (user && activeToken && sessionExpiresAt > Date.now()) {
+                persistSession({ ...user, allowances: nextAllowances }, activeToken, sessionExpiresAt);
+              }
+            }
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             if (
               typeof ev.credits === "number" &&
