@@ -160,6 +160,7 @@ async function refundReservation(
   env: GeminiVideoEnv,
   userId: string,
   reservationKey: string,
+  supabaseFetchFn: typeof fetch,
 ): Promise<void> {
   const reservation: OmniAllowanceReservation = {
     userId,
@@ -169,7 +170,7 @@ async function refundReservation(
     limit: 0,
     nextRefillAt: null,
   };
-  await refundOmniAllowance(env, reservation);
+  await refundOmniAllowance(env, reservation, supabaseFetchFn);
 }
 
 export async function handleGeminiVideoRequest(
@@ -177,6 +178,7 @@ export async function handleGeminiVideoRequest(
   env: GeminiVideoEnv,
   userId: string,
   fetchFn: typeof fetch = fetch,
+  supabaseFetchFn: typeof fetch = fetch,
 ): Promise<Response> {
   const apiKey = (env.GEMINI_API_KEY || "").trim();
   if (!apiKey) return json({ error: "Gemini video generation is not configured on this server." }, 503);
@@ -213,7 +215,7 @@ export async function handleGeminiVideoRequest(
     const raw = await response.text();
     if (!response.ok) {
       if (response.status === 404 || response.status === 410) {
-        await refundReservation(env, userId, job.reservationKey);
+        await refundReservation(env, userId, job.reservationKey, supabaseFetchFn);
         return json({ error: "Gemini could not find this video generation job. Your Omni video credit has been returned.", failed: true }, 410);
       }
       return json({ error: "Gemini status check failed. Please retry without starting another video.", retryable: true }, 503);
@@ -257,7 +259,7 @@ export async function handleGeminiVideoRequest(
   const aspectRatio = body.aspectRatio === "9:16" ? "9:16" : "16:9";
   const resolution = body.resolution === "1080p" ? "1080p" : "720p";
 
-  const reserved = await reserveOmniAllowance(env, userId, "video", "video_studio_ai_generation");
+  const reserved = await reserveOmniAllowance(env, userId, "video", "video_studio_ai_generation", supabaseFetchFn);
   if (!reserved.ok) {
     if (reserved.reason === "exhausted") {
       return json({
@@ -294,7 +296,7 @@ export async function handleGeminiVideoRequest(
       }),
     });
   } catch {
-    await refundReservation(env, userId, reserved.reservation.idempotencyKey);
+    await refundReservation(env, userId, reserved.reservation.idempotencyKey, supabaseFetchFn);
     return json({ error: "Could not reach Gemini video generation. Your Omni video credit has been returned." }, 503);
   }
 
