@@ -20,6 +20,7 @@ import {
   type OmniToolCategory,
 } from "../utils/omniBrain";
 import { VideoStudio } from "./VideoStudio";
+import type { StreamAllowanceSnapshot } from "../utils/chatStream";
 import {
   calculateLossRecovery,
   formatPercentNumber,
@@ -32,6 +33,7 @@ interface SmartToolsViewProps {
   onOpenImages?: () => void;
   initialTab?: ToolId;
   idToken: string | null;
+  onAllowanceUpdated?: (snapshot: StreamAllowanceSnapshot) => void;
 }
 
 type ToolId =
@@ -52,6 +54,7 @@ export function SmartToolsView({
   onOpenImages,
   initialTab = "brain",
   idToken,
+  onAllowanceUpdated,
 }: SmartToolsViewProps) {
   const [active, setActive] = useState<ToolId>(initialTab);
   const [copied, setCopied] = useState(false);
@@ -397,7 +400,7 @@ export function SmartToolsView({
         )}
 
         {/* In-Browser Video Studio */}
-        {active === "video" && <VideoStudio authToken={idToken} />}
+        {active === "video" && <VideoStudio authToken={idToken} onAllowanceUpdated={onAllowanceUpdated} />}
 
         {/* BMI */}
         {active === "bmi" && (
