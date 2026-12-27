@@ -36,24 +36,31 @@ async function callRpc<T>(
   name: string,
   payload: Record<string, unknown>
 ): Promise<T | null> {
-  const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: config.key,
-      Authorization: `Bearer ${config.key}`,
-    },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    console.error(`[omni/allowance] ${name} failed`, {
-      status: response.status,
-      detail: detail.slice(0, 240),
+  try {
+    const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: config.key,
+        Authorization: `Bearer ${config.key}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      console.error(`[omni/allowance] ${name} failed`, {
+        status: response.status,
+        detail: detail.slice(0, 240),
+      });
+      return null;
+    }
+    return (await response.json()) as T;
+  } catch (error) {
+    console.error(`[omni/allowance] ${name} request failed`, {
+      error: error instanceof Error ? error.name : "NETWORK_ERROR",
     });
     return null;
   }
-  return (await response.json()) as T;
 }
 
 export async function reserveOmniAllowance(
@@ -107,7 +114,11 @@ export async function reserveOmniAllowance(
     pool === "video" ? row.video_limit :
     row.chat_limit;
 
-  if (typeof remaining !== "number" || typeof limit !== "number") {
+  if (
+    typeof row.allowed !== "boolean" ||
+    typeof remaining !== "number" ||
+    typeof limit !== "number"
+  ) {
     return { ok: false, reason: "unavailable" };
   }
 
