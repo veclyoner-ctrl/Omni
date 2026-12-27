@@ -34,6 +34,8 @@ interface SmartToolsViewProps {
   initialTab?: ToolId;
   idToken: string | null;
   onAllowanceUpdated?: (snapshot: StreamAllowanceSnapshot) => void;
+  initialVideoPrompt?: string | null;
+  onVideoPromptHandled?: () => void;
 }
 
 type ToolId =
@@ -55,6 +57,8 @@ export function SmartToolsView({
   initialTab = "brain",
   idToken,
   onAllowanceUpdated,
+  initialVideoPrompt,
+  onVideoPromptHandled,
 }: SmartToolsViewProps) {
   const [active, setActive] = useState<ToolId>(initialTab);
   const [copied, setCopied] = useState(false);
@@ -400,7 +404,7 @@ export function SmartToolsView({
         )}
 
         {/* In-Browser Video Studio */}
-        {active === "video" && <VideoStudio authToken={idToken} onAllowanceUpdated={onAllowanceUpdated} />}
+        {active === "video" && <VideoStudio authToken={idToken} onAllowanceUpdated={onAllowanceUpdated} initialPrompt={initialVideoPrompt} autoGenerate={Boolean(initialVideoPrompt)} onAutoGenerateHandled={onVideoPromptHandled} />}
 
         {/* BMI */}
         {active === "bmi" && (
