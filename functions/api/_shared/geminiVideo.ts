@@ -253,7 +253,7 @@ export async function handleGeminiVideoRequest(
   if (!prompt || prompt.length > 2000) {
     return json({ error: "Enter a video prompt between 1 and 2,000 characters." }, 400);
   }
-  const duration = typeof body.duration === "string" && ["6s", "8s", "10s", "15s"].includes(body.duration)
+  const duration = typeof body.duration === "string" && /^(?:[3-9]|1[0-5])s$/.test(body.duration)
     ? body.duration
     : "8s";
   const aspectRatio = body.aspectRatio === "9:16" ? "9:16" : "16:9";
