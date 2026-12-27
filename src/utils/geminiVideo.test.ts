@@ -8,16 +8,16 @@ const env = {
   SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
 };
 
-function makeStartRequest() {
+function makeStartRequest(duration = "8s", resolution = "720p") {
   return new Request("https://omni.example/api/video/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       action: "start",
       prompt: "A cinematic aerial shot of a futuristic city at sunset",
-      duration: "8s",
+      duration,
       aspectRatio: "16:9",
-      resolution: "720p",
+      resolution,
     }),
   });
 }
@@ -96,6 +96,28 @@ describe("Gemini Omni video generation", () => {
     assert.equal(pollBody.status, "completed");
     assert.equal(pollBody.dataUrl, "data:video/mp4;base64,bXA0LWJ5dGVz");
     assert.equal(providerCalls, 2);
+  });
+
+  it("accepts the supported 3-second 360p video configuration", async () => {
+    let captured: Record<string, unknown> | null = null;
+    const response = await handleGeminiVideoRequest(
+      makeStartRequest("3s", "360p"),
+      env,
+      "google-user-1",
+      (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        captured = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify({ id: "interaction-360p", status: "in_progress" }), { status: 200 });
+      }) as typeof fetch,
+      makeSupabaseFetch(),
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(captured?.response_format, {
+      type: "video",
+      delivery: "inline",
+      duration: "3s",
+      resolution: "360p",
+      aspect_ratio: "16:9",
+    });
   });
 
   it("refunds the Omni video reservation when Gemini returns a provider quota error", async () => {
