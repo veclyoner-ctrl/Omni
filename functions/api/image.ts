@@ -14,12 +14,6 @@ interface EventContext {
   env: Env;
 }
 
-const PUBLIC_IMAGE_CHAIN = [
-  "gemini-2.5-flash-image",
-  "gemini-3.1-flash-lite-image",
-  "gemini-3.1-flash-image",
-  "gemini-3-pro-image",
-] as const;
 
 function getCorsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin");
