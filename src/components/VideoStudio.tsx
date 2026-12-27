@@ -23,7 +23,7 @@ function parseHexToRgb(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, autoGenerate, onAutoGenerateHandled }: { authToken: string | null; onAllowanceUpdated?: (snapshot: { pool: "video"; remaining: number; limit: number; nextRefillAt?: number | null }) => void; initialPrompt?: string | null; autoGenerate?: boolean; onAutoGenerateHandled?: () => void }) {
+export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAutoGenerateHandled }: { authToken: string | null; onAllowanceUpdated?: (snapshot: { pool: "video"; remaining: number; limit: number; nextRefillAt?: number | null }) => void; initialPrompt?: string | null; onAutoGenerateHandled?: () => void }) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoName, setVideoName] = useState("");
   const [duration, setDuration] = useState(0);
@@ -411,12 +411,11 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, auto
       autoGenerateHandledRef.current = null;
       return;
     }
-    if (!autoGenerate || autoGenerateHandledRef.current === prompt) return;
+    if (autoGenerateHandledRef.current === prompt) return;
     autoGenerateHandledRef.current = prompt;
     setGenerationPrompt(prompt);
     onAutoGenerateHandled?.();
-    void handleGenerateVideo(prompt);
-  }, [initialPrompt, autoGenerate, authToken]);
+  }, [initialPrompt]);
 
   const handleExport = async () => {
     const video = videoRef.current;
