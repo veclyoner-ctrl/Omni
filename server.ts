@@ -53,6 +53,10 @@ import {
   refundOmniAllowance,
   type OmniAllowanceReservation,
 } from "./functions/api/_shared/allowances.ts";
+import {
+  readOmniWorkspaceState,
+  writeOmniWorkspacePart,
+} from "./functions/api/_shared/workspace.ts";
 
 dotenv.config();
 
@@ -1316,12 +1320,30 @@ async function startServer() {
     const { user } = await verifyRequestAuth(req);
     const key = user?.sub ?? "__guest__";
     const profile = user ? store.profiles[key] ?? null : null;
+    const supabaseUrl = (process.env.SUPABASE_URL || "").trim();
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+
+    if (user && (supabaseUrl || serviceRoleKey)) {
+      if (!supabaseUrl || !serviceRoleKey) {
+        res.status(503).json({ error: "Omni workspace storage is misconfigured." });
+        return;
+      }
+      const workspace = await readOmniWorkspaceState(process.env, user.sub);
+      if (!workspace.ok) {
+        res.status(503).json({ error: "Omni workspace storage is temporarily unavailable." });
+        return;
+      }
+      res.json({ profile, ...workspace.data, workspaceSource: "supabase" });
+      return;
+    }
+
     res.json({
       profile,
       projects: store.projects[key] ?? [],
       chats: store.chats[key] ?? [],
       library: store.library[key] ?? [],
       settings: store.settings[key] ?? null,
+      workspaceSource: "local-store",
     });
   });
 
@@ -1523,53 +1545,129 @@ async function startServer() {
   });
 
   app.put("/api/state/chats", async (req, res) => {
-    const store = readStore();
     const { user } = await verifyRequestAuth(req);
-    const key = user?.sub ?? "__guest__";
-    if (Array.isArray(req.body?.chats)) {
-      store.chats[key] = req.body.chats.slice(0, 120);
-      writeStore(store);
+    if (!Array.isArray(req.body?.chats)) {
+      res.status(400).json({ error: "Chats must be an array." });
+      return;
     }
-    res.json({ ok: true });
+    const chats = req.body.chats.slice(0, 120);
+    if (user) {
+      const supabaseUrl = (process.env.SUPABASE_URL || "").trim();
+      const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+      if (supabaseUrl || serviceRoleKey) {
+        if (!supabaseUrl || !serviceRoleKey) {
+          res.status(503).json({ error: "Omni workspace storage is misconfigured." });
+          return;
+        }
+        const result = await writeOmniWorkspacePart(process.env, user.sub, "chats", chats);
+        if (!result.ok) {
+          res.status(503).json({ error: "Omni workspace storage is temporarily unavailable." });
+          return;
+        }
+        res.json({ ok: true, workspaceSource: "supabase" });
+        return;
+      }
+    }
+    const store = readStore();
+    const key = user?.sub ?? "__guest__";
+    store.chats[key] = chats;
+    writeStore(store);
+    res.json({ ok: true, workspaceSource: "local-store" });
   });
 
   app.put("/api/state/projects", async (req, res) => {
-    const store = readStore();
     const { user } = await verifyRequestAuth(req);
     if (!user) {
       res.status(401).json({ error: "Please sign in with Google." });
       return;
     }
-    if (Array.isArray(req.body?.projects)) {
-      store.projects[user.sub] = req.body.projects.slice(0, 60);
-      writeStore(store);
+    if (!Array.isArray(req.body?.projects)) {
+      res.status(400).json({ error: "Projects must be an array." });
+      return;
     }
-    res.json({ ok: true });
+    const projects = req.body.projects.slice(0, 60);
+    const supabaseUrl = (process.env.SUPABASE_URL || "").trim();
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    if (supabaseUrl || serviceRoleKey) {
+      if (!supabaseUrl || !serviceRoleKey) {
+        res.status(503).json({ error: "Omni workspace storage is misconfigured." });
+        return;
+      }
+      const result = await writeOmniWorkspacePart(process.env, user.sub, "projects", projects);
+      if (!result.ok) {
+        res.status(503).json({ error: "Omni workspace storage is temporarily unavailable." });
+        return;
+      }
+      res.json({ ok: true, workspaceSource: "supabase" });
+      return;
+    }
+    const store = readStore();
+    store.projects[user.sub] = projects;
+    writeStore(store);
+    res.json({ ok: true, workspaceSource: "local-store" });
   });
 
   app.put("/api/state/library", async (req, res) => {
-    const store = readStore();
     const { user } = await verifyRequestAuth(req);
     if (!user) {
       res.status(401).json({ error: "Please sign in with Google." });
       return;
     }
-    if (Array.isArray(req.body?.library)) {
-      store.library[user.sub] = req.body.library.slice(0, 80);
-      writeStore(store);
+    if (!Array.isArray(req.body?.library)) {
+      res.status(400).json({ error: "Library must be an array." });
+      return;
     }
-    res.json({ ok: true });
+    const library = req.body.library.slice(0, 80);
+    const supabaseUrl = (process.env.SUPABASE_URL || "").trim();
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    if (supabaseUrl || serviceRoleKey) {
+      if (!supabaseUrl || !serviceRoleKey) {
+        res.status(503).json({ error: "Omni workspace storage is misconfigured." });
+        return;
+      }
+      const result = await writeOmniWorkspacePart(process.env, user.sub, "library", library);
+      if (!result.ok) {
+        res.status(503).json({ error: "Omni workspace storage is temporarily unavailable." });
+        return;
+      }
+      res.json({ ok: true, workspaceSource: "supabase" });
+      return;
+    }
+    const store = readStore();
+    store.library[user.sub] = library;
+    writeStore(store);
+    res.json({ ok: true, workspaceSource: "local-store" });
   });
 
   app.put("/api/state/settings", async (req, res) => {
-    const store = readStore();
     const { user } = await verifyRequestAuth(req);
-    const key = user?.sub ?? "__guest__";
-    if (req.body?.settings && typeof req.body.settings === "object") {
-      store.settings[key] = req.body.settings;
-      writeStore(store);
+    const settings = req.body?.settings;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+      res.status(400).json({ error: "Settings must be a JSON object." });
+      return;
     }
-    res.json({ ok: true });
+    if (user) {
+      const supabaseUrl = (process.env.SUPABASE_URL || "").trim();
+      const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+      if (supabaseUrl || serviceRoleKey) {
+        if (!supabaseUrl || !serviceRoleKey) {
+          res.status(503).json({ error: "Omni workspace storage is misconfigured." });
+          return;
+        }
+        const result = await writeOmniWorkspacePart(process.env, user.sub, "settings", settings);
+        if (!result.ok) {
+          res.status(503).json({ error: "Omni workspace storage is temporarily unavailable." });
+          return;
+        }
+        res.json({ ok: true, workspaceSource: "supabase" });
+        return;
+      }
+    }
+    const store = readStore();
+    const key = user?.sub ?? "__guest__";
+    store.settings[key] = settings;
+    writeStore(store);
+    res.json({ ok: true, workspaceSource: "local-store" });
   });
 
   // --- Share link APIs ---
