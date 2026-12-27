@@ -186,6 +186,11 @@ export function ImagesView({
         onRequireAuth(String(data?.error || data?.message || "Please sign in with Google to create or edit images."));
         return;
       }
+      if (data?.providerQuotaLimited) {
+        setNotice(String(data?.error || "Gemini image service is temporarily unavailable. Please try again later."));
+        setCanRetry(false);
+        return;
+      }
       if (resp.status === 429 || data?.imageLimited) {
         if (data?.allowance && typeof data.allowance === "object") {
           onAllowanceUpdated?.(data.allowance as StreamAllowanceSnapshot);
