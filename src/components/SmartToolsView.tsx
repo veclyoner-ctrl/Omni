@@ -404,7 +404,7 @@ export function SmartToolsView({
         )}
 
         {/* In-Browser Video Studio */}
-        {active === "video" && <VideoStudio authToken={idToken} onAllowanceUpdated={onAllowanceUpdated} initialPrompt={initialVideoPrompt} autoGenerate={Boolean(initialVideoPrompt)} onAutoGenerateHandled={onVideoPromptHandled} />}
+        {active === "video" && <VideoStudio authToken={idToken} onAllowanceUpdated={onAllowanceUpdated} initialPrompt={initialVideoPrompt} onAutoGenerateHandled={onVideoPromptHandled} />}
 
         {/* BMI */}
         {active === "bmi" && (
