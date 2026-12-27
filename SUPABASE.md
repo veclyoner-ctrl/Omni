@@ -19,6 +19,7 @@ Omni uses one authoritative Supabase project for profile records and initial all
 - Express workspace data is keyed by the verified subject. Legacy email-keyed data is moved only when the existing stored profile's ID proves it belongs to the same Google subject; email equality alone never merges accounts.
 - The current Google ID token is **not** a Supabase Auth access token. The current application does not create a Supabase Auth session; server-side profile and initial-allowance provisioning uses the service-role RPC. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser.
 - **Quota enforcement limitation:** the database has an atomic `consume_omni_allowance` RPC, but the current browser flow decrements localStorage and the runtime does not call that RPC for each chat/image/video request. Thus the database is not yet the authoritative per-request quota gate, and client-side limits can be bypassed or differ across devices. Do not treat these limits as secure billing enforcement until the RPC is wired into every relevant server route and the client reconciles the returned balances.
+- **Credit balance limitation:** the Express credit balance is stored in `data/omni_store.json`; Cloudflare Pages returns a stateless default. The Supabase `omni_profiles.credits` column is not currently the source of truth for the app's displayed/deducted credits. API responses now label that source honestly.
 
 ## New-User Allowance Pools & 15-Hour Rolling Refill
 The intended independent pools are:
