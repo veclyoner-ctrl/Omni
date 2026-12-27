@@ -51,7 +51,7 @@ describe("Gemini image Interactions API", () => {
     const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.model, "gemini-3.1-flash-lite-image");
+    assert.equal(result.model, "gemini-3.1-flash-image");
     assert.equal(result.mimeType, "image/webp");
     assert.equal(models.length, 2);
   });
