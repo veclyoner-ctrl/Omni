@@ -353,12 +353,22 @@ export async function streamChatWithRetry(
         }
 
         // Flush trailing buffered line
+        buffer += decoder.decode();
         if (buffer.trim()) {
           const ev = parseStreamPayloadLine(buffer);
           if (ev && ev.type === "delta" && typeof ev.text === "string" && ev.text) {
             attemptText += ev.text;
             accumulated += ev.text;
             callbacks.onDelta?.(ev.text, accumulated);
+          } else if (ev && ev.type === "image" && typeof ev.dataUrl === "string" && ev.dataUrl) {
+            attemptSawImage = true;
+            receivedImage = true;
+            callbacks.onImage?.({
+              dataUrl: ev.dataUrl,
+              mimeType: typeof ev.mimeType === "string" ? ev.mimeType : undefined,
+              alt: typeof ev.alt === "string" ? ev.alt : undefined,
+              edited: Boolean(ev.edited),
+            });
           } else if (ev && ev.type === "done") {
             attemptSawTerminal = true;
             sawTerminalEvent = true;
