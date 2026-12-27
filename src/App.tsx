@@ -259,6 +259,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const [authOpen, setAuthOpen] = useState(false);
+  const [authAutoPrompt, setAuthAutoPrompt] = useState(false);
   const [authReason, setAuthReason] = useState<string | undefined>(undefined);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
@@ -531,7 +532,10 @@ export default function App() {
     }
     const timer = window.setTimeout(() => {
       clearSession();
-      showToast("Session expired. Please sign in again.");
+      setAuthReason("Your Google session needs renewal. Omni is trying to reconnect your Google account.");
+      setAuthAutoPrompt(true);
+      setAuthOpen(true);
+      showToast("Reconnecting your Google session…");
     }, Math.min(msLeft, 2147483647));
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2588,8 +2592,15 @@ export default function App() {
       <AuthModal
         open={authOpen}
         reason={authReason}
-        onClose={() => setAuthOpen(false)}
-        onSuccess={handleGoogleLogin}
+        autoPrompt={authAutoPrompt}
+        onClose={() => {
+          setAuthOpen(false);
+          setAuthAutoPrompt(false);
+        }}
+        onSuccess={async (credential) => {
+          await handleGoogleLogin(credential);
+          setAuthAutoPrompt(false);
+        }}
       />
 
       <VoiceCallModal
