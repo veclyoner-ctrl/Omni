@@ -6,7 +6,7 @@ export interface ImageLimitState {
   setAt: number;
 }
 
-export const MAX_IMAGE_COOLDOWN_MS = 15 * 60 * 60 * 1000;
+export const MAX_IMAGE_COOLDOWN_MS = 10 * 60 * 60 * 1000;
 
 const STORAGE_PREFIX = "omni_image_limit_v1:";
 
@@ -141,11 +141,11 @@ export function buildImageLimitReply(state: ImageLimitState, promptText: string)
   }
   if (lang === "roman-urdu") {
     return state.isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 15 hours) ke baad dobara koshish karein.`
+      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 10 hours) ke baad dobara koshish karein.`
       : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
   }
   return state.isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (15-hour refill cycle).`
+    ? `Your image limit is full for now — please try again around ${pillTime} (10-hour refill cycle).`
     : `Your image limit is full for now — please try again at ${pillTime}.`;
 }
 
