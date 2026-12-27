@@ -991,6 +991,17 @@ export default function App() {
         handleRequireAuth("Log in with Google first, and I will create that image/poster right away.");
         return;
       }
+      if (data?.providerQuotaLimited) {
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: String(data?.error || "Gemini image service is temporarily unavailable. Please try again later."),
+          retryImagePrompt: imgPrompt,
+          retryKind: "image",
+          showNextStepLine: false,
+        }));
+        return;
+      }
       if (resp.status === 429 || data?.imageLimited) {
         const maxUntil = Date.now() + 15 * 60 * 60 * 1000;
         const limitedUntil =
