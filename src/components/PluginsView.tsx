@@ -51,7 +51,7 @@ export function PluginsView({
         </div>
 
         <div className="mb-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-600 dark:text-zinc-400">
-          Clicking <strong>Connect</strong> opens the service&apos;s official login page in a new tab. Omni only shows <strong>Connected</strong> after a verified OAuth callback—never from clicking Connect alone.
+          These buttons open official provider pages only; they do not yet grant Omni access to those accounts. A real connection needs a provider OAuth app, callback route, requested scopes, and secure token storage. Omni never marks a provider <strong>Connected</strong> just because a login page opened.
         </div>
 
         {onOpenBrainTools && (
@@ -142,7 +142,7 @@ export function PluginsView({
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors shrink-0"
                     >
-                      <span>Connect</span>
+                      <span>Open official login</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
