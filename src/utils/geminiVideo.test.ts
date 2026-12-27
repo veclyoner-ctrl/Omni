@@ -8,16 +8,16 @@ const env = {
   SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
 };
 
-function makeStartRequest() {
+function makeStartRequest(duration = "8s", resolution = "720p") {
   return new Request("https://omni.example/api/video/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       action: "start",
       prompt: "A cinematic aerial shot of a futuristic city at sunset",
-      duration: "8s",
+      duration,
       aspectRatio: "16:9",
-      resolution: "720p",
+      resolution,
     }),
   });
 }
@@ -98,6 +98,28 @@ describe("Gemini Omni video generation", () => {
     assert.equal(providerCalls, 2);
   });
 
+  it("accepts the supported 3-second 360p video configuration", async () => {
+    let captured: Record<string, unknown> = {};
+    const response = await handleGeminiVideoRequest(
+      makeStartRequest("3s", "360p"),
+      env,
+      "google-user-1",
+      (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        captured = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify({ id: "interaction-360p", status: "in_progress" }), { status: 200 });
+      }) as typeof fetch,
+      makeSupabaseFetch(),
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(captured["response_format"], {
+      type: "video",
+      delivery: "inline",
+      duration: "3s",
+      resolution: "360p",
+      aspect_ratio: "16:9",
+    });
+  });
+
   it("refunds the Omni video reservation when Gemini returns a provider quota error", async () => {
     let refundCalls = 0;
     const response = await handleGeminiVideoRequest(
@@ -113,6 +135,38 @@ describe("Gemini Omni video generation", () => {
     assert.equal(response.status, 429);
     assert.equal(body.providerQuotaLimited, true);
     assert.equal(body.creditRefunded, true);
+    assert.equal(refundCalls, 1);
+  });
+
+  it("refunds a background video job that fails because the provider quota is full", async () => {
+    let refundCalls = 0;
+    const start = await handleGeminiVideoRequest(
+      makeStartRequest(),
+      env,
+      "google-user-1",
+      (async () => new Response(JSON.stringify({ id: "interaction-quota", status: "in_progress" }), { status: 200 })) as typeof fetch,
+      makeSupabaseFetch(() => { refundCalls++; }),
+    );
+    const startBody = await start.json() as { jobToken?: string };
+    const poll = await handleGeminiVideoRequest(
+      new Request("https://omni.example/api/video/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "poll", jobToken: startBody.jobToken }),
+      }),
+      env,
+      "google-user-1",
+      (async () => new Response(JSON.stringify({
+        id: "interaction-quota",
+        status: "failed",
+        errors: [{ code: "RESOURCE_EXHAUSTED", message: "Daily quota exceeded" }],
+      }), { status: 200 })) as typeof fetch,
+      makeSupabaseFetch(() => { refundCalls++; }),
+    );
+    const body = await poll.json() as { error?: string; failed?: boolean };
+    assert.equal(poll.status, 502);
+    assert.equal(body.failed, true);
+    assert.match(body.error || "", /quota is temporarily full/i);
     assert.equal(refundCalls, 1);
   });
 
