@@ -343,6 +343,185 @@ describe("Text/challenge classification & logged-out non-gating", () => {
   });
 });
 
+describe("Cloudflare Pages chat image allowance accounting", () => {
+  const makeImageRequest = () =>
+    new Request("https://example.com/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer test-google-token",
+      },
+      body: JSON.stringify({ prompt: "create a poster for a coffee shop" }),
+    });
+
+  const validGoogleTokenInfo = () => ({
+    iss: "https://accounts.google.com",
+    aud: "test-client.apps.googleusercontent.com",
+    sub: "google-user-123",
+    email: "user@example.com",
+    email_verified: true,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  });
+
+  it("reserves an image allowance and returns the updated balance with the generated image", async () => {
+    const originalFetch = globalThis.fetch;
+    let providerCalls = 0;
+    let reserveCalls = 0;
+    let refundCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("https://oauth2.googleapis.com/tokeninfo")) {
+        return new Response(JSON.stringify(validGoogleTokenInfo()), { status: 200 });
+      }
+      if (url.endsWith("/rpc/consume_omni_allowance")) {
+        reserveCalls++;
+        return new Response(JSON.stringify([{
+          allowed: true,
+          images_remaining: 9,
+          images_limit: 10,
+          next_refill_at: "2026-12-27T21:00:00.000Z",
+        }]), { status: 200 });
+      }
+      if (url.endsWith("/rpc/refund_omni_allowance")) {
+        refundCalls++;
+        return new Response("true", { status: 200 });
+      }
+      throw new Error("Unexpected global fetch: " + url);
+    }) as typeof fetch;
+
+    try {
+      const response = await chatOnRequestPost(
+        {
+          request: makeImageRequest(),
+          env: {
+            GEMINI_API_KEY: "test-gemini-key",
+            GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+            SUPABASE_URL: "https://supabase.example",
+            SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
+          },
+        },
+        {
+          fetchFn: (async () => {
+            providerCalls++;
+            return new Response(JSON.stringify({
+              candidates: [{
+                content: {
+                  parts: [{ inlineData: { mimeType: "image/png", data: "aGVsbG8=" } }],
+                },
+              }],
+            }), { status: 200 });
+          }) as typeof fetch,
+        }
+      );
+      const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+      const imageEvent = events.find((event) => event.type === "image");
+      const doneEvent = events.find((event) => event.type === "done");
+      assert.equal(reserveCalls, 1);
+      assert.equal(providerCalls, 1);
+      assert.equal(refundCalls, 0);
+      assert.ok(imageEvent?.dataUrl?.startsWith("data:image/png;base64,"));
+      assert.equal(doneEvent?.allowance?.pool, "images");
+      assert.equal(doneEvent?.allowance?.remaining, 9);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("refunds the reserved image allowance when every provider returns no image", async () => {
+    const originalFetch = globalThis.fetch;
+    let refundCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("https://oauth2.googleapis.com/tokeninfo")) {
+        return new Response(JSON.stringify(validGoogleTokenInfo()), { status: 200 });
+      }
+      if (url.endsWith("/rpc/consume_omni_allowance")) {
+        return new Response(JSON.stringify([{
+          allowed: true,
+          images_remaining: 9,
+          images_limit: 10,
+          next_refill_at: "2026-12-27T21:00:00.000Z",
+        }]), { status: 200 });
+      }
+      if (url.endsWith("/rpc/refund_omni_allowance")) {
+        refundCalls++;
+        return new Response("true", { status: 200 });
+      }
+      throw new Error("Unexpected global fetch: " + url);
+    }) as typeof fetch;
+
+    try {
+      const response = await chatOnRequestPost(
+        {
+          request: makeImageRequest(),
+          env: {
+            GEMINI_API_KEY: "test-gemini-key",
+            GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+            SUPABASE_URL: "https://supabase.example",
+            SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
+          },
+        },
+        {
+          fetchFn: (async () => new Response(JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "I could not render an image." }] } }],
+          }), { status: 200 })) as typeof fetch,
+        }
+      );
+      const body = await response.text();
+      assert.equal(refundCalls, 1);
+      assert.ok(body.includes("Image generation"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("does not call the image provider when the authoritative image allowance is exhausted", async () => {
+    const originalFetch = globalThis.fetch;
+    let providerCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("https://oauth2.googleapis.com/tokeninfo")) {
+        return new Response(JSON.stringify(validGoogleTokenInfo()), { status: 200 });
+      }
+      if (url.endsWith("/rpc/consume_omni_allowance")) {
+        return new Response(JSON.stringify([{
+          allowed: false,
+          images_remaining: 0,
+          images_limit: 10,
+          next_refill_at: "2026-12-27T21:00:00.000Z",
+        }]), { status: 200 });
+      }
+      throw new Error("Unexpected global fetch: " + url);
+    }) as typeof fetch;
+
+    try {
+      const response = await chatOnRequestPost(
+        {
+          request: makeImageRequest(),
+          env: {
+            GEMINI_API_KEY: "test-gemini-key",
+            GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+            SUPABASE_URL: "https://supabase.example",
+            SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
+          },
+        },
+        {
+          fetchFn: (async () => {
+            providerCalls++;
+            return new Response("{}", { status: 500 });
+          }) as typeof fetch,
+        }
+      );
+      const body = await response.text();
+      assert.equal(providerCalls, 0);
+      assert.ok(body.includes('"type":"quota_exceeded"'));
+      assert.ok(body.includes('"remaining":0'));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
 describe("Timer pill scoping & independent chat allowance", () => {
   it("never surfaces stale or exhausted image/video timers in plain text chat or while streaming", () => {
     const now = 1_700_000_000_000;
