@@ -11,9 +11,8 @@ export type CloudVoiceName = "Kore" | "Charon" | "Leda";
 
 export const MAX_CLOUD_TTS_CHARS = 1200;
 export const GEMINI_TTS_MODELS = [
-  "gemini-2.5-flash-preview-tts",
-  "gemini-3.8-flash-lite-tts",
   "gemini-3.8-flash-tts",
+  "gemini-3.8-flash-lite-tts",
 ] as const;
 
 function getCorsHeaders(request: Request): Record<string, string> {
@@ -290,7 +289,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
           lastStatus = resp.status;
           lastErrText = await resp.text().catch(() => "");
           console.error(`[omni/tts] model=${ttsModel} status=${resp.status}`);
-          if (resp.status >= 500 || resp.status === 429 || resp.status === 408) {
+          if (resp.status >= 500 || resp.status === 429 || resp.status === 408 || resp.status === 404) {
             continue;
           }
           break;

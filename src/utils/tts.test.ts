@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { DEFAULT_SETTINGS } from "../types.ts";
 import {
   buildCloudTtsPrompt,
+  GEMINI_TTS_MODELS,
   cleanTextForCloudTts,
   isWavBytes,
   mapCloudTtsVoice,
@@ -30,6 +31,8 @@ import {
 } from "./tts.ts";
 
 async function runTtsTests() {
+  assert.deepEqual(GEMINI_TTS_MODELS, ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]);
+
   // 1. Default settings & natural warm Urdu pace (0.9x default, English 1.0x)
   assert.equal(DEFAULT_SETTINGS.voiceLang, "auto");
   assert.equal(DEFAULT_SETTINGS.voiceRate, 0.9);
