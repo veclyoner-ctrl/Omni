@@ -1445,7 +1445,7 @@ export default function App() {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
-        content: "Starting your AI video generation in Omni Video Studio...",
+        content: "I opened Video Studio and filled in your prompt. Review the Google API cost note and tap **Generate video** when you are ready.",
         videoTool: true,
         showNextStepLine: false,
       }));
