@@ -157,19 +157,18 @@ function buildImageLimitMsg(promptText: string, limitedUntil: number, isEstimate
   });
   if (/[\u0600-\u06FF]/.test(promptText)) {
     return isEstimated
-      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (زیادہ سے زیادہ 15 گھنٹے) کے بعد دوبارہ کوشش کریں۔`
-      : `ابھی امیج کی حد مکمل ہے — برائے مہربانی ${pillTime} کے بعد دوبارہ کوشش کریں۔`;
+      ? \`Gemini کی امیج سروس اس وقت عارضی طور پر مصروف ہے — براہِ کرم تقریباً \${pillTime} پر دوبارہ کوشش کریں۔\`
+      : \`Gemini کی امیج سروس اس وقت دستیاب نہیں — براہِ کرم \${pillTime} پر دوبارہ کوشش کریں۔\`;
   }
   if (/\b(banao|bnao|tasveer|tasweer|lagao|hatao|badlo|krni|hy|mene|mje|mujhe)\b/i.test(promptText)) {
     return isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 15 hours) ke baad dobara koshish karein.`
-      : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
+      ? \`Gemini ki image service filhal busy hai — taqreeban \${pillTime} par dobara koshish karein.\`
+      : \`Gemini ki image service filhal available nahi — \${pillTime} par dobara koshish karein.\`;
   }
   return isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (15-hour refill cycle).`
-    : `Your image limit is full for now — please try again at ${pillTime}.`;
+    ? \`Gemini image service is temporarily busy — please try again around \${pillTime}.\`
+    : \`Gemini image service is temporarily unavailable — please try again at \${pillTime}.\`;
 }
-
 async function verifyGoogleIdToken(request: Request, env: Env): Promise<string | null> {
   const expectedClientId = (env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID || "").trim();
   const authHeader = request.headers.get("Authorization") || "";
@@ -325,6 +324,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       {
         error: limitMsg,
         imageLimited: true,
+        providerQuotaLimited: true,
         limitedUntil,
         isEstimated,
         retryAfterSec: Math.ceil(retryAfterMs / 1000),
