@@ -152,7 +152,7 @@ export function buildImageLimitReply(state: ImageLimitState, promptText: string)
 function normalizeMediaText(text: string): string {
   return (text || "")
     .toLowerCase()
-    .replace(/[^\w\s'-]/g, " ")
+    .replace(/[^\p{L}\p{N}\s'-]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -356,6 +356,21 @@ export function isImageCreateIntent(text: string): boolean {
       /\b(banao|bnao|bana\s*do|bana\s*de|bana\s*dein|bana\s*ke\s*do|bna\s*k\s*do|banado|banade|bnado|bna\s*do|banwao|banwa\s*do|tayar\s*karo|taiyar\s*karo|ready\s*karo|generate\s*karo|create\s*karo|design\s*karo|make\s*karo|draw\s*karo)\b/i.test(
         n
       );
+    // Common direct requests in Roman Urdu and English, including "poster chahiye"
+    // and "image bana kar de do". Keep these explicit so ordinary writing requests
+    // continue to route to text chat.
+    const directNeedRequest =
+      /\b(?:i\s+want|i\s+need|make\s+me|please\s+make|please\s+create|can\s+you\s+(?:make|create|design)|generate\s+me)\s+(?:a|an|the|my|one)?\s*(?:[a-z0-9'-]+\s+){0,4}(?:image|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper|illustration)\b/i.test(n) ||
+      /\b(?:mujhe|mere\s+liye|humein|hamare\s+liye)\s+(?:ek\s+|aik\s+)?(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|bana|bna|banwa)\b/i.test(n) ||
+      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper)\b.*\b(?:chahiye|chaheye|chahie)\b/i.test(n) ||
+      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper)\s+(?:bana|bna)(?:\s+(?:kar|ke))?\s+(?:do|de|dein|den|dijiye)\b/i.test(n) ||
+      (/(?:مجھے|میرے لیے|ہمیں)/.test(clause) &&
+        /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|فلائر|وال پیپر)/.test(clause) &&
+        /(چاہیے|چاہیئے|بنا کر دیں|بنا دیں|بنا دو|تیار کر دیں|تیار کرو)/.test(clause));
+    if (directNeedRequest && !hasTextMathCodeOrChallengeSignal(clause)) {
+      return true;
+    }
+
     if (hasStrongMediaNoun && hasMakeVerbRu && !hasTextMathCodeOrChallengeSignal(clause)) {
       return true;
     }
