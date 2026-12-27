@@ -1823,9 +1823,13 @@ async function startServer() {
         const message = imageAllowanceResult.reason === "exhausted"
           ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
           : "Omni could not verify your image allowance right now. Please try again shortly.";
-        const allowance = imageAllowanceResult.reason === "exhausted" ? imageAllowanceResult.allowance : undefined;
-        sendEvent({ type: "quota_exceeded", pool: "images", message, text: message, allowance });
-        sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0, allowance });
+        if (imageAllowanceResult.reason === "exhausted") {
+          sendEvent({ type: "quota_exceeded", pool: "images", allowance: imageAllowanceResult.allowance });
+          sendEvent({ type: "done", text: "", showNextStepLine: false, creditDeducted: 0, allowance: imageAllowanceResult.allowance });
+        } else {
+          sendEvent({ type: "quota_unavailable", pool: "images", message });
+          sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
+        }
         res.end();
         return;
       }
@@ -1959,9 +1963,13 @@ async function startServer() {
         const message = chatAllowanceResult.reason === "exhausted"
           ? "Your chat allowance is exhausted. It will refill on your next 15-hour cycle."
           : "Omni could not verify your chat allowance right now. Please try again shortly.";
-        const allowance = chatAllowanceResult.reason === "exhausted" ? chatAllowanceResult.allowance : undefined;
-        sendEvent({ type: "quota_exceeded", pool: "chat", message, text: message, allowance });
-        sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0, allowance });
+        if (chatAllowanceResult.reason === "exhausted") {
+          sendEvent({ type: "quota_exceeded", pool: "chat", allowance: chatAllowanceResult.allowance });
+          sendEvent({ type: "done", text: "", showNextStepLine: false, creditDeducted: 0, allowance: chatAllowanceResult.allowance });
+        } else {
+          sendEvent({ type: "quota_unavailable", pool: "chat", message });
+          sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
+        }
         res.end();
         return;
       }
