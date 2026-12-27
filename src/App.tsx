@@ -1085,7 +1085,7 @@ export default function App() {
         return;
       }
       if (resp.status === 429 || data?.imageLimited) {
-        const maxUntil = Date.now() + 15 * 60 * 60 * 1000;
+        const maxUntil = Date.now() + 10 * 60 * 60 * 1000;
         const limitedUntil =
           typeof data?.limitedUntil === "number" && Number.isFinite(data.limitedUntil)
             ? Math.min(data.limitedUntil, maxUntil)
