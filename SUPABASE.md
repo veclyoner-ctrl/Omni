@@ -1,15 +1,22 @@
 # Supabase Architecture & 15-Hour Allowance Pools Guide
 
 ## Honest Audit Status
-- **Configured Supabase projects in this repository right now: `0`.**
-- `@supabase/supabase-js` is not installed, and no live Supabase project URL, anon key, or service role key is present.
-- Google Sign-In verifies Google ID tokens server-side via `oauth2.googleapis.com/tokeninfo` in both `functions/api/auth/google.ts` (Cloudflare Pages) and `server.ts` (Express).
-- Without Supabase configured:
-  - **Express (`server.ts`)** tracks allowances and idempotent signup grants inside local disk file `data/omni_store.json` (`source: "local-store"`).
-  - **Cloudflare Pages (`functions/api/auth/google.ts`)** returns the initial allowance pools (`source: "guest-local"`), enforced gracefully client-side via `localStorage` until `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are configured for persistent cross-device enforcement.
+- **One live authoritative Supabase project is connected:** `Omni` (region `ap-northeast-1`, currently `ACTIVE_HEALTHY`).
+- The repository intentionally contains no live Supabase URL or service-role secret. The server uses the Supabase REST RPC endpoint directly; `@supabase/supabase-js` is not required for this server-only flow.
+- Google Sign-In is verified server-side through `oauth2.googleapis.com/tokeninfo` in both `functions/api/auth/google.ts` (Cloudflare Pages) and `server.ts` (Express).
+- Both server paths use the verified Google OIDC `sub` as the canonical Omni profile and workspace key. Email is profile metadata, not the identity key.
+- When `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are configured, successful sign-in synchronizes the profile and allowance pools through `ensure_new_user_allowances`. If either setting is partially configured or the RPC fails, sign-in fails closed with HTTP 503 instead of silently creating a guest/local identity.
+- If neither Supabase setting is configured, Express uses `data/omni_store.json` and Cloudflare Pages uses guest-local allowances. These are development/fallback modes, not cross-device persistence.
 
 ## Why One Authoritative Project (No "Double Supabase" Illusion)
 Omni uses **one single authoritative Supabase project** for profiles, allowance pools, and refill timestamps. A second Supabase project does **not** double allowances or safely merge balances.
+
+## Canonical User / Profile Identity
+- Canonical identity: the verified Google OIDC `sub` claim. Do not key accounts by email, because email can change and is not the provider's stable subject identifier.
+- `public.omni_profiles.user_id` remains the canonical Omni account key and matches the Google `sub`.
+- Migration `supabase/migrations/20261227000100_omni_google_identity_linking.sql` adds explicit `identity_provider`, generated `provider_subject`, `email_verified`, and `last_seen_at` fields, plus a unique provider/subject index and an activity timestamp trigger. Existing profile IDs and related allowance/ledger rows are preserved.
+- Express workspace data is keyed by the verified subject. Legacy email-keyed data is moved only when the existing stored profile's ID matches that same Google subject; email equality alone never merges accounts.
+- The current Google ID token is **not** a Supabase Auth access token. Profile and allowance writes therefore remain server-side through the service-role RPC. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser. Existing RLS policies are defense-in-depth for Supabase-authenticated requests; they do not turn a Google ID token into a Supabase Auth session.
 
 ## New-User Allowance Pools & 15-Hour Rolling Refill
 Every genuinely new user receives these **independent pools** on first login:
