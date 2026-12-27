@@ -1823,8 +1823,9 @@ async function startServer() {
         const message = imageAllowanceResult.reason === "exhausted"
           ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
           : "Omni could not verify your image allowance right now. Please try again shortly.";
-        sendEvent({ type: "quota_exceeded", pool: "images", message, text: message });
-        sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
+        const allowance = imageAllowanceResult.reason === "exhausted" ? imageAllowanceResult.allowance : undefined;
+        sendEvent({ type: "quota_exceeded", pool: "images", message, text: message, allowance });
+        sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0, allowance });
         res.end();
         return;
       }
@@ -1880,6 +1881,12 @@ async function startServer() {
           text: caption,
           showNextStepLine: false,
           creditDeducted: 0,
+          allowance: {
+            pool: "images",
+            remaining: imageReservation.remaining,
+            limit: imageReservation.limit,
+            nextRefillAt: imageReservation.nextRefillAt,
+          },
         });
       } else if (result.quotaHit && result.retryAfterMs) {
         const limitedUntil = Date.now() + result.retryAfterMs;
@@ -1952,8 +1959,9 @@ async function startServer() {
         const message = chatAllowanceResult.reason === "exhausted"
           ? "Your chat allowance is exhausted. It will refill on your next 15-hour cycle."
           : "Omni could not verify your chat allowance right now. Please try again shortly.";
-        sendEvent({ type: "quota_exceeded", pool: "chat", message, text: message });
-        sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
+        const allowance = chatAllowanceResult.reason === "exhausted" ? chatAllowanceResult.allowance : undefined;
+        sendEvent({ type: "quota_exceeded", pool: "chat", message, text: message, allowance });
+        sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0, allowance });
         res.end();
         return;
       }
@@ -2024,6 +2032,12 @@ async function startServer() {
             showNextStepLine: false,
             creditDeducted: 5,
             credits: newCredits,
+            allowance: chatReservation ? {
+              pool: "chat",
+              remaining: chatReservation.remaining,
+              limit: chatReservation.limit,
+              nextRefillAt: chatReservation.nextRefillAt,
+            } : undefined,
           });
           res.end();
           return;
@@ -2208,6 +2222,12 @@ async function startServer() {
             showNextStepLine: false,
             creditDeducted: credited ? 5 : 0,
             credits: newCredits,
+            allowance: chatReservation ? {
+              pool: "chat",
+              remaining: chatReservation.remaining,
+              limit: chatReservation.limit,
+              nextRefillAt: chatReservation.nextRefillAt,
+            } : undefined,
             ...(guardedMaps.flaggedPhrases.length > 0
               ? { epistemicFlags: guardedMaps.flaggedPhrases }
               : {}),
@@ -2558,6 +2578,12 @@ async function startServer() {
           showNextStepLine: false,
           creditDeducted: cost,
           credits: newCredits,
+          allowance: chatReservation ? {
+            pool: "chat",
+            remaining: chatReservation.remaining,
+            limit: chatReservation.limit,
+            nextRefillAt: chatReservation.nextRefillAt,
+          } : undefined,
           ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
           ...(finalTrunc.truncated
             ? {
