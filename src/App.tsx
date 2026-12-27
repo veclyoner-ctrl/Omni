@@ -501,6 +501,9 @@ export default function App() {
     if (!idToken || !sessionExpiresAt) return null;
     if (sessionExpiresAt <= Date.now()) {
       clearSession();
+      setAuthReason("Your Google session needs renewal. Omni is trying to reconnect your Google account.");
+      setAuthAutoPrompt(true);
+      setAuthOpen(true);
       return null;
     }
     return idToken;
