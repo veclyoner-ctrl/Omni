@@ -272,3 +272,156 @@ test("flags done.truncated=true when MAX_TOKENS persists after automatic continu
   assert.equal(result.finishReason, "MAX_TOKENS");
 });
 
+
+
+test("authenticated Cloudflare Pages chat reserves one server-side chat allowance", async () => {
+  const originalFetch = globalThis.fetch;
+  const rpcCalls: Array<{ name: string; body: Record<string, unknown> }> = [];
+  let modelCalls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    assert.match(url, /oauth2\.googleapis\.com\/tokeninfo/);
+    return new Response(JSON.stringify({
+      iss: "https://accounts.google.com",
+      aud: "omni-test-client",
+      email_verified: true,
+      exp: String(Math.floor(Date.now() / 1000) + 3600),
+      sub: "google-subject-123",
+      email: "user@example.test",
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const env = {
+      GEMINI_API_KEY: "test-gemini-key",
+      GOOGLE_CLIENT_ID: "omni-test-client",
+      SUPABASE_URL: "https://supabase.test",
+      SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
+    };
+    const upstreamFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/rest/v1/rpc/")) {
+        const name = url.split("/").pop() || "";
+        const body = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
+        rpcCalls.push({ name, body });
+        return new Response(JSON.stringify([{
+          allowed: true,
+          images_remaining: 30,
+          images_limit: 30,
+          video_remaining: 4,
+          video_limit: 4,
+          chat_remaining: 199,
+          chat_limit: 200,
+          next_refill_at: new Date(Date.now() + 10 * 60 * 60 * 1000).toISOString(),
+        }]), { status: 200 });
+      }
+      modelCalls += 1;
+      const sse = "data: " + JSON.stringify({
+        candidates: [{
+          content: { parts: [{ text: "Air molecules scatter shorter blue wavelengths more strongly, so the sky appears blue." }] },
+          finishReason: "STOP",
+        }],
+      }) + "\n\n";
+      return new Response(sse, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    };
+    const request = new Request("https://omni.test/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer valid-test-id-token",
+      },
+      body: JSON.stringify({ prompt: "Explain why the sky is blue in two sentences." }),
+    });
+    const response = await onRequestPost({ request, env }, {
+      fetchFn: upstreamFetch,
+      sleepFn: async () => {},
+      attemptTimeoutMs: 5000,
+    });
+    const raw = await response.text();
+    const events = raw.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+    const done = events.find((event) => event.type === "done");
+
+    assert.equal(response.status, 200);
+    assert.equal(rpcCalls.length, 1);
+    assert.equal(rpcCalls[0].name, "consume_omni_allowance");
+    assert.equal(rpcCalls[0].body.p_user_id, "google-subject-123");
+    assert.equal(rpcCalls[0].body.p_pool, "chat");
+    assert.equal(rpcCalls[0].body.p_amount, 1);
+    assert.equal(modelCalls, 1);
+    assert.equal((done?.allowance as Record<string, unknown>)?.remaining, 199);
+    assert.match(String(done?.text), /blue wavelengths/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("authenticated Pages chat refunds its reservation when every Gemini attempt fails", async () => {
+  const originalFetch = globalThis.fetch;
+  const rpcCalls: Array<{ name: string; body: Record<string, unknown> }> = [];
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    iss: "https://accounts.google.com",
+    aud: "omni-test-client",
+    email_verified: true,
+    exp: String(Math.floor(Date.now() / 1000) + 3600),
+    sub: "google-subject-refund",
+    email: "user@example.test",
+  }), { status: 200 })) as typeof fetch;
+
+  try {
+    const env = {
+      GEMINI_API_KEY: "test-gemini-key",
+      GOOGLE_CLIENT_ID: "omni-test-client",
+      SUPABASE_URL: "https://supabase.test",
+      SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
+    };
+    const upstreamFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/rest/v1/rpc/")) {
+        const name = url.split("/").pop() || "";
+        const body = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
+        rpcCalls.push({ name, body });
+        if (name === "refund_omni_allowance") return new Response("true", { status: 200 });
+        return new Response(JSON.stringify([{
+          allowed: true,
+          images_remaining: 30,
+          images_limit: 30,
+          video_remaining: 4,
+          video_limit: 4,
+          chat_remaining: 199,
+          chat_limit: 200,
+          next_refill_at: new Date(Date.now() + 10 * 60 * 60 * 1000).toISOString(),
+        }]), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: { status: "UNAVAILABLE" } }), { status: 503 });
+    };
+    const request = new Request("https://omni.test/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer valid-test-id-token",
+      },
+      body: JSON.stringify({ prompt: "Explain the difference between weather and climate." }),
+    });
+    const response = await onRequestPost({ request, env }, {
+      fetchFn: upstreamFetch,
+      sleepFn: async () => {},
+      attemptTimeoutMs: 1000,
+    });
+    await response.text();
+
+    const debit = rpcCalls.find((call) => call.name === "consume_omni_allowance");
+    const refund = rpcCalls.find((call) => call.name === "refund_omni_allowance");
+    assert.ok(debit);
+    assert.ok(refund);
+    assert.equal(debit.body.p_pool, "chat");
+    assert.equal(refund.body.p_pool, "chat");
+    assert.equal(refund.body.p_user_id, "google-subject-refund");
+    assert.equal(refund.body.p_usage_idempotency_key, debit.body.p_idempotency_key);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
