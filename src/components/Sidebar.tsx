@@ -12,6 +12,7 @@ import {
   Settings,
   LogIn,
   Download,
+  Globe,
 } from "lucide-react";
 import type { AppView, ChatThread, ProjectItem, UserAllowances, UserProfile } from "../types";
 import { shouldShowInstallOption } from "../utils/pwaInstall";
@@ -91,6 +92,7 @@ export function Sidebar({
 
   const navItems: Array<{ id: AppView; label: string; icon: React.ReactNode }> = [
     { id: "images", label: "Images", icon: <ImageIcon className="w-[18px] h-[18px]" /> },
+    { id: "websites", label: "Websites", icon: <Globe className="w-[18px] h-[18px]" /> },
     { id: "library", label: "Library", icon: <FolderOpen className="w-[18px] h-[18px]" /> },
     { id: "plugins", label: "Plugins", icon: <Blocks className="w-[18px] h-[18px]" /> },
     { id: "tools", label: "More", icon: <LayoutGrid className="w-[18px] h-[18px]" /> },

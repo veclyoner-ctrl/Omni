@@ -23,6 +23,7 @@ import type {
   ReminderItem,
   ShareSnapshot,
   UserProfile,
+  WebsiteProject,
   WorkflowTemplate,
 } from "./types";
 import { COLOR_THEMES, DEFAULT_SETTINGS, INITIAL_CREDITS } from "./types";
@@ -30,6 +31,7 @@ import { Sidebar } from "./components/Sidebar";
 import { ComposerBar } from "./components/ComposerBar";
 import { MessageList } from "./components/MessageList";
 import { ImagesView } from "./components/ImagesView";
+import { WebsiteBuilderView } from "./components/WebsiteBuilderView";
 import { LibraryView } from "./components/LibraryView";
 import { PluginsView } from "./components/PluginsView";
 import { SmartToolsView } from "./components/SmartToolsView";
@@ -263,6 +265,7 @@ export default function App() {
   );
 
   const [activeView, setActiveView] = useState<AppView>("chat");
+  const [activeWebsiteToOpen, setActiveWebsiteToOpen] = useState<WebsiteProject | null>(null);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1078,6 +1081,85 @@ export default function App() {
     });
   };
 
+  const handleUpdateWebsiteFlow = (msgId: string, nextFlow: InChatWebsiteFlow) => {
+    if (!activeChatId) return;
+    const targetChat = chats.find((c) => c.id === activeChatId);
+    if (!targetChat) return;
+    const updatedMessages = targetChat.messages.map((m) =>
+      m.id === msgId ? { ...m, websiteFlow: nextFlow } : m
+    );
+    const updatedChats = chats.map((c) =>
+      c.id === activeChatId ? { ...c, messages: updatedMessages, updatedAt: Date.now() } : c
+    );
+    setChats(updatedChats);
+    saveJson(STORAGE_KEYS.chats, updatedChats);
+  };
+
+  const handleSaveWebsiteToLibrary = (site: WebsiteProject) => {
+    const existingIndex = library.findIndex(
+      (item) => item.type === "website" && item.id === site.id
+    );
+    const newItem: LibraryItem = {
+      id: site.id,
+      type: "website",
+      title: site.plan.siteName,
+      prompt: site.prompt,
+      content: site.html,
+      website: site,
+      createdAt: site.createdAt,
+    };
+    if (existingIndex >= 0) {
+      const updated = [...library];
+      updated[existingIndex] = newItem;
+      persistLibrary(updated);
+    } else {
+      persistLibrary([newItem, ...library]);
+    }
+    showToast("Website saved to Library");
+  };
+
+  const handleSelectClarificationOption = (
+    msgId: string,
+    optionId: "poster" | "image" | "banner" | "website" | "chat"
+  ) => {
+    if (!activeChatId) return;
+    const targetChat = chats.find((c) => c.id === activeChatId);
+    if (!targetChat) return;
+    const msg = targetChat.messages.find((m) => m.id === msgId);
+    const originalPrompt = msg?.intentClarification?.originalPrompt || "Something";
+
+    const updatedMessages = targetChat.messages.map((m) =>
+      m.id === msgId
+        ? {
+            ...m,
+            intentClarification: undefined,
+            content: `You selected: **${optionId.toUpperCase()}**. Creating right away...`,
+          }
+        : m
+    );
+    const updatedChats = chats.map((c) =>
+      c.id === activeChatId ? { ...c, messages: updatedMessages, updatedAt: Date.now() } : c
+    );
+    setChats(updatedChats);
+    saveJson(STORAGE_KEYS.chats, updatedChats);
+
+    if (optionId === "chat") {
+      void handleSend(originalPrompt);
+    } else if (optionId === "website") {
+      void handleSend(`website for ${originalPrompt}`);
+    } else if (optionId === "poster") {
+      void handleSend(`poster of ${originalPrompt}`);
+    } else if (optionId === "banner") {
+      void handleSend(`banner for ${originalPrompt}`);
+    } else {
+      void handleSend(`image of ${originalPrompt}`);
+    }
+  };
+
+  const handleStartWebsiteFromResearch = (_msgId: string, _buildMode: "one-go" | "phases", topic: string) => {
+    void handleSend(`website for income project: ${topic}`);
+  };
+
   const triggerInlineImage = async (
     chatId: string,
     assistantId: string,
@@ -1533,11 +1615,137 @@ export default function App() {
       return;
     }
 
-    // Route video editing / background replacement straight to in-browser Video Studio
-    // Explicit negation / explain-only ("explain in order", "do not make video", "sirf samjhao") overrides media routing!
+    // Omni Brain Intent Router (All creation happens inline in chat)
     const explainOnly = isMediaNegationOrExplainOnly(text);
     const activeAuthToken = overrideToken ?? getValidIdToken();
     const isAuthenticated = Boolean(effectiveUser && activeAuthToken);
+
+    const omniIntent = detectOmniIntent(text, hasImgAttForBrain);
+    if (!explainOnly) {
+      if (omniIntent.kind === "unclear") {
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: "I'd love to help you build or create something! What would you like to make right here in chat?",
+          intentClarification: {
+            originalPrompt: text,
+            options: [
+              { id: "poster", label: "🎨 Poster" },
+              { id: "image", label: "🖼️ Image" },
+              { id: "banner", label: "📢 Banner" },
+              { id: "website", label: "🌐 Website" },
+              { id: "chat", label: "💬 Just Chat" },
+            ],
+          },
+          showNextStepLine: false,
+        }));
+        sendLockRef.current = false;
+        return;
+      }
+
+      if (omniIntent.kind === "income") {
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: "Researching online income project & searching Google live...",
+          content: `Researching **"${text}"** with live web search grounding...`,
+          showNextStepLine: true,
+        }));
+
+        try {
+          const res = await fetch("/api/websites/research", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(activeAuthToken ? { Authorization: `Bearer ${activeAuthToken}` } : {}),
+            },
+            body: JSON.stringify({ topic: text }),
+          });
+          const data = (await res.json().catch(() => ({}))) as { ok?: boolean; research?: WebsiteIncomeResearch };
+          const research = data.research || buildFallbackIncomeResearch(text);
+
+          updateAssistantMessage(chatId, assistantId, (m) => ({
+            ...m,
+            statusText: undefined,
+            content: `Here is the comprehensive research and market breakdown for your online income project: **${text}**`,
+            incomeResearch: research,
+            showNextStepLine: false,
+          }));
+        } catch {
+          const fallbackResearch = buildFallbackIncomeResearch(text);
+          updateAssistantMessage(chatId, assistantId, (m) => ({
+            ...m,
+            statusText: undefined,
+            content: `Here is the research breakdown for your online income project: **${text}**`,
+            incomeResearch: fallbackResearch,
+            showNextStepLine: false,
+          }));
+        }
+        sendLockRef.current = false;
+        return;
+      }
+
+      if (omniIntent.kind === "website") {
+        const category = omniIntent.category || inferCategoryFromPrompt(text);
+        const answers = applyWizardDefaults({}, text, category);
+        const spec = buildDeterministicWebsiteSpec({
+          id: `site_${Date.now().toString(36)}`,
+          category,
+          prompt: text,
+          answers,
+        });
+        const html = renderWebsiteHtml({
+          category,
+          plan: spec.plan,
+          theme: spec.theme,
+          content: spec.content,
+        });
+        const initialProj: WebsiteProject = {
+          id: spec.id,
+          category: spec.category,
+          prompt: spec.prompt,
+          answers: spec.answers,
+          plan: spec.plan,
+          theme: spec.theme,
+          content: spec.content,
+          html,
+          research: null,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: `I'm building your professional website right here in chat for **${text}**! Choose how you'd like to proceed:`,
+          websiteFlow: {
+            step: "preview",
+            category,
+            prompt: text,
+            answers: {},
+            wizardStep: 0,
+            buildMode: "one-go",
+            project: initialProj,
+          },
+          showNextStepLine: false,
+        }));
+        sendLockRef.current = false;
+        return;
+      }
+
+      if (omniIntent.kind === "image") {
+        const imgPrompt = omniIntent.cleanPrompt;
+        const ratio = omniIntent.aspectRatio || inferImageAspectRatio(imgPrompt);
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: sentAtts.length > 0 ? "Editing image..." : "Creating image...",
+          content: "",
+          showNextStepLine: false,
+        }));
+        sendLockRef.current = false;
+        void triggerInlineImage(chatId, assistantId, imgPrompt, activeAuthToken, sentAtts, effectiveUser, ratio);
+        return;
+      }
+    }
     const isVideoGenerationQuery = !explainOnly && isVideoGenerationIntent(text);
     if (isVideoGenerationQuery) {
       if (!isAuthenticated) {
@@ -2677,36 +2885,53 @@ export default function App() {
             </>
           )}
 
-          {activeView === "images" && (
-            <ImagesView
-              user={user}
-              idToken={idToken}
-              onRequireAuth={(reason) => handleRequireAuth(reason, "images")}
-              onRefreshToken={trySilentGoogleRefresh}
-              onSaveToLibrary={(item) => {
-                persistLibrary([item, ...library]);
-                showToast("Saved to Library");
-              }}
-              onImageLimitHit={(state) => persistImageLimit(state, false)}
-              onAllowanceUpdated={syncAllowanceFromServer}
-              imageLimit={imageLimit}
-              activeLimitPill={activeLimitPill}
-              onImageLimitExpired={handleImageLimitExpired}
-              onLimitPillExpired={handleLimitPillExpired}
-              onCreditsUpdated={(credits) => {
-                if (user && idToken && sessionExpiresAt > Date.now()) {
-                  persistSession({ ...user, credits }, idToken, sessionExpiresAt);
-                }
-              }}
-            />
-          )}
-
           {activeView === "library" && (
             <LibraryView
               user={user}
               items={library}
               onDelete={(id) => persistLibrary(library.filter((i) => i.id !== id))}
               onRequireAuth={(reason) => handleRequireAuth(reason, "library")}
+              onOpenWebsite={(site) => {
+                setActiveView("chat");
+                const newChatId = crypto.randomUUID();
+                const now = Date.now();
+                const userMsg: ChatMessage = {
+                  id: crypto.randomUUID(),
+                  chatId: newChatId,
+                  role: "user",
+                  content: site.prompt || site.plan.siteName,
+                  timestamp: now,
+                };
+                const assistantMsg: ChatMessage = {
+                  id: crypto.randomUUID(),
+                  chatId: newChatId,
+                  role: "assistant",
+                  content: `Here is your saved website **${site.plan.siteName}** opened directly in chat:`,
+                  websiteFlow: {
+                    step: "preview",
+                    category: site.category,
+                    prompt: site.prompt,
+                    answers: {},
+
+                    buildMode: "one-go",
+                    project: site,
+
+                  },
+                  timestamp: now + 1,
+                };
+                const newThread: ChatThread = {
+                  id: newChatId,
+                  title: site.plan.siteName.slice(0, 48),
+                  projectId: activeProjectId,
+                  createdAt: now,
+                  updatedAt: now,
+                  messages: [userMsg, assistantMsg],
+                };
+                const updatedChats = [newThread, ...chats];
+                setChats(updatedChats);
+                setActiveChatId(newChatId);
+                saveJson(STORAGE_KEYS.chats, updatedChats);
+              }}
             />
           )}
 

@@ -67,6 +67,25 @@ import {
   readOmniWorkspaceState,
   writeOmniWorkspacePart,
 } from "./functions/api/_shared/workspace.ts";
+import {
+  generateWebsiteStageWithGemini,
+  researchIncomeProjectWithGenAiSdk,
+  researchIncomeProjectWithGemini,
+} from "./functions/api/_shared/websiteBuilderBackend.ts";
+import { inferCategoryFromPrompt } from "./src/utils/websiteBuilder.ts";
+import {
+  consumeWebsiteQuotaSlot,
+  getWebsiteQuotaSnapshot,
+  normalizeStoredWebsiteQuota,
+  type StoredWebsiteQuotaRecord,
+} from "./src/utils/websiteQuota.ts";
+import type {
+  WebsiteCategoryId,
+  WebsiteIncomeResearch,
+  WebsitePhaseId,
+  WebsiteProject,
+  WebsiteWizardAnswers,
+} from "./src/types.ts";
 
 dotenv.config();
 
@@ -137,6 +156,7 @@ interface OmniStore {
   shares: Record<string, StoredShare>;
   creditGrants: Record<string, CreditGrantRecord>;
   allowances: Record<string, StoredAllowances>;
+  websiteQuotas: Record<string, StoredWebsiteQuotaRecord>;
 }
 
 const DEFAULT_STORE: OmniStore = {
@@ -148,6 +168,7 @@ const DEFAULT_STORE: OmniStore = {
   shares: {},
   creditGrants: {},
   allowances: {},
+  websiteQuotas: {},
 };
 
 function readStore(): OmniStore {
@@ -169,6 +190,7 @@ function readStore(): OmniStore {
       shares: parsed.shares ?? {},
       creditGrants: parsed.creditGrants ?? {},
       allowances: parsed.allowances ?? {},
+      websiteQuotas: parsed.websiteQuotas ?? {},
     };
   } catch {
     return structuredClone(DEFAULT_STORE);
@@ -1690,6 +1712,156 @@ async function startServer() {
     store.settings[key] = settings;
     writeStore(store);
     res.json({ ok: true, workspaceSource: "local-store" });
+  });
+
+  // --- Website Builder APIs (quota, grounded income research, phased/one-go generation) ---
+  async function loadWebsiteQuotaForReq(req: express.Request, tzOffsetMinutes?: number) {
+    const { user } = await verifyRequestAuth(req);
+    const quotaKey = user ? user.sub : `guest:${req.ip || "local"}`;
+    const store = readStore();
+    if (user && (process.env.SUPABASE_URL || "").trim() && (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim()) {
+      const ws = await readOmniWorkspaceState(process.env, user.sub);
+      if (ws.ok && ws.data.settings) {
+        const rec = normalizeStoredWebsiteQuota(
+          ws.data.settings._omniWebsiteQuota,
+          Date.now(),
+          tzOffsetMinutes
+        );
+        return { user, quotaKey, record: rec, supabaseSettings: ws.data.settings };
+      }
+    }
+    const rec = normalizeStoredWebsiteQuota(
+      store.websiteQuotas?.[quotaKey],
+      Date.now(),
+      tzOffsetMinutes
+    );
+    return { user, quotaKey, record: rec, supabaseSettings: null };
+  }
+
+  app.get("/api/websites/quota", async (req, res) => {
+    const tzParam = req.query.tzOffset;
+    const tzOffsetMinutes =
+      typeof tzParam === "string" && tzParam !== "" && Number.isFinite(Number(tzParam))
+        ? Number(tzParam)
+        : undefined;
+    const loaded = await loadWebsiteQuotaForReq(req, tzOffsetMinutes);
+    const quota = getWebsiteQuotaSnapshot(loaded.record, Date.now(), tzOffsetMinutes);
+    res.json({ quota });
+  });
+
+  app.post("/api/websites/research", async (req, res) => {
+    const topic =
+      typeof req.body?.topic === "string"
+        ? req.body.topic.trim()
+        : typeof req.body?.prompt === "string"
+        ? req.body.prompt.trim()
+        : "";
+    if (!topic) {
+      res.status(400).json({ error: "Please describe the income or online earning project idea first." });
+      return;
+    }
+
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) {
+      console.error("[omni/websites/research] Missing GEMINI_API_KEY in server environment");
+      const research = await researchIncomeProjectWithGemini(topic.slice(0, 1200), "");
+      res.json({ ok: true, research });
+      return;
+    }
+
+    const research = await researchIncomeProjectWithGenAiSdk({
+      topic: topic.slice(0, 1200),
+      apiKey,
+      client: ai as never,
+    });
+    res.json({ ok: true, research });
+  });
+
+  app.post("/api/websites/generate", async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 2000) : "";
+    const refineInstruction =
+      typeof body.refineInstruction === "string" ? body.refineInstruction.trim().slice(0, 1200) : "";
+    const rawStage = typeof body.stage === "string" ? body.stage.trim() : "full";
+    const stage: WebsitePhaseId | "full" | "refine" =
+      rawStage === "plan" ||
+      rawStage === "design" ||
+      rawStage === "content" ||
+      rawStage === "build" ||
+      rawStage === "preview" ||
+      rawStage === "refine"
+        ? rawStage
+        : "full";
+    const category = inferCategoryFromPrompt(
+      prompt,
+      typeof body.category === "string" ? (body.category as WebsiteCategoryId) : undefined
+    );
+    const siteId =
+      typeof body.siteId === "string" && body.siteId.trim()
+        ? body.siteId.trim().slice(0, 80)
+        : `site_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const tzOffsetMinutes =
+      typeof body.tzOffsetMinutes === "number" && Number.isFinite(body.tzOffsetMinutes)
+        ? body.tzOffsetMinutes
+        : undefined;
+    const isRefinement = stage === "refine" || Boolean(body.isRefinement);
+    const consumesSlotNow = !isRefinement && (stage === "full" || stage === "build");
+
+    if (!prompt && !refineInstruction && !body.existingProject) {
+      res.status(400).json({ error: "Please describe the website you want to build." });
+      return;
+    }
+
+    const loaded = await loadWebsiteQuotaForReq(req, tzOffsetMinutes);
+    let quotaSnapshot = getWebsiteQuotaSnapshot(loaded.record, Date.now(), tzOffsetMinutes);
+
+    if (consumesSlotNow) {
+      const consumed = consumeWebsiteQuotaSlot(loaded.record, {
+        siteId,
+        isRefinement: false,
+        tzOffsetMinutes,
+      });
+      if (!consumed.allowed) {
+        res.status(429).json({
+          ok: false,
+          limitReached: true,
+          quota: consumed.snapshot,
+          error: consumed.snapshot.exhaustedMessage,
+        });
+        return;
+      }
+      quotaSnapshot = consumed.snapshot;
+      if (consumed.consumed) {
+        const store = readStore();
+        if (!store.websiteQuotas) store.websiteQuotas = {};
+        store.websiteQuotas[loaded.quotaKey] = consumed.record;
+        writeStore(store);
+
+        if (loaded.user && loaded.supabaseSettings !== null) {
+          await writeOmniWorkspacePart(process.env, loaded.user.sub, "settings", {
+            ...loaded.supabaseSettings,
+            _omniWebsiteQuota: consumed.record,
+          }).catch(() => {});
+        }
+      }
+    }
+
+    const project = await generateWebsiteStageWithGemini(
+      {
+        stage,
+        category,
+        prompt: prompt || refineInstruction || "Professional custom website",
+        refineInstruction,
+        answers: (body.answers as Partial<WebsiteWizardAnswers>) || undefined,
+        research: (body.research as WebsiteIncomeResearch | null) || null,
+        existingProject: (body.existingProject as Partial<WebsiteProject>) || null,
+        siteId,
+        variantSeed: typeof body.variantSeed === "number" ? body.variantSeed : undefined,
+      },
+      (process.env.GEMINI_API_KEY || "").trim()
+    );
+
+    res.json({ ok: true, project, quota: quotaSnapshot });
   });
 
   // --- Share link APIs ---

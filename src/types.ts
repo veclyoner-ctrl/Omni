@@ -7,6 +7,7 @@ export type OmniModelId = "omni-0.1" | "omni-0.5" | "omni-1.2";
 export type AppView =
   | "chat"
   | "images"
+  | "websites"
   | "library"
   | "plugins"
   | "tools"
@@ -212,13 +213,182 @@ export interface ProjectItem {
   createdAt: number;
 }
 
+export type WebsiteCategoryId =
+  | "business"
+  | "ecommerce"
+  | "portfolio"
+  | "restaurant"
+  | "blog"
+  | "agency"
+  | "saas"
+  | "education"
+  | "health"
+  | "real-estate"
+  | "travel"
+  | "nonprofit"
+  | "income";
+
+export type WebsiteBuildMode = "one-go" | "phases";
+
+export type WebsitePhaseId = "plan" | "design" | "content" | "build" | "preview";
+
+export type WebsiteLayoutStyle =
+  | "editorial-split"
+  | "dark-atelier"
+  | "modern-bento"
+  | "classic-column"
+  | "commerce-showcase";
+
+export interface WebsiteThemeSpec {
+  id: string;
+  name: string;
+  layoutStyle: WebsiteLayoutStyle;
+  isDark: boolean;
+  displayFont: string;
+  bodyFont: string;
+  canvas: string;
+  surface: string;
+  surfaceAlt: string;
+  ink: string;
+  mutedInk: string;
+  accent: string;
+  accentInk: string;
+  border: string;
+  radiusPx: number;
+  iconSet: string[];
+}
+
+export interface WebsiteWizardAnswers {
+  siteName: string;
+  purpose: string;
+  audience: string;
+  pages: string[];
+  stylePreference: string;
+  colorPreference: string;
+  contactEmail: string;
+  contactPhone: string;
+  location: string;
+  monetization: string;
+}
+
+export interface WebsiteIncomeSource {
+  title: string;
+  url: string;
+}
+
+export interface WebsiteIncomeResearch {
+  topic: string;
+  summary: string;
+  howItEarns: string[];
+  realisticSteps: string[];
+  costsAndRisks: string[];
+  sources: WebsiteIncomeSource[];
+  groundingMode: "google-search" | "live-web-fallback" | "ai-fallback";
+  groundingLabel: string;
+  researchedAt: number;
+}
+
+export interface WebsiteSectionPlan {
+  id: string;
+  title: string;
+  goal: string;
+}
+
+export interface WebsitePlanSpec {
+  siteName: string;
+  tagline: string;
+  valueProposition: string;
+  primaryCta: string;
+  secondaryCta: string;
+  navLinks: string[];
+  sections: WebsiteSectionPlan[];
+}
+
+export interface WebsiteOfferingItem {
+  title: string;
+  description: string;
+  priceOrMeta?: string;
+  icon: string;
+}
+
+export interface WebsiteTestimonialItem {
+  quote: string;
+  author: string;
+  role: string;
+}
+
+export interface WebsitePricingTier {
+  name: string;
+  price: string;
+  audience: string;
+  features: string[];
+  highlighted?: boolean;
+}
+
+export interface WebsiteFaqItem {
+  question: string;
+  answer: string;
+}
+
+export interface WebsiteContentSpec {
+  heroEyebrow: string;
+  heroHeadline: string;
+  heroSubheadline: string;
+  aboutHeading: string;
+  aboutBody: string;
+  aboutHighlights: string[];
+  offeringsHeading: string;
+  offerings: WebsiteOfferingItem[];
+  featuresHeading: string;
+  features: WebsiteOfferingItem[];
+  testimonialsHeading: string;
+  testimonials: WebsiteTestimonialItem[];
+  pricingHeading?: string;
+  pricing?: WebsitePricingTier[];
+  faqHeading?: string;
+  faqs?: WebsiteFaqItem[];
+  contactHeading: string;
+  contactSubheading: string;
+  contactEmail: string;
+  contactPhone: string;
+  contactLocation: string;
+  footerCopyright: string;
+}
+
+export interface WebsiteProject {
+  id: string;
+  category: WebsiteCategoryId;
+  prompt: string;
+  answers: WebsiteWizardAnswers;
+  plan: WebsitePlanSpec;
+  theme: WebsiteThemeSpec;
+  content: WebsiteContentSpec;
+  heroImageDataUrl?: string;
+  html: string;
+  research?: WebsiteIncomeResearch | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WebsiteQuotaSnapshot {
+  limit: number;
+  used: number;
+  remaining: number;
+  exhausted: boolean;
+  dayKey: string;
+  resetAt: number;
+  label: string;
+  exhaustedMessage: string;
+}
+
 export interface LibraryItem {
   id: string;
   title: string;
-  type: "image" | "code" | "note";
+  type: "image" | "code" | "note" | "website";
   dataUrl?: string;
   content?: string;
   prompt?: string;
+  website?: WebsiteProject;
   createdAt: number;
 }
 

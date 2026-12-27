@@ -407,6 +407,13 @@ export function MessageList({
   voiceRate = 0.9,
   voiceRateCustomized = false,
   readOnly = false,
+  websiteQuota,
+  onUpdateWebsiteFlow,
+  onSaveWebsiteToLibrary,
+  onSelectClarificationOption,
+  onStartWebsiteFromResearch,
+  onShowToast,
+  idToken,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [lightboxImage, setLightboxImage] = useState<{

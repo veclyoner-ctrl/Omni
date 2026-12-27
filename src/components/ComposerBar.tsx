@@ -38,7 +38,7 @@ interface ComposerBarProps {
   onChangeModel: (m: OmniModelId) => void;
   voiceLang: VoiceLang;
   onOpenVoiceCall: () => void;
-  onOpenImages: () => void;
+  onOpenImages?: () => void;
   onOpenTools: () => void;
   attachments: Attachment[];
   onAddAttachments: (atts: Attachment[], charts?: DataChartSpec[]) => void;

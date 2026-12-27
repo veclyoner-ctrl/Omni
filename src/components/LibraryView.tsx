@@ -1,12 +1,13 @@
 import React, { useState } from "react";
-import { Download, Trash2, Search, Copy, Check, LogIn } from "lucide-react";
-import type { LibraryItem, UserProfile } from "../types";
+import { Download, Trash2, Search, Copy, Check, LogIn, Globe, Eye } from "lucide-react";
+import type { LibraryItem, UserProfile, WebsiteProject } from "../types";
 
 interface LibraryViewProps {
   user: UserProfile | null;
   items: LibraryItem[];
   onDelete: (id: string) => void;
   onRequireAuth: (reason: string) => void;
+  onOpenWebsite?: (site: WebsiteProject) => void;
 }
 
 export function LibraryView({
@@ -14,6 +15,7 @@ export function LibraryView({
   items,
   onDelete,
   onRequireAuth,
+  onOpenWebsite,
 }: LibraryViewProps) {
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -46,6 +48,23 @@ export function LibraryView({
   );
 
   const handleDownload = (item: LibraryItem) => {
+    if (item.type === "website" && (item.website?.html || item.content)) {
+      const html = item.website?.html || item.content || "";
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const slug = (item.website?.plan.siteName || item.title)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      a.download = `${slug || "website"}.html`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
     if (!item.dataUrl) return;
     const a = document.createElement("a");
     a.href = item.dataUrl;
@@ -119,6 +138,32 @@ export function LibraryView({
                     className="w-full aspect-square object-cover bg-zinc-100 dark:bg-zinc-800"
                   />
                 )}
+                {item.type === "website" && item.website && (
+                  <div
+                    className="p-4 border-b border-zinc-100 dark:border-zinc-800"
+                    style={{
+                      backgroundColor: item.website.theme.canvas,
+                      color: item.website.theme.ink,
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] mb-1.5">
+                      <span
+                        className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider"
+                        style={{ color: item.website.theme.accent }}
+                      >
+                        <Globe className="w-3 h-3" />
+                        <span>{item.website.category}</span>
+                      </span>
+                      <span className="opacity-75">{item.website.theme.name}</span>
+                    </div>
+                    <p className="text-sm font-semibold line-clamp-1">
+                      {item.website.plan.siteName}
+                    </p>
+                    <p className="text-xs opacity-80 line-clamp-2 mt-0.5">
+                      {item.website.plan.tagline}
+                    </p>
+                  </div>
+                )}
                 <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
                   <div>
                     <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 line-clamp-2">
@@ -129,7 +174,28 @@ export function LibraryView({
                     </p>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800">
-                    {item.dataUrl ? (
+                    {item.type === "website" && item.website ? (
+                      <div className="flex items-center gap-3">
+                        {onOpenWebsite && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenWebsite(item.website!)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Open</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(item)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>.html</span>
+                        </button>
+                      </div>
+                    ) : item.dataUrl ? (
                       <button
                         type="button"
                         onClick={() => handleDownload(item)}
