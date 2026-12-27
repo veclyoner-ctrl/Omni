@@ -99,7 +99,7 @@ describe("Gemini Omni video generation", () => {
   });
 
   it("accepts the supported 3-second 360p video configuration", async () => {
-    let captured: Record<string, unknown> | null = null;
+    let captured: Record<string, unknown> = {};
     const response = await handleGeminiVideoRequest(
       makeStartRequest("3s", "360p"),
       env,
@@ -111,7 +111,7 @@ describe("Gemini Omni video generation", () => {
       makeSupabaseFetch(),
     );
     assert.equal(response.status, 200);
-    assert.deepEqual(captured?.response_format, {
+    assert.deepEqual(captured["response_format"], {
       type: "video",
       delivery: "inline",
       duration: "3s",
