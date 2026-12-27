@@ -4,11 +4,23 @@ export const PUBLIC_IMAGE_MODELS = [
   "gemini-3.1-flash-lite-image",
 ] as const;
 
+export const IMAGE_FALLBACK_PROVIDER = "pollinations" as const;
+export const IMAGE_FALLBACK_MODELS = ["flux", "turbo"] as const;
+
+export const GEMINI_IMAGE_TIMEOUT_MS = 8_000;
+export const FALLBACK_IMAGE_TIMEOUT_MS = 16_000;
+const MAX_FALLBACK_IMAGE_BYTES = 12 * 1024 * 1024;
+const MAX_FALLBACK_PROMPT_CHARS = 450;
+
 export interface GeminiImageResult {
   ok: true;
   dataUrl: string;
   mimeType: string;
   model: string;
+  fallbackUsed?: boolean;
+  provider?: "gemini" | "pollinations";
+  width?: number;
+  height?: number;
 }
 export interface GeminiImageFailure {
   ok: false;
@@ -19,6 +31,116 @@ export interface GeminiImageFailure {
   quotaHit: boolean;
 }
 export type GeminiImageOutcome = GeminiImageResult | GeminiImageFailure;
+
+export function getImageDimensionsForAspectRatio(aspectRatio: string): { width: number; height: number } {
+  switch ((aspectRatio || "1:1").trim()) {
+    case "3:4":
+      return { width: 768, height: 1024 };
+    case "9:16":
+      return { width: 720, height: 1280 };
+    case "2:3":
+      return { width: 768, height: 1152 };
+    case "4:5":
+      return { width: 832, height: 1024 };
+    case "16:9":
+      return { width: 1280, height: 720 };
+    case "21:9":
+      return { width: 1344, height: 576 };
+    case "3:2":
+      return { width: 1152, height: 768 };
+    case "4:3":
+      return { width: 1024, height: 768 };
+    case "5:4":
+      return { width: 1024, height: 832 };
+    case "1:1":
+    default:
+      return { width: 1024, height: 1024 };
+  }
+}
+
+export function extractPromptTextFromParts(parts: unknown[]): string {
+  const texts: string[] = [];
+  for (const value of parts) {
+    if (!value || typeof value !== "object") continue;
+    const part = value as Record<string, unknown>;
+    if (typeof part.text === "string" && part.text.trim()) {
+      texts.push(part.text.trim());
+    }
+  }
+  const joined = texts.join(" ").trim();
+  if (!joined) return "";
+  // Prefer the user's actual request when wrapped in internal instruction boilerplate.
+  const markerMatch = joined.match(/(?:user request|extra instruction)\s*:\s*(.+)$/is);
+  const clean = (markerMatch?.[1] || joined).replace(/\s+/g, " ").trim();
+  return clean.slice(0, MAX_FALLBACK_PROMPT_CHARS);
+}
+
+export function detectImageMimeFromBytes(bytes: Uint8Array): string | null {
+  if (!bytes || bytes.byteLength < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  // GIF: GIF87a or GIF89a
+  if (
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
+    return "image/gif";
+  }
+  return null;
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  if (typeof btoa === "function") {
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const chunk = bytes.subarray(i, i + chunkSize);
+      binary += String.fromCharCode(...chunk);
+    }
+    return btoa(binary);
+  }
+  return Buffer.from(bytes).toString("base64");
+}
+
+function isDisallowedImageContentType(contentType: string): boolean {
+  const ct = (contentType || "").toLowerCase().split(";")[0].trim();
+  if (!ct) return false;
+  if (ct === "application/octet-stream") return false;
+  if (ct === "image/svg+xml") return true;
+  return !ct.startsWith("image/");
+}
 
 function getImageFromInteraction(data: unknown): { data: string; mimeType: string } | null {
   if (!data || typeof data !== "object") return null;
@@ -69,12 +191,14 @@ export async function generateGeminiImage(
   parts: unknown[],
   aspectRatio = "1:1",
   fetchFn: typeof fetch = fetch,
+  options?: { timeoutMs?: number },
 ): Promise<GeminiImageOutcome> {
   const input = toInteractionInput(parts);
   if (!input.some((part) => part.type === "text")) {
     return { ok: false, status: 400, errorStatus: "MISSING_IMAGE_PROMPT", rawText: "", retryAfterHeader: null, quotaHit: false };
   }
 
+  const timeoutMs = options?.timeoutMs ?? GEMINI_IMAGE_TIMEOUT_MS;
   let lastStatus = 0;
   let lastErrorStatus = "NO_IMAGE_OUTPUT";
   let lastRawText = "";
@@ -85,7 +209,7 @@ export async function generateGeminiImage(
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const controller = new AbortController();
-      timeout = setTimeout(() => controller.abort(), 45_000);
+      timeout = setTimeout(() => controller.abort(), timeoutMs);
       const response = await fetchFn("https://generativelanguage.googleapis.com/v1beta/interactions", {
           method: "POST",
           headers: {
@@ -137,7 +261,14 @@ export async function generateGeminiImage(
       const image = getImageFromInteraction(parsed);
       if (image) {
         const mimeType = image.mimeType.startsWith("image/") ? image.mimeType : "image/png";
-        return { ok: true, dataUrl: `data:${mimeType};base64,${image.data}`, mimeType, model };
+        return {
+          ok: true,
+          dataUrl: `data:${mimeType};base64,${image.data}`,
+          mimeType,
+          model,
+          fallbackUsed: false,
+          provider: "gemini",
+        };
       }
       lastStatus = 200;
       lastErrorStatus = "NO_IMAGE_OUTPUT";
@@ -179,4 +310,184 @@ export async function generateGeminiImage(
     retryAfterHeader: lastRetryAfterHeader,
     quotaHit: false,
   };
+}
+
+export async function generateFallbackImage(
+  prompt: string,
+  aspectRatio = "1:1",
+  options?: {
+    fetchFn?: typeof fetch;
+    timeoutMs?: number;
+    seedGenerator?: (attempt: number) => number;
+  },
+): Promise<GeminiImageOutcome> {
+  const cleanPrompt = (prompt || "").replace(/\s+/g, " ").trim().slice(0, MAX_FALLBACK_PROMPT_CHARS);
+  if (!cleanPrompt) {
+    return {
+      ok: false,
+      status: 400,
+      errorStatus: "MISSING_IMAGE_PROMPT",
+      rawText: "",
+      retryAfterHeader: null,
+      quotaHit: false,
+    };
+  }
+
+  const fetchFn = options?.fetchFn ?? fetch;
+  const timeoutMs = options?.timeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS;
+  const { width, height } = getImageDimensionsForAspectRatio(aspectRatio);
+  const encodedPrompt = encodeURIComponent(cleanPrompt);
+
+  let lastStatus = 0;
+  let lastErrorStatus = "FALLBACK_IMAGE_FAILED";
+  let lastRawText = "";
+  let prevSeed = -1;
+
+  for (let attempt = 0; attempt < IMAGE_FALLBACK_MODELS.length; attempt++) {
+    const model = IMAGE_FALLBACK_MODELS[attempt];
+    let seed = options?.seedGenerator
+      ? options.seedGenerator(attempt)
+      : Math.floor(Math.random() * 1_000_000_000);
+    if (seed === prevSeed) {
+      seed = (seed + 7919) % 1_000_000_000;
+    }
+    prevSeed = seed;
+
+    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&model=${model}&nologo=true&seed=${seed}`;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const controller = new AbortController();
+      timeout = setTimeout(() => controller.abort(), timeoutMs);
+      const response = await fetchFn(url, {
+        method: "GET",
+        headers: {
+          Accept: "image/jpeg, image/png, image/webp, image/*;q=0.8",
+          "User-Agent": "OmniStudio/1.0",
+        },
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        if (timeout) clearTimeout(timeout);
+        lastStatus = response.status;
+        lastErrorStatus = `FALLBACK_HTTP_${response.status}`;
+        lastRawText = (await response.text().catch(() => "")).slice(0, 300);
+        continue;
+      }
+
+      const contentType = response.headers.get("content-type") || "";
+      if (isDisallowedImageContentType(contentType)) {
+        if (timeout) clearTimeout(timeout);
+        lastStatus = 502;
+        lastErrorStatus = "FALLBACK_INVALID_CONTENT_TYPE";
+        lastRawText = contentType;
+        continue;
+      }
+
+      const buffer = await response.arrayBuffer();
+      if (timeout) clearTimeout(timeout);
+      const bytes = new Uint8Array(buffer);
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_FALLBACK_IMAGE_BYTES) {
+        lastStatus = 502;
+        lastErrorStatus = bytes.byteLength === 0 ? "FALLBACK_EMPTY_IMAGE" : "FALLBACK_IMAGE_TOO_LARGE";
+        lastRawText = `bytes=${bytes.byteLength}`;
+        continue;
+      }
+
+      const detectedMime = detectImageMimeFromBytes(bytes);
+      if (!detectedMime) {
+        lastStatus = 502;
+        lastErrorStatus = "FALLBACK_INVALID_IMAGE_BYTES";
+        lastRawText = `bytes=${bytes.byteLength}`;
+        continue;
+      }
+
+      const base64 = bytesToBase64(bytes);
+      return {
+        ok: true,
+        dataUrl: `data:${detectedMime};base64,${base64}`,
+        mimeType: detectedMime,
+        model: `pollinations-${model}`,
+        fallbackUsed: true,
+        provider: "pollinations",
+        width,
+        height,
+      };
+    } catch (error) {
+      if (timeout) clearTimeout(timeout);
+      lastStatus = error instanceof Error && error.name === "AbortError" ? 504 : 0;
+      lastErrorStatus = error instanceof Error && error.name === "AbortError"
+        ? "FALLBACK_IMAGE_TIMEOUT"
+        : error instanceof Error ? error.name : "FALLBACK_NETWORK_ERROR";
+      lastRawText = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  return {
+    ok: false,
+    status: lastStatus,
+    errorStatus: lastErrorStatus,
+    rawText: lastRawText,
+    retryAfterHeader: null,
+    quotaHit: false,
+  };
+}
+
+export async function generateOmniImage(
+  apiKey: string | null | undefined,
+  parts: unknown[],
+  aspectRatio = "1:1",
+  options?: {
+    fetchFn?: typeof fetch;
+    geminiTimeoutMs?: number;
+    fallbackTimeoutMs?: number;
+    seedGenerator?: (attempt: number) => number;
+  },
+): Promise<GeminiImageOutcome> {
+  const fetchFn = options?.fetchFn ?? fetch;
+  const trimmedKey = (apiKey || "").trim();
+
+  let geminiFailure: GeminiImageFailure | null = null;
+  if (trimmedKey) {
+    const geminiResult = await generateGeminiImage(trimmedKey, parts, aspectRatio, fetchFn, {
+      timeoutMs: options?.geminiTimeoutMs ?? GEMINI_IMAGE_TIMEOUT_MS,
+    });
+    if (geminiResult.ok) {
+      return geminiResult;
+    }
+    geminiFailure = geminiResult;
+    console.warn("[omni/image] Gemini image failed; trying fallback provider", {
+      status: geminiResult.status,
+      errorStatus: geminiResult.errorStatus,
+    });
+  }
+
+  const cleanPrompt = extractPromptTextFromParts(parts);
+  if (!cleanPrompt) {
+    return geminiFailure || {
+      ok: false,
+      status: 400,
+      errorStatus: "MISSING_IMAGE_PROMPT",
+      rawText: "",
+      retryAfterHeader: null,
+      quotaHit: false,
+    };
+  }
+
+  const fallbackResult = await generateFallbackImage(cleanPrompt, aspectRatio, {
+    fetchFn,
+    timeoutMs: options?.fallbackTimeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS,
+    seedGenerator: options?.seedGenerator,
+  });
+
+  if (fallbackResult.ok) {
+    return fallbackResult;
+  }
+
+  console.warn("[omni/image] Fallback image provider also failed", {
+    status: fallbackResult.status,
+    errorStatus: fallbackResult.errorStatus,
+  });
+
+  return geminiFailure || fallbackResult;
 }

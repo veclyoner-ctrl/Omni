@@ -24,7 +24,7 @@ import {
   detectAnswerTruncation,
 } from "../../src/utils/answerCompleteness.ts";
 import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv, type OmniAllowanceReservation } from "./_shared/allowances.ts";
-import { generateGeminiImage } from "./_shared/geminiImage.ts";
+import { generateOmniImage } from "./_shared/geminiImage.ts";
 import {
   inferImageAspectRatio,
   isImageCreateIntent,
@@ -1342,13 +1342,6 @@ const { request, env } = context;
       );
     }
 
-    if (!apiKey) {
-      return errorNdjson(
-        "Omni is missing its GEMINI_API_KEY configuration on Cloudflare Pages. Please add it in project settings and redeploy.",
-        request
-      );
-    }
-
     // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
     const hasImageAttachment =
       Boolean(body.image) ||
@@ -1437,14 +1430,14 @@ const { request, env } = context;
         ? `Generate a stunning, polished, high-quality image immediately using sensible modern creative defaults for subject, composition, colors, and lighting. User request: ${cleanPrompt}`
         : `Generate a high-quality, photorealistic, clean image matching the user's exact request. User request: ${cleanPrompt}`;
 
-      const generatedImage = await generateGeminiImage(
+      const generatedImage = await generateOmniImage(
         apiKey,
         [...imageParts, { text: instructionText }],
         inferredAspectRatio,
-        fetchFn
+        { fetchFn }
       );
       if (generatedImage.ok) {
-        const { dataUrl, mimeType, model: imgModel } = generatedImage;
+        const { dataUrl, mimeType, model: imgModel, fallbackUsed, provider } = generatedImage;
         const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
         return ndjsonResponse(
           [
@@ -1455,6 +1448,8 @@ const { request, env } = context;
               alt: cleanPrompt,
               edited: isEditWithSource,
               model: imgModel,
+              fallbackUsed: Boolean(fallbackUsed),
+              provider: provider || "gemini",
             },
             {
               type: "done",
@@ -1483,6 +1478,13 @@ const { request, env } = context;
             retryImagePrompt: cleanPrompt,
           },
         ],
+        request
+      );
+    }
+
+    if (!apiKey) {
+      return errorNdjson(
+        "Omni is missing its GEMINI_API_KEY configuration on Cloudflare Pages. Please add it in project settings and redeploy.",
         request
       );
     }

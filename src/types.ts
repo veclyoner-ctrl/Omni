@@ -187,6 +187,7 @@ export interface ChatMessage {
   retryImagePrompt?: string;
   retryChatPrompt?: string;
   retryKind?: "image" | "video";
+  isRetryingImage?: boolean;
   videoTool?: boolean;
   toolId?: string;
   toolName?: string;

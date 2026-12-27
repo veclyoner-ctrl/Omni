@@ -1,6 +1,6 @@
 import { reserveOmniAllowance, refundOmniAllowance } from "./_shared/allowances.ts";
 import { verifyOmniGoogleRequest, type OmniGoogleAuthEnv } from "./_shared/google.ts";
-import { generateGeminiImage } from "./_shared/geminiImage.ts";
+import { generateOmniImage } from "./_shared/geminiImage.ts";
 
 interface Env extends OmniGoogleAuthEnv {
   GEMINI_API_KEY?: string;
@@ -175,14 +175,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     );
   }
 
-  const apiKey = env?.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    return jsonResponse(
-      { error: "Omni is missing its GEMINI_API_KEY configuration.", creditDeducted: 0 },
-      500,
-      request
-    );
-  }
+  const apiKey = env?.GEMINI_API_KEY?.trim() || "";
 
   let body: {
     prompt?: string;
@@ -229,7 +222,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
   parts.push({ text: finalPrompt });
 
-  const generated = await generateGeminiImage(apiKey, parts, safeAspectRatio);
+  const generated = await generateOmniImage(apiKey, parts, safeAspectRatio);
   if (generated.ok) {
     return jsonResponse(
       {
@@ -240,6 +233,8 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
         edited: Boolean(body.sourceImageDataUrl),
         creditDeducted: 0,
         model: generated.model,
+        fallbackUsed: Boolean(generated.fallbackUsed),
+        provider: generated.provider || "gemini",
       },
       200,
       request

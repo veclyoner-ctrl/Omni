@@ -567,7 +567,7 @@ export function MessageList({
 
             <div className="flex-1 min-w-0">
               {/* Immediate subtle status while generating (same first-line height -> zero layout jump) */}
-              {msg.statusText && !msg.content && !msg.image && !msg.mcq && (() => {
+              {msg.statusText && (!msg.content || msg.isRetryingImage) && !msg.image && !msg.mcq && (() => {
                 const statusInfo = getStatusDisplayFromText(msg.statusText);
                 if (!statusInfo) return null;
                 return (
@@ -785,11 +785,13 @@ export function MessageList({
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    disabled={Boolean(msg.isRetryingImage)}
+                    aria-busy={Boolean(msg.isRetryingImage)}
                     onClick={() => onRetryImage(msg.id, msg.retryImagePrompt!)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-75 disabled:cursor-wait transition-colors cursor-pointer"
                   >
-                    <RotateCw className="w-3.5 h-3.5" />
-                    <span>Retry in Omni</span>
+                    <RotateCw className={`w-3.5 h-3.5 ${msg.isRetryingImage ? "animate-spin" : ""}`} />
+                    <span>{msg.isRetryingImage ? "Creating image..." : "Retry in Omni"}</span>
                   </button>
                   <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-xs">
                     Prompt kept: &ldquo;{msg.retryImagePrompt}&rdquo;

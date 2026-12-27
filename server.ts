@@ -4,7 +4,12 @@ import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
-import { generateGeminiImage, PUBLIC_IMAGE_MODELS } from "./functions/api/_shared/geminiImage.ts";
+import {
+  generateOmniImage,
+  IMAGE_FALLBACK_MODELS,
+  IMAGE_FALLBACK_PROVIDER,
+  PUBLIC_IMAGE_MODELS,
+} from "./functions/api/_shared/geminiImage.ts";
 import { handleGeminiVideoRequest } from "./functions/api/_shared/geminiVideo.ts";
 import { createServer as createViteServer } from "vite";
 import {
@@ -416,7 +421,7 @@ async function callPublicImageChain(
   | { ok: true; dataUrl: string; mimeType: string; model: string }
   | { ok: false; status: number; errorStatus: string; quotaHit?: boolean; retryAfterMs?: number; isEstimated?: boolean }
 > {
-  const result = await generateGeminiImage(apiKey, parts, aspectRatio);
+  const result = await generateOmniImage(apiKey, parts, aspectRatio);
   if (result.ok) return result;
   if (result.quotaHit) {
     const { retryAfterMs, isEstimated } = parseImageRetryInfo(result.retryAfterHeader, result.rawText);
@@ -1897,15 +1902,6 @@ async function startServer() {
         return;
       }
       const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
-      if (!geminiKey) {
-        sendEvent({
-          type: "delta",
-          text: "Could not create that image right now — please tap Retry.",
-        });
-        sendEvent({ type: "done", text: "Could not create that image right now — please tap Retry.", showNextStepLine: false, creditDeducted: 0, retryImagePrompt: cleanPrompt });
-        res.end();
-        return;
-      }
 
       const imageParts: Array<Record<string, unknown>> = [];
       for (const att of safeAttachments.slice(0, 4)) {
@@ -2718,10 +2714,6 @@ async function startServer() {
     }
 
     const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
-    if (!geminiKey) {
-      res.status(500).json({ error: "Omni is missing its GEMINI_API_KEY configuration.", creditDeducted: 0 });
-      return;
-    }
 
     const {
       prompt = "",
@@ -2967,6 +2959,9 @@ async function startServer() {
       checks: {
         chat: hasKey ? "configured" : "not-configured",
         imageGeneration: hasKey ? "configured" : "not-configured",
+        imageFallback: "configured",
+        imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
+        imageFallbackModels: IMAGE_FALLBACK_MODELS,
         imageModels: PUBLIC_IMAGE_MODELS,
         models: [
           "gemini-flash-lite-latest",

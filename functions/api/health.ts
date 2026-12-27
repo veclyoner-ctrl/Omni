@@ -1,4 +1,8 @@
-import { PUBLIC_IMAGE_MODELS } from "./_shared/geminiImage.ts";
+import {
+  IMAGE_FALLBACK_MODELS,
+  IMAGE_FALLBACK_PROVIDER,
+  PUBLIC_IMAGE_MODELS,
+} from "./_shared/geminiImage.ts";
 
 interface Env {
   GEMINI_API_KEY?: string;
@@ -66,6 +70,9 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
     checks: {
       chat: hasKey ? "configured" : "not-configured",
       imageGeneration: hasKey ? "configured" : "not-configured",
+      imageFallback: "configured",
+      imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
+      imageFallbackModels: IMAGE_FALLBACK_MODELS,
       imageModels: PUBLIC_IMAGE_MODELS,
       models: PUBLIC_MODELS,
       googleAuth: Boolean(env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID) ? "configured" : "not-configured",

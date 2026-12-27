@@ -1089,6 +1089,8 @@ export default function App() {
 
     updateAssistantMessage(chatId, assistantId, (m) => ({
       ...m,
+      content: "",
+      isRetryingImage: true,
       statusText: sourceImageAtt ? "Editing image..." : "Creating image...",
     }));
 
@@ -1110,13 +1112,7 @@ export default function App() {
             }),
           });
           data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-          if (resp.ok || resp.status === 401 || data?.loginRequired) {
-            break;
-          }
-          if (attempt === 0 && (resp.status >= 500 || resp.status === 429 || resp.status === 408)) {
-            await new Promise((r) => setTimeout(r, 400));
-            continue;
-          }
+          // Backend already runs Gemini + Pollinations fallback retry chain; do not double-wait on HTTP responses.
           break;
         } catch (err) {
           if (attempt === 0) {
@@ -1131,6 +1127,7 @@ export default function App() {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
+          isRetryingImage: false,
           content: "Could not create that image right now — please tap Retry.",
           retryImagePrompt: imgPrompt,
           retryKind: "image",
@@ -1145,6 +1142,7 @@ export default function App() {
           updateAssistantMessage(chatId, assistantId, (m) => ({
             ...m,
             statusText: undefined,
+            isRetryingImage: false,
             content: "Refreshing your secure session — please tap Retry in Omni in a moment.",
             retryImagePrompt: imgPrompt,
             retryKind: "image",
@@ -1156,6 +1154,7 @@ export default function App() {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
+          isRetryingImage: false,
           content: String(
             data?.error ||
               data?.message ||
@@ -1172,6 +1171,7 @@ export default function App() {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
+          isRetryingImage: false,
           content: "Could not create that image right now — please tap Retry.",
           retryImagePrompt: imgPrompt,
           retryKind: "image",
@@ -1183,6 +1183,7 @@ export default function App() {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
+          isRetryingImage: false,
           content: String(
             data.error || "Could not create that image right now — please tap Retry."
           ),
@@ -1199,6 +1200,7 @@ export default function App() {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
+        isRetryingImage: false,
         content: "",
         retryImagePrompt: undefined,
         retryKind: undefined,
@@ -1216,6 +1218,7 @@ export default function App() {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
+        isRetryingImage: false,
         content: "Could not create that image right now — please tap Retry.",
         retryImagePrompt: imgPrompt,
         retryKind: "image",
@@ -2519,9 +2522,14 @@ export default function App() {
                   onOpenAuth={(reason) => handleRequireAuth(reason || "Sign in with Google to continue.")}
                   onEditMessage={handleEditMessage}
                   onRetryImage={(msgId, retryPrompt) => {
-                    if (activeChatId) {
-                      void triggerInlineImage(activeChatId, msgId, retryPrompt);
-                    }
+                    if (!activeChatId) return;
+                    const msgs = activeChat?.messages || [];
+                    const idx = msgs.findIndex((m) => m.id === msgId);
+                    const prevUserAtts =
+                      idx > 0 && msgs[idx - 1]?.role === "user"
+                        ? msgs[idx - 1].attachments
+                        : undefined;
+                    void triggerInlineImage(activeChatId, msgId, retryPrompt, undefined, prevUserAtts);
                   }}
                   onRetryChat={(msgId, retryPrompt) => {
                     if (activeChatId && retryPrompt.trim()) {
