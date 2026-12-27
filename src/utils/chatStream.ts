@@ -1,3 +1,10 @@
+export interface StreamAllowanceSnapshot {
+  pool: "images" | "video" | "chat";
+  remaining: number;
+  limit: number;
+  nextRefillAt?: number | null;
+}
+
 export interface ChatStreamCallbacks {
   onStatus?: (text: string) => void;
   onDelta?: (delta: string, fullText: string) => void;
@@ -24,6 +31,7 @@ export interface ChatStreamCallbacks {
     truncated?: boolean;
     finishReason?: string;
     truncationReasons?: string[];
+    allowance?: StreamAllowanceSnapshot;
   }) => void;
 }
 
@@ -163,6 +171,22 @@ export async function streamChatWithRetry(
       truncated,
       finishReason,
       truncationReasons,
+      allowance:
+        ev.allowance &&
+        typeof ev.allowance === "object" &&
+        ["images", "video", "chat"].includes(String((ev.allowance as Record<string, unknown>).pool)) &&
+        typeof (ev.allowance as Record<string, unknown>).remaining === "number" &&
+        typeof (ev.allowance as Record<string, unknown>).limit === "number"
+          ? {
+              pool: (ev.allowance as Record<string, unknown>).pool as StreamAllowanceSnapshot["pool"],
+              remaining: (ev.allowance as Record<string, unknown>).remaining as number,
+              limit: (ev.allowance as Record<string, unknown>).limit as number,
+              nextRefillAt:
+                typeof (ev.allowance as Record<string, unknown>).nextRefillAt === "number"
+                  ? (ev.allowance as Record<string, unknown>).nextRefillAt as number
+                  : null,
+            }
+          : undefined,
     };
   };
 
