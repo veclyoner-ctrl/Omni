@@ -27,10 +27,13 @@ describe("Gemini image Interactions API", () => {
       mime_type: "image/png",
       aspect_ratio: "3:4",
     });
-    assert.deepEqual(captured.requestBody?.input, [
-      { type: "image", mime_type: "image/jpeg", data: "aW1hZ2U=" },
-      { type: "text", text: "Create a poster" },
-    ]);
+    assert.deepEqual(captured.requestBody?.input, [{
+      type: "user_input",
+      content: [
+        { type: "image", mime_type: "image/jpeg", data: "aW1hZ2U=" },
+        { type: "text", text: "Create a poster" },
+      ],
+    }]);
   });
 
   it("falls back to the next supported image model when the preferred model is unavailable", async () => {
