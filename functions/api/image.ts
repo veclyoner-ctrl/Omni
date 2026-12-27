@@ -157,17 +157,17 @@ function buildImageLimitMsg(promptText: string, limitedUntil: number, isEstimate
   });
   if (/[\u0600-\u06FF]/.test(promptText)) {
     return isEstimated
-      ? \`Gemini کی امیج سروس اس وقت عارضی طور پر مصروف ہے — براہِ کرم تقریباً \${pillTime} پر دوبارہ کوشش کریں۔\`
-      : \`Gemini کی امیج سروس اس وقت دستیاب نہیں — براہِ کرم \${pillTime} پر دوبارہ کوشش کریں۔\`;
+      ? `Gemini کی امیج سروس اس وقت عارضی طور پر مصروف ہے — براہِ کرم تقریباً ${pillTime} پر دوبارہ کوشش کریں۔`
+      : `Gemini کی امیج سروس اس وقت دستیاب نہیں — براہِ کرم ${pillTime} پر دوبارہ کوشش کریں۔`;
   }
   if (/\b(banao|bnao|tasveer|tasweer|lagao|hatao|badlo|krni|hy|mene|mje|mujhe)\b/i.test(promptText)) {
     return isEstimated
-      ? \`Gemini ki image service filhal busy hai — taqreeban \${pillTime} par dobara koshish karein.\`
-      : \`Gemini ki image service filhal available nahi — \${pillTime} par dobara koshish karein.\`;
+      ? `Gemini ki image service filhal busy hai — taqreeban ${pillTime} par dobara koshish karein.`
+      : `Gemini ki image service filhal available nahi — ${pillTime} par dobara koshish karein.`;
   }
   return isEstimated
-    ? \`Gemini image service is temporarily busy — please try again around \${pillTime}.\`
-    : \`Gemini image service is temporarily unavailable — please try again at \${pillTime}.\`;
+    ? `Gemini image service is temporarily busy — please try again around ${pillTime}.`
+    : `Gemini image service is temporarily unavailable — please try again at ${pillTime}.`;
 }
 async function verifyGoogleIdToken(request: Request, env: Env): Promise<string | null> {
   const expectedClientId = (env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID || "").trim();
