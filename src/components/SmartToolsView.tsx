@@ -367,9 +367,6 @@ export function SmartToolsView({
                             <ModeIcon className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{tool.category}</span>
                           </div>
-                          <span className="text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
-                            {tool.creditCost === 0 ? "Free" : `${tool.creditCost} cr`}
-                          </span>
                         </div>
                         <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mt-1.5">
                           {tool.name}
@@ -404,7 +401,7 @@ export function SmartToolsView({
         )}
 
         {/* In-Browser Video Studio */}
-        {active === "video" && <VideoStudio authToken={idToken} onAllowanceUpdated={onAllowanceUpdated} initialPrompt={initialVideoPrompt} onAutoGenerateHandled={onVideoPromptHandled} />}
+        {active === "video" && <VideoStudio authToken={idToken} isSignedIn onAllowanceUpdated={onAllowanceUpdated} initialPrompt={initialVideoPrompt} onAutoGenerateHandled={onVideoPromptHandled} />}
 
         {/* BMI */}
         {active === "bmi" && (

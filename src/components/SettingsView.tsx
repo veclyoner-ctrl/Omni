@@ -1338,10 +1338,10 @@ export function SettingsView({
               <div>
                 <div className={rowClass}>
                   <span className="text-sm text-zinc-900 dark:text-zinc-100">
-                    Credits
+                    Usage
                   </span>
-                  <span className="text-sm tabular-nums text-zinc-600 dark:text-zinc-300">
-                    {credits.toLocaleString()} free
+                  <span className="text-sm text-zinc-600 dark:text-zinc-300">
+                    Unlimited
                   </span>
                 </div>
 
@@ -1451,18 +1451,7 @@ export function SettingsView({
                   )}
                 </div>
 
-                {allowances && (
-                  <div className={rowClass}>
-                    <div className="min-w-0">
-                      <div className="text-sm text-zinc-900 dark:text-zinc-100">
-                        Usage allowances (15h refill)
-                      </div>
-                      <div className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                        {formatAllowanceSummary(allowances)}
-                      </div>
-                    </div>
-                  </div>
-                )}
+
 
                 {!isInstalled && !isStandalone && showInstallButton && onInstallOrUninstall && (
                   <div className={rowClass}>

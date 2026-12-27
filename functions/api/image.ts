@@ -149,24 +149,14 @@ function parseImageRetryInfo(
   return { retryAfterMs: DEFAULT_EST_MS, isEstimated: true };
 }
 
-function buildImageLimitMsg(promptText: string, limitedUntil: number, isEstimated: boolean): string {
-  const pillTime = new Date(limitedUntil).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+function buildFriendlyImageRetryMsg(promptText: string): string {
   if (/[\u0600-\u06FF]/.test(promptText)) {
-    return isEstimated
-      ? `Gemini کی امیج سروس اس وقت عارضی طور پر مصروف ہے — براہِ کرم تقریباً ${pillTime} پر دوبارہ کوشش کریں۔`
-      : `Gemini کی امیج سروس اس وقت دستیاب نہیں — براہِ کرم ${pillTime} پر دوبارہ کوشش کریں۔`;
+    return "ابھی یہ تصویر تیار نہیں ہو سکی — برائے مہربانی دوبارہ کوشش کریں۔";
   }
   if (/\b(banao|bnao|tasveer|tasweer|lagao|hatao|badlo|krni|hy|mene|mje|mujhe)\b/i.test(promptText)) {
-    return isEstimated
-      ? `Gemini ki image service filhal busy hai — taqreeban ${pillTime} par dobara koshish karein.`
-      : `Gemini ki image service filhal available nahi — ${pillTime} par dobara koshish karein.`;
+    return "Abhi yeh image tayar nahi ho saki — meharbani karke dobara koshish karein.";
   }
-  return isEstimated
-    ? `Gemini image service is temporarily busy — please try again around ${pillTime}.`
-    : `Gemini image service is temporarily unavailable — please try again at ${pillTime}.`;
+  return "Could not create that image right now — please tap Retry.";
 }
 export async function onRequestOptions(context: EventContext): Promise<Response> {
   return new Response(null, { status: 204, headers: getCorsHeaders(context.request) });
@@ -239,23 +229,6 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
   parts.push({ text: finalPrompt });
 
-  const allowanceResult = await reserveOmniAllowance(env, userId, "images", "pages_image_generation");
-  if (!allowanceResult.ok) {
-    return jsonResponse(
-      {
-        error: allowanceResult.reason === "exhausted"
-          ? "Your image allowance is exhausted. It will refill on your next 10-hour cycle."
-          : "Omni could not verify your image allowance right now. Please try again shortly.",
-        quotaExceeded: allowanceResult.reason === "exhausted",
-        allowance: allowanceResult.reason === "exhausted" ? allowanceResult.allowance : undefined,
-        creditDeducted: 0,
-      },
-      allowanceResult.reason === "exhausted" ? 429 : 503,
-      request
-    );
-  }
-  const reservation = allowanceResult.reservation;
-
   const generated = await generateGeminiImage(apiKey, parts, safeAspectRatio);
   if (generated.ok) {
     return jsonResponse(
@@ -267,49 +240,16 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
         edited: Boolean(body.sourceImageDataUrl),
         creditDeducted: 0,
         model: generated.model,
-        allowance: {
-          pool: "images",
-          remaining: reservation.remaining,
-          limit: reservation.limit,
-          nextRefillAt: reservation.nextRefillAt,
-        },
       },
       200,
-      request
-    );
-  }
-  const lastStatus = generated.status;
-  const lastErrorStatus = generated.errorStatus;
-  const lastRawErr = generated.rawText;
-  const lastRetryAfterHeader = generated.retryAfterHeader;
-  const quotaHit = generated.quotaHit;
-
-  await refundOmniAllowance(env, reservation);
-
-  if (quotaHit) {
-    const { retryAfterMs, isEstimated } = parseImageRetryInfo(lastRetryAfterHeader, lastRawErr);
-    const limitedUntil = Date.now() + retryAfterMs;
-    const limitMsg = buildImageLimitMsg(cleanPrompt, limitedUntil, isEstimated);
-    return jsonResponse(
-      {
-        error: limitMsg,
-        imageLimited: true,
-        providerQuotaLimited: true,
-        limitedUntil,
-        isEstimated,
-        retryAfterSec: Math.ceil(retryAfterMs / 1000),
-        status: lastStatus,
-        errorStatus: lastErrorStatus,
-        creditDeducted: 0,
-      },
-      429,
       request
     );
   }
 
   return jsonResponse(
     {
-      error: `Image generation hit a temporary provider issue (${lastStatus > 0 ? `${lastStatus} ` : ""}${lastErrorStatus}). Your prompt is kept — tap Retry to try again in Omni. No credits were deducted.`,
+      error: buildFriendlyImageRetryMsg(cleanPrompt),
+      retryable: true,
       creditDeducted: 0,
     },
     502,

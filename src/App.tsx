@@ -91,6 +91,7 @@ import { loadCustomTools, saveCustomTools } from "./utils/connectors";
 import { evaluateSafeMath } from "./utils/dataAnalysis";
 import {
   clearImageLimit,
+  inferImageAspectRatio,
   isClientImageIntent,
   isClientVideoIntent,
   isVideoGenerationIntent,
@@ -340,22 +341,11 @@ export default function App() {
     if (user && idToken && sessionExpiresAt > Date.now()) {
       persistSession({ ...user, allowances: next }, idToken, sessionExpiresAt);
     }
-    if (snapshot.pool === "images" && next.imagesRemaining <= 0 && next.nextRefillAt > Date.now()) {
-      setActiveLimitPill({ pool: "images", limitedUntil: next.nextRefillAt });
-    }
   };
 
-  const tryConsumePool = (pool: AllowancePool): { ok: boolean; limitedUntil: number | null } => {
-    const res = consumeAllowance(allowances, pool, 1, Date.now());
-    persistAllowances(res.state);
-    if (!res.ok && res.limitedUntil) {
-      setActiveLimitPill({ pool, limitedUntil: res.limitedUntil });
-      if (pool === "images" || pool === "video") {
-        setExplicitMediaLimitJustHit(true);
-      }
-      return { ok: false, limitedUntil: res.limitedUntil };
-    }
-    return { ok: true, limitedUntil: res.limitedUntil };
+  const tryConsumePool = (_pool: AllowancePool): { ok: boolean; limitedUntil: number | null } => {
+    // App-level allowance limits disabled — signed-in and guest use is unlimited.
+    return { ok: true, limitedUntil: null };
   };
 
   const handleLimitPillExpired = () => {
@@ -387,13 +377,12 @@ export default function App() {
     });
   };
 
-  const persistImageLimit = (next: ImageLimitState, fromExplicitChatAttempt = false) => {
-    setImageLimit(next);
-    saveImageLimit(next, user?.email);
-    setActiveLimitPill({ pool: "images", limitedUntil: next.limitedUntil });
-    if (fromExplicitChatAttempt) {
-      setExplicitMediaLimitJustHit(true);
-    }
+  const persistImageLimit = (_next: ImageLimitState, _fromExplicitChatAttempt = false) => {
+    // App-level image limit/countdown disabled — never lock the UI or show timer pills.
+    clearImageLimit(user?.email);
+    setImageLimit(null);
+    setActiveLimitPill(null);
+    setExplicitMediaLimitJustHit(false);
   };
 
   const handleImageLimitExpired = () => {
@@ -956,16 +945,21 @@ export default function App() {
     chatId: string,
     assistantId: string,
     imgPrompt: string,
-    overrideToken?: string | null
+    overrideToken?: string | null,
+    sourceAtts?: Attachment[]
   ) => {
     const token = overrideToken ?? getValidIdToken();
+    const sourceImageAtt = sourceAtts?.find(
+      (a) => a.type === "image" && typeof a.dataUrl === "string" && a.dataUrl.startsWith("data:image/")
+    );
     if (!user) {
+      pendingRequestRef.current = { text: imgPrompt, attachments: sourceAtts || [] };
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
         content: "Please log in with Google first, and I will create that right away.",
         loginRequired: true,
-        loginAction: "image",
+        loginAction: sourceImageAtt ? "edit" : "image",
         showNextStepLine: false,
       }));
       handleRequireAuth("Please log in with Google first, and I will create that right away.");
@@ -986,7 +980,7 @@ export default function App() {
 
     updateAssistantMessage(chatId, assistantId, (m) => ({
       ...m,
-      statusText: "Creating image...",
+      statusText: sourceImageAtt ? "Editing image..." : "Creating image...",
     }));
 
     try {
@@ -1002,33 +996,22 @@ export default function App() {
             },
             body: JSON.stringify({
               prompt: imgPrompt,
-              aspectRatio:
-                imgPrompt.toLowerCase().includes("banner") ||
-                imgPrompt.toLowerCase().includes("thumbnail")
-                  ? "16:9"
-                  : imgPrompt.toLowerCase().includes("poster")
-                  ? "3:4"
-                  : "1:1",
+              aspectRatio: inferImageAspectRatio(imgPrompt),
+              sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
             }),
           });
           data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-          if (
-            resp.ok ||
-            resp.status === 401 ||
-            resp.status === 429 ||
-            data?.loginRequired ||
-            data?.imageLimited
-          ) {
+          if (resp.ok || resp.status === 401 || data?.loginRequired) {
             break;
           }
-          if (attempt === 0 && (resp.status >= 500 || resp.status === 408)) {
-            await new Promise((r) => setTimeout(r, 350));
+          if (attempt === 0 && (resp.status >= 500 || resp.status === 429 || resp.status === 408)) {
+            await new Promise((r) => setTimeout(r, 400));
             continue;
           }
           break;
         } catch (err) {
           if (attempt === 0) {
-            await new Promise((r) => setTimeout(r, 350));
+            await new Promise((r) => setTimeout(r, 400));
             continue;
           }
           throw err;
@@ -1039,7 +1022,7 @@ export default function App() {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: "Image generation hit a temporary provider issue. Your prompt is saved below — tap Retry in Omni.",
+          content: "Could not create that image right now — please tap Retry.",
           retryImagePrompt: imgPrompt,
           retryKind: "image",
           showNextStepLine: false,
@@ -1060,6 +1043,7 @@ export default function App() {
           }));
           return;
         }
+        pendingRequestRef.current = { text: imgPrompt, attachments: sourceAtts || [] };
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
@@ -1069,39 +1053,21 @@ export default function App() {
               "I can create or edit that image/poster for you! Please log in with Google first, and then I will generate it right away."
           ),
           loginRequired: true,
-          loginAction: "image",
+          loginAction: sourceImageAtt ? "edit" : "image",
           showNextStepLine: false,
         }));
         handleRequireAuth("Log in with Google first, and I will create that image/poster right away.");
         return;
       }
-      if (data?.providerQuotaLimited) {
+      if (resp.status === 429 || data?.imageLimited || data?.providerQuotaLimited || data?.quotaExceeded) {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: String(data?.error || "Gemini image service is temporarily unavailable. Please try again later."),
+          content: "Could not create that image right now — please tap Retry.",
           retryImagePrompt: imgPrompt,
           retryKind: "image",
           showNextStepLine: false,
         }));
-        return;
-      }
-      if (resp.status === 429 || data?.imageLimited) {
-        const maxUntil = Date.now() + 10 * 60 * 60 * 1000;
-        const limitedUntil =
-          typeof data?.limitedUntil === "number" && Number.isFinite(data.limitedUntil)
-            ? Math.min(data.limitedUntil, maxUntil)
-            : maxUntil;
-        const limitState: ImageLimitState = {
-          limitedUntil,
-          isEstimated: Boolean(data?.isEstimated ?? true),
-          reason: typeof data?.error === "string" ? data.error : undefined,
-          errorStatus: data?.errorStatus != null ? String(data.errorStatus) : undefined,
-          setAt: Date.now(),
-        };
-        persistImageLimit(limitState, true);
-        // Silent limit UI: no refusal/limit text in chat — ONLY black countdown pill above composer
-        removeAssistantPlaceholder(chatId, assistantId);
         return;
       }
       if (!resp.ok || typeof data.dataUrl !== "string" || !data.dataUrl) {
@@ -1109,8 +1075,7 @@ export default function App() {
           ...m,
           statusText: undefined,
           content: String(
-            data.error ||
-              "Image generation hit a temporary provider issue. Your prompt is saved below — tap Retry in Omni."
+            data.error || "Could not create that image right now — please tap Retry."
           ),
           retryImagePrompt: imgPrompt,
           retryKind: "image",
@@ -1133,6 +1098,7 @@ export default function App() {
           mimeType: typeof data.mimeType === "string" ? data.mimeType : "image/png",
           prompt: imgPrompt,
           aspectRatio: typeof data.aspectRatio === "string" ? data.aspectRatio : undefined,
+          edited: Boolean(sourceImageAtt),
           savedToLibrary: false,
         },
         showNextStepLine: false,
@@ -1141,7 +1107,7 @@ export default function App() {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
-        content: "Image generation hit a temporary provider issue. Your prompt is saved below — tap Retry in Omni.",
+        content: "Could not create that image right now — please tap Retry.",
         retryImagePrompt: imgPrompt,
         retryKind: "image",
         showNextStepLine: false,
@@ -1513,44 +1479,12 @@ export default function App() {
       }));
     }
 
-    // Strict allowance separation:
-    // - Plain text questions ONLY touch the "chat" pool and NEVER show media countdown timers or login walls.
-    // - Exhausted image allowances NEVER block text chat or trigger timers during a text send.
+    // App-level allowance limits disabled — chat, image, and video use are unlimited.
     const hasImgAtt = hasImgAttForBrain;
     const isImgIntentNow = !explainOnly && isClientImageIntent(text, hasImgAtt);
-    const activeLimit = loadImageLimit(user?.email);
-    if (allowances.imagesRemaining > 0 && (allowances.imagesUsed ?? 0) === 0 && activeLimit) {
-      clearImageLimit(user?.email);
-      setImageLimit(null);
-    }
-
-    if (isImgIntentNow) {
-      if (isAuthenticated) {
-        if (activeLimit && allowances.imagesRemaining <= 0) {
-          persistImageLimit(activeLimit, true);
-          removeAssistantPlaceholder(chatId, assistantId);
-          sendLockRef.current = false;
-          return;
-        }
-        // The authenticated server route reserves the image allowance atomically.
-        // Keep the local state as a display cache only; never debit it here.
-      }
-    } else {
-      // Plain text query: never show or leave behind an image/video timer pill
+    if (!isImgIntentNow) {
       setExplicitMediaLimitJustHit(false);
-      if (activeLimitPill && activeLimitPill.pool !== "chat") {
-        setActiveLimitPill(null);
-      }
-      // Signed-in chat usage is reserved by the server. Guest chat retains a
-      // local-only allowance because it has no verified account identity.
-      if (!isAuthenticated) {
-        const chatCheck = tryConsumePool("chat");
-        if (!chatCheck.ok) {
-          removeAssistantPlaceholder(chatId, assistantId);
-          sendLockRef.current = false;
-          return;
-        }
-      }
+      if (activeLimitPill) setActiveLimitPill(null);
     }
 
     setIsStreaming(true);
@@ -1723,32 +1657,20 @@ export default function App() {
             setAuthReason(msgText);
             setAuthOpen(true);
           },
-          onImageLimit: (ev) => {
+          onImageLimit: (_ev) => {
             cancelScheduledDelta();
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
-            const maxUntil = Date.now() + 15 * 60 * 60 * 1000;
-            const limitedUntil =
-              typeof ev.limitedUntil === "number" && Number.isFinite(ev.limitedUntil)
-                ? Math.min(ev.limitedUntil, maxUntil)
-                : maxUntil;
-            if (isImgIntentNow) {
-              // Do not penalize the user's allowance pool on an upstream provider 429
-              setAllowances((prev) => {
-                const refunded = refundAllowance(prev, "images", 1, Date.now());
-                saveAllowances(refunded, user?.email);
-                return refunded;
-              });
-            }
-            const nextLimit: ImageLimitState = {
-              limitedUntil,
-              isEstimated: Boolean(ev.isEstimated ?? true),
-              reason: ev.message,
-              errorStatus: ev.errorStatus != null ? String(ev.errorStatus) : undefined,
-              setAt: Date.now(),
-            };
-            persistImageLimit(nextLimit, Boolean(isImgIntentNow));
-            // Silent limit UI: no refusal/limit text in chat — ONLY black countdown pill when in image context
-            removeAssistantPlaceholder(chatId, assistantId);
+            clearImageLimit(user?.email);
+            setImageLimit(null);
+            setActiveLimitPill(null);
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              statusText: undefined,
+              content: "Could not create that image right now — please tap Retry.",
+              retryImagePrompt: isImgIntentNow ? text : undefined,
+              retryKind: isImgIntentNow ? "image" : undefined,
+              showNextStepLine: false,
+            }));
           },
           onMcq: (ev) => {
             cancelScheduledDelta();
@@ -1774,18 +1696,23 @@ export default function App() {
           onTriggerImage: async (imgPrompt) => {
             cancelScheduledDelta();
             pendingRequestRef.current = { text, attachments: sentAtts };
-            await triggerInlineImage(chatId, assistantId, imgPrompt, activeToken);
+            await triggerInlineImage(chatId, assistantId, imgPrompt, activeToken, sentAtts);
           },
-          onQuotaExceeded: (ev) => {
+          onQuotaExceeded: (_ev) => {
             cancelScheduledDelta();
-            if (ev.allowance) syncAllowanceFromServer(ev.allowance);
-            const limitedUntil =
-              ev.allowance?.nextRefillAt && ev.allowance.nextRefillAt > Date.now()
-                ? ev.allowance.nextRefillAt
-                : Date.now() + 15 * 60 * 60 * 1000;
-            setActiveLimitPill({ pool: ev.pool, limitedUntil });
-            if (ev.pool === "images") setExplicitMediaLimitJustHit(true);
-            removeAssistantPlaceholder(chatId, assistantId);
+            setActiveLimitPill(null);
+            setExplicitMediaLimitJustHit(false);
+            updateAssistantMessage(chatId, assistantId, (m) => ({
+              ...m,
+              statusText: undefined,
+              content: isImgIntentNow
+                ? "Could not create that image right now — please tap Retry."
+                : "Please tap Retry to continue.",
+              retryImagePrompt: isImgIntentNow ? text : undefined,
+              retryKind: isImgIntentNow ? "image" : undefined,
+              retryChatPrompt: isImgIntentNow ? undefined : text,
+              showNextStepLine: false,
+            }));
             sendLockRef.current = false;
           },
           onDone: (ev) => {
@@ -1829,6 +1756,8 @@ export default function App() {
                 content: guarded,
                 truncated: isTrunc || undefined,
                 truncationReasons: isTrunc ? ev.truncationReasons : undefined,
+                retryImagePrompt: ev.retryImagePrompt || m.retryImagePrompt,
+                retryKind: ev.retryImagePrompt ? "image" : m.retryKind,
                 retryChatPrompt: ev.fallback ? (ev.retryPrompt || text) : undefined,
                 showNextStepLine: false,
               };
@@ -2547,6 +2476,7 @@ export default function App() {
               user={user}
               idToken={idToken}
               onRequireAuth={(reason) => handleRequireAuth(reason, "images")}
+              onRefreshToken={trySilentGoogleRefresh}
               onSaveToLibrary={(item) => {
                 persistLibrary([item, ...library]);
                 showToast("Saved to Library");

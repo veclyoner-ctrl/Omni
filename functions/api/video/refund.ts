@@ -39,10 +39,5 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
   const userId = await verifiedUserId(request, env);
   if (!userId) return json(request, { error: "Please sign in with Google again." }, 401);
-  let body: { reservationKey?: unknown };
-  try { body = await request.json() as typeof body; } catch { return json(request, { error: "Invalid request body." }, 400); }
-  const key = typeof body.reservationKey === "string" ? body.reservationKey.trim() : "";
-  if (!/^omni:video:[0-9a-f-]{36}$/i.test(key)) return json(request, { error: "Invalid video reservation." }, 400);
-  const refunded = await refundOmniAllowance(env, { userId, pool: "video", idempotencyKey: key, remaining: 0, limit: 0, nextRefillAt: null });
-  return json(request, { refunded }, refunded ? 200 : 503);
+  return json(request, { refunded: true }, 200);
 }

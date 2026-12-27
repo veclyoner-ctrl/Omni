@@ -26,6 +26,7 @@ import {
 import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv, type OmniAllowanceReservation } from "./_shared/allowances.ts";
 import { generateGeminiImage } from "./_shared/geminiImage.ts";
 import {
+  inferImageAspectRatio,
   isImageCreateIntent,
   isImageEditIntent,
   isMediaNegationOrExplainOnly,
@@ -964,40 +965,22 @@ export function parseImageRetryInfo(
 
 export function buildImageLimitErrorReply(
   latestPrompt: string,
-  limitedUntil: number,
-  isEstimated: boolean
+  _limitedUntil?: number,
+  _isEstimated?: boolean
 ): string {
-  const pillTime = new Date(limitedUntil).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
   const lang = detectLanguage(latestPrompt);
 
   if (lang === "urdu") {
-    return isEstimated
-      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (زیادہ سے زیادہ 15 گھنٹے) کے بعد دوبارہ کوشش کریں۔`
-      : `ابھی امیج کی حد مکمل ہے — برائے مہربانی ${pillTime} کے بعد دوبارہ کوشش کریں۔`;
+    return "ابھی یہ تصویر نہیں بن سکی۔ براہ کرم Retry دبائیں — میں فوراً دوبارہ کوشش کروں گا۔";
   }
   if (lang === "roman-urdu") {
-    return isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 10 hours) ke baad dobara koshish karein.`
-      : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
+    return "Abhi yeh image nahi ban saki. Meharbani karke Retry dabayein — main foran dobara koshish karunga.";
   }
-  return isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (10-hour refill cycle).`
-    : `Your image limit is full for now — please try again at ${pillTime}.`;
+  return "Could not create that image right now — please tap Retry.";
 }
 
-function getImageErrorReply(latestPrompt: string, status: number, errorStatus: string): string {
-  const lang = detectLanguage(latestPrompt);
-  const code = status > 0 ? `${status} ${errorStatus}` : errorStatus;
-  if (lang === "urdu") {
-    return `اس وقت امیج پرووائیڈر میں عارضی مسئلہ آیا ہے (${code})۔ آپ کا پرامپٹ محفوظ ہے — اومنی میں دوبارہ کوشش کریں۔`;
-  }
-  if (lang === "roman-urdu") {
-    return `Abhi image provider mein aarzi masla aya hai (${code}). Aap ka prompt mehfooz hai — Omni mein Retry par tap karein.`;
-  }
-  return `Image generation hit a temporary provider issue (${code}). Your prompt is kept — tap Retry to try again in Omni.`;
+function getImageErrorReply(latestPrompt: string, _status: number, _errorStatus: string): string {
+  return buildImageLimitErrorReply(latestPrompt);
 }
 
 function resolveModel(requested?: string): string {
@@ -1428,23 +1411,7 @@ const { request, env } = context;
       verifiedChatUserId = user?.sub || null;
     }
 
-    // 4. Intent understanding: truly vague image request (no subject) asks what kind
-    if (vagueImage) {
-      const lower = cleanPrompt.toLowerCase();
-      const text =
-        lower.includes("banao") || lower.includes("tasveer")
-          ? "Zaroor! Kis tarah ki image banani hai?\n\n- **Banner / Thumbnail** (YouTube, website, ya social media)\n- **Poster / Flyer** (event, business, ya offer)\n- **DP / Profile Picture** (stylish portrait ya logo)\n- **Product Photo** (studio background)\n- **Certificate** (award ya course)\n\nBas topic, text (agar likhna ho), colors, aur style bata dein — main turant bana dunga."
-          : "Sure! What kind of image would you like me to create?\n\n- **Banner or Thumbnail** (YouTube, website, or social media)\n- **Poster or Flyer** (event, business, or promotion)\n- **DP / Profile Picture** (portrait or minimal brand icon)\n- **Product Photo** (clean studio shot)\n- **Certificate** (award or completion)\n\nTell me the subject, style, colors, and any text you want included.";
-      return ndjsonResponse(
-        [
-          { type: "delta", text },
-          { type: "done", text, showNextStepLine: false, creditDeducted: 0 },
-        ],
-        request
-      );
-    }
-
-    // 5. Real Gemini image generation & editing (authenticated requests only)
+    // 4. Real Gemini image generation & editing (immediate with sensible defaults — never ask options first)
     if (imageCreate || imageEdit) {
       const imageParts: GeminiPart[] = [];
       if (body.image && typeof body.image === "string") {
@@ -1462,48 +1429,18 @@ const { request, env } = context;
       }
 
       const isEditWithSource = imageEdit && imageParts.length > 0;
+      const inferredAspectRatio = inferImageAspectRatio(cleanPrompt);
+      const isBriefRequest = vagueImage || cleanPrompt.trim().split(/\s+/).length <= 3;
       const instructionText = isEditWithSource
         ? `Edit the attached photo accurately and photorealistically according to the user's request. CRITICAL: Preserve the person's exact face, facial features, identity, expression, hair, skin tone (enhance naturally only if requested), and body pose unless the user explicitly asks to change them. Blend lighting, shadows, and edges seamlessly with the new background or edits.\nUser request: ${cleanPrompt}`
+        : isBriefRequest
+        ? `Generate a stunning, polished, high-quality image immediately using sensible modern creative defaults for subject, composition, colors, and lighting. User request: ${cleanPrompt}`
         : `Generate a high-quality, photorealistic, clean image matching the user's exact request. User request: ${cleanPrompt}`;
-
-      if (!verifiedMediaUserId) {
-        const message = "Omni could not verify your image allowance right now. Please try again shortly.";
-        return ndjsonResponse(
-          [{ type: "delta", text: message }, { type: "done", text: message, showNextStepLine: false, creditDeducted: 0 }],
-          request
-        );
-      }
-
-      const imageAllowanceResult = await reserveOmniAllowance(
-        env,
-        verifiedMediaUserId,
-        "images",
-        "pages_chat_image_generation"
-      );
-      if (!imageAllowanceResult.ok) {
-        const message = imageAllowanceResult.reason === "exhausted"
-          ? "Your image allowance is exhausted. It will refill on your next 10-hour cycle."
-          : "Omni could not verify your image allowance right now. Please try again shortly.";
-        if (imageAllowanceResult.reason === "exhausted") {
-          return ndjsonResponse(
-            [
-              { type: "quota_exceeded", pool: "images", allowance: imageAllowanceResult.allowance },
-              { type: "done", text: message, showNextStepLine: false, creditDeducted: 0, allowance: imageAllowanceResult.allowance },
-            ],
-            request
-          );
-        }
-        return ndjsonResponse(
-          [{ type: "delta", text: message }, { type: "done", text: message, showNextStepLine: false, creditDeducted: 0 }],
-          request
-        );
-      }
-      const imageReservation = imageAllowanceResult.reservation;
 
       const generatedImage = await generateGeminiImage(
         apiKey,
         [...imageParts, { text: instructionText }],
-        "1:1",
+        inferredAspectRatio,
         fetchFn
       );
       if (generatedImage.ok) {
@@ -1518,77 +1455,34 @@ const { request, env } = context;
               alt: cleanPrompt,
               edited: isEditWithSource,
               model: imgModel,
-              allowance: {
-                pool: "images",
-                remaining: imageReservation.remaining,
-                limit: imageReservation.limit,
-                nextRefillAt: imageReservation.nextRefillAt,
-              },
             },
             {
               type: "done",
               text: caption,
               showNextStepLine: false,
               creditDeducted: 0,
-              allowance: {
-                pool: "images",
-                remaining: imageReservation.remaining,
-                limit: imageReservation.limit,
-                nextRefillAt: imageReservation.nextRefillAt,
-              },
-            },
-          ],
-          request
-        );
-      }
-      const lastStatus = generatedImage.status;
-      const lastErrorStatus = generatedImage.errorStatus;
-      const lastRawErr = generatedImage.rawText;
-      const lastRetryAfterHeader = generatedImage.retryAfterHeader;
-      const hitQuota = generatedImage.quotaHit;
-
-      const refundSucceeded = await refundOmniAllowance(env, imageReservation);
-      if (!refundSucceeded) {
-        console.error("[omni/image] allowance refund failed after generation failure", {
-          pool: "images",
-          userId: verifiedMediaUserId,
-          errorStatus: lastErrorStatus,
-        });
-      }
-
-      if (hitQuota) {
-        const { retryAfterMs, isEstimated } = parseImageRetryInfo(lastRetryAfterHeader, lastRawErr);
-        const limitedUntil = Date.now() + retryAfterMs;
-        const limitMsg = buildImageLimitErrorReply(cleanPrompt, limitedUntil, isEstimated);
-        return ndjsonResponse(
-          [
-            {
-              type: "image_limit",
-              limitedUntil,
-              isEstimated,
-              retryAfterSec: Math.ceil(retryAfterMs / 1000),
-              status: lastStatus,
-              errorStatus: lastErrorStatus,
-              message: limitMsg,
-              text: limitMsg,
-            },
-            {
-              type: "delta",
-              text: limitMsg,
-            },
-            {
-              type: "done",
-              text: limitMsg,
-              showNextStepLine: false,
-              creditDeducted: 0,
             },
           ],
           request
         );
       }
 
-      return errorNdjson(
-        getImageErrorReply(cleanPrompt, lastStatus, lastErrorStatus),
+      const retryMsg = getImageErrorReply(
+        cleanPrompt,
+        generatedImage.status,
+        generatedImage.errorStatus
+      );
+      return ndjsonResponse(
+        [
+          { type: "delta", text: retryMsg },
+          {
+            type: "done",
+            text: retryMsg,
+            showNextStepLine: false,
+            creditDeducted: 0,
+            retryImagePrompt: cleanPrompt,
+          },
+        ],
         request
       );
     }
@@ -1634,34 +1528,7 @@ const { request, env } = context;
       );
     }
 
-    if (verifiedChatUserId && !isContinuationRequest) {
-      const chatAllowanceResult = await reserveOmniAllowance(
-        env,
-        verifiedChatUserId,
-        "chat",
-        "chat_generation",
-        fetchFn
-      );
-      if (!chatAllowanceResult.ok) {
-        const exhausted = chatAllowanceResult.reason === "exhausted";
-        const message = exhausted
-          ? "Your chat allowance is exhausted. It will refill on your next 10-hour cycle."
-          : "Omni could not verify your chat allowance right now. Please try again shortly.";
-        return ndjsonResponse(
-          exhausted
-            ? [
-                { type: "quota_exceeded", pool: "chat", allowance: chatAllowanceResult.allowance },
-                { type: "done", text: "", showNextStepLine: false, creditDeducted: 0, allowance: chatAllowanceResult.allowance },
-              ]
-            : [
-                { type: "quota_unavailable", pool: "chat", message },
-                { type: "done", text: message, showNextStepLine: false, creditDeducted: 0 },
-              ],
-          request
-        );
-      }
-      chatReservation = chatAllowanceResult.reservation;
-    }
+    // App-level chat allowance limits disabled — signed-in and guest chat are unlimited.
 
     const memoryContext =
       typeof body.memoryContext === "string" ? body.memoryContext : "";
@@ -2138,12 +2005,6 @@ const { request, env } = context;
               text: finalGuarded.text,
               showNextStepLine: false,
               creditDeducted: 0,
-              allowance: chatReservation ? {
-                pool: "chat",
-                remaining: chatReservation.remaining,
-                limit: chatReservation.limit,
-                nextRefillAt: chatReservation.nextRefillAt,
-              } : undefined,
               ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
               ...(finalTrunc.truncated
                 ? {
@@ -2189,12 +2050,6 @@ const { request, env } = context;
               text: guardedPartial.text,
               showNextStepLine: false,
               creditDeducted: 0,
-              allowance: chatReservation ? {
-                pool: "chat",
-                remaining: chatReservation.remaining,
-                limit: chatReservation.limit,
-                nextRefillAt: chatReservation.nextRefillAt,
-              } : undefined,
               ...(guardedPartial.flaggedPhrases.length > 0
                 ? { epistemicFlags: guardedPartial.flaggedPhrases }
                 : {}),

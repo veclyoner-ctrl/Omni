@@ -351,9 +351,6 @@ export function ComposerBar({
           <div className="min-w-0 truncate">
             <span className="font-semibold">{activeTool.name}</span>
             <span className="opacity-75"> · {activeTool.inputHint}</span>
-            <span className="ml-1.5 opacity-70 tabular-nums">
-              ({activeTool.creditCost === 0 ? "Free" : `${activeTool.creditCost} cr`})
-            </span>
           </div>
           {onClearActiveTool && (
             <button
@@ -399,35 +396,7 @@ export function ComposerBar({
         </div>
       )}
 
-      {/* Small black pill above Ask Omni box: ONLY shown for relevant exhausted quota */}
-      {visiblePill && activePillUntil && nowTick < activePillUntil && (() => {
-        const remainingMs = Math.min(
-          10 * 60 * 60 * 1000,
-          Math.max(0, activePillUntil - nowTick)
-        );
-        const { hhmmss } = formatCountdown(remainingMs);
-        const returnFull = formatReturnTime(activePillUntil);
-        const poolLabel =
-          visiblePill.pool === "video"
-            ? "Video editing"
-            : visiblePill.pool === "chat"
-            ? "Chat"
-            : "Image";
-        const a11yText = `${poolLabel} refill countdown: ${hhmmss} remaining (refills at ${returnFull})`;
-        return (
-          <div className="mb-2 flex justify-center">
-            <span
-              role="status"
-              aria-live="polite"
-              aria-label={a11yText}
-              title={a11yText}
-              className="inline-flex items-center justify-center rounded-full bg-black text-white px-3 py-1 text-xs font-medium tabular-nums tracking-tight shadow-xs select-none"
-            >
-              {hhmmss}
-            </span>
-          </div>
-        );
-      })()}
+      {/* Countdown/limit pills removed — Omni usage is unlimited */}
 
       {/* Rounded Ask Omni search bar */}
       <div className="relative rounded-[26px] bg-white dark:bg-[#2F2F2F] border border-zinc-200/80 dark:border-zinc-700/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] dark:shadow-none px-3 py-1.5 flex items-end gap-1.5 transition-colors focus-within:border-zinc-300 dark:focus-within:border-zinc-600">

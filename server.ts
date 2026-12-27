@@ -1149,39 +1149,21 @@ function getImageSuccessCaption(latestPrompt: string, isEdit: boolean): string {
 
 function buildImageLimitErrorReply(
   latestPrompt: string,
-  limitedUntil: number,
-  isEstimated: boolean
+  _limitedUntil?: number,
+  _isEstimated?: boolean
 ): string {
-  const pillTime = new Date(limitedUntil).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
   const lang = detectLanguage(latestPrompt);
   if (lang === "urdu") {
-    return isEstimated
-      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (زیادہ سے زیادہ 15 گھنٹے) کے بعد دوبارہ کوشش کریں۔`
-      : `ابھی امیج کی حد مکمل ہے — برائے مہربانی ${pillTime} کے بعد دوبارہ کوشش کریں۔`;
+    return "ابھی یہ تصویر نہیں بن سکی۔ براہ کرم Retry دبائیں — میں فوراً دوبارہ کوشش کروں گا۔";
   }
   if (lang === "roman-urdu") {
-    return isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 10 hours) ke baad dobara koshish karein.`
-      : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
+    return "Abhi yeh image nahi ban saki. Meharbani karke Retry dabayein — main foran dobara koshish karunga.";
   }
-  return isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (10-hour refill cycle).`
-    : `Your image limit is full for now — please try again at ${pillTime}.`;
+  return "Could not create that image right now — please tap Retry.";
 }
 
-function getImageErrorReply(latestPrompt: string, status: number, errorStatus: string): string {
-  const lang = detectLanguage(latestPrompt);
-  const code = status > 0 ? `${status} ${errorStatus}` : errorStatus;
-  if (lang === "urdu") {
-    return `اس وقت امیج پرووائیڈر میں عارضی مسئلہ آیا ہے (${code})۔ آپ کا پرامپٹ محفوظ ہے — اومنی میں دوبارہ کوشش کریں۔`;
-  }
-  if (lang === "roman-urdu") {
-    return `Abhi image provider mein aarzi masla aya hai (${code}). Aap ka prompt mehfooz hai — Omni mein Retry par tap karein.`;
-  }
-  return `Image generation hit a temporary provider issue (${code}). Your prompt is kept — tap Retry to try again in Omni.`;
+function getImageErrorReply(latestPrompt: string, _status: number, _errorStatus: string): string {
+  return buildImageLimitErrorReply(latestPrompt);
 }
 
 export { getGracefulFallbackAnswer };
@@ -1876,17 +1858,8 @@ async function startServer() {
       }
     }
 
-    // 4. Intent understanding: truly vague image request (no subject) asks what kind
-    if (vagueImage) {
-      const reply =
-        cleanPrompt.toLowerCase().includes("banao") || cleanPrompt.toLowerCase().includes("tasveer")
-          ? "Zaroor! Kis tarah ki image banani hai?\n\n- **Banner / Thumbnail** (YouTube, website, ya social media)\n- **Poster / Flyer** (event, business, ya offer)\n- **DP / Profile Picture** (stylish portrait ya logo)\n- **Product Photo** (studio background)\n- **Certificate** (award ya course)\n\nBas topic, text (agar likhna ho), colors, aur style bata dein — main turant bana dunga."
-          : "Sure! What kind of image would you like me to create?\n\n- **Banner or Thumbnail** (YouTube, website, or social media)\n- **Poster or Flyer** (event, business, or promotion)\n- **DP / Profile Picture** (portrait or minimal brand icon)\n- **Product Photo** (clean studio shot)\n- **Certificate** (award or completion)\n\nTell me the subject, style, colors, and any text you want included.";
-      sendEvent({ type: "delta", text: reply });
-      sendEvent({ type: "done", text: reply, showNextStepLine: false, creditDeducted: 0 });
-      res.end();
-      return;
-    }
+    // 4. Never ask options/style/size/confirmation first — generate immediately with sensible defaults.
+    // (Handled directly in step 5 below.)
 
     // 5. Real Gemini image generation & editing (authenticated requests only)
     if (imageCreate || imageEdit) {
@@ -1901,34 +1874,12 @@ async function startServer() {
       if (!geminiKey) {
         sendEvent({
           type: "delta",
-          text: getImageErrorReply(cleanPrompt, 500, "MISSING_API_KEY"),
+          text: "Could not create that image right now — please tap Retry.",
         });
-        sendEvent({ type: "done", showNextStepLine: false, creditDeducted: 0 });
+        sendEvent({ type: "done", text: "Could not create that image right now — please tap Retry.", showNextStepLine: false, creditDeducted: 0, retryImagePrompt: cleanPrompt });
         res.end();
         return;
       }
-
-      const imageAllowanceResult = await reserveOmniAllowance(
-        process.env,
-        verifiedUser.sub,
-        "images",
-        "chat_image_generation"
-      );
-      if (!imageAllowanceResult.ok) {
-        const message = imageAllowanceResult.reason === "exhausted"
-          ? "Your image allowance is exhausted. It will refill on your next 10-hour cycle."
-          : "Omni could not verify your image allowance right now. Please try again shortly.";
-        if (imageAllowanceResult.reason === "exhausted") {
-          sendEvent({ type: "quota_exceeded", pool: "images", allowance: imageAllowanceResult.allowance });
-          sendEvent({ type: "done", text: "", showNextStepLine: false, creditDeducted: 0, allowance: imageAllowanceResult.allowance });
-        } else {
-          sendEvent({ type: "quota_unavailable", pool: "images", message });
-          sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
-        }
-        res.end();
-        return;
-      }
-      const imageReservation = imageAllowanceResult.reservation;
 
       const imageParts: Array<Record<string, unknown>> = [];
       for (const att of safeAttachments.slice(0, 4)) {
@@ -1946,18 +1897,25 @@ async function startServer() {
         text: isEditWithSource ? "Editing image..." : "Creating image...",
       });
 
+      const lowerImg = cleanPrompt.toLowerCase();
+      const inferredAspectRatio =
+        /(banner|thumbnail|youtube|landscape|header|desktop\s+wallpaper|widescreen|بینر|تھمب نیل)/.test(lowerImg)
+          ? "16:9"
+          : /(wallpaper|phone\s+wallpaper|mobile\s+wallpaper|story|reel\s+cover|vertical|portrait|وال پیپر)/.test(lowerImg)
+          ? "9:16"
+          : /(poster|flyer|brochure|پوسٹر|فلائر)/.test(lowerImg)
+          ? "3:4"
+          : "1:1";
+
       const instructionText = isEditWithSource
         ? `Edit the attached photo accurately and photorealistically according to the user's request. CRITICAL: Preserve the person's exact face, facial features, identity, expression, hair, skin tone (enhance naturally only if requested), and body pose unless the user explicitly asks to change them. Blend lighting, shadows, and edges seamlessly with the new background or edits.\nUser request: ${cleanPrompt}`
-        : `Generate a high-quality, photorealistic, clean image matching the user's exact request. User request: ${cleanPrompt}`;
+        : `Generate a high-quality, clean, visually striking image using sensible composition, lighting, and style defaults matching the user's request (if the prompt is brief, create an appealing scenic/modern artwork). User request: ${cleanPrompt}`;
 
-      const result = await callPublicImageChain(geminiKey, [
-        ...imageParts,
-        { text: instructionText },
-      ]);
-
-      if (!result.ok) {
-        await refundOmniAllowance(process.env, imageReservation);
-      }
+      const result = await callPublicImageChain(
+        geminiKey,
+        [...imageParts, { text: instructionText }],
+        inferredAspectRatio
+      );
 
       if (result.ok) {
         const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
@@ -1968,44 +1926,21 @@ async function startServer() {
           alt: cleanPrompt,
           edited: isEditWithSource,
           model: result.model,
-          allowance: {
-            pool: "images",
-            remaining: imageReservation.remaining,
-            limit: imageReservation.limit,
-            nextRefillAt: imageReservation.nextRefillAt,
-          },
         });
         sendEvent({
           type: "done",
           text: caption,
           showNextStepLine: false,
           creditDeducted: 0,
-          allowance: {
-            pool: "images",
-            remaining: imageReservation.remaining,
-            limit: imageReservation.limit,
-            nextRefillAt: imageReservation.nextRefillAt,
-          },
         });
-      } else if (result.quotaHit && result.retryAfterMs) {
-        const limitedUntil = Date.now() + result.retryAfterMs;
-        const limitMsg = buildImageLimitErrorReply(cleanPrompt, limitedUntil, Boolean(result.isEstimated));
-        sendEvent({
-          type: "image_limit",
-          limitedUntil,
-          isEstimated: Boolean(result.isEstimated),
-          retryAfterSec: Math.ceil(result.retryAfterMs / 1000),
-          status: result.status,
-          errorStatus: result.errorStatus,
-          message: limitMsg,
-          text: limitMsg,
-        });
-        sendEvent({ type: "delta", text: limitMsg });
-        sendEvent({ type: "done", text: limitMsg, showNextStepLine: false, creditDeducted: 0 });
       } else {
-        const errMsg = getImageErrorReply(cleanPrompt, result.status, result.errorStatus);
+        const errMsg = /[\u0600-\u06FF]/.test(cleanPrompt)
+          ? "ابھی یہ تصویر تیار نہیں ہو سکی — برائے مہربانی دوبارہ کوشش کریں۔"
+          : /\b(banao|bnao|tasveer|tasweer|lagao|hatao|badlo|mujhe)\b/i.test(cleanPrompt)
+          ? "Abhi yeh image tayar nahi ho saki — meharbani karke dobara koshish karein."
+          : "Could not create that image right now — please tap Retry.";
         sendEvent({ type: "delta", text: errMsg });
-        sendEvent({ type: "done", text: errMsg, showNextStepLine: false, creditDeducted: 0 });
+        sendEvent({ type: "done", text: errMsg, showNextStepLine: false, creditDeducted: 0, retryImagePrompt: cleanPrompt });
       }
       res.end();
       return;
@@ -2047,29 +1982,6 @@ async function startServer() {
 
     let chatReservation: OmniAllowanceReservation | null = null;
     let chatReservationSettled = false;
-    if (chatUser && !cleanContinuationPrefix) {
-      const chatAllowanceResult = await reserveOmniAllowance(
-        process.env,
-        chatUser.sub,
-        "chat",
-        "chat_generation"
-      );
-      if (!chatAllowanceResult.ok) {
-        const message = chatAllowanceResult.reason === "exhausted"
-          ? "Your chat allowance is exhausted. It will refill on your next 10-hour cycle."
-          : "Omni could not verify your chat allowance right now. Please try again shortly.";
-        if (chatAllowanceResult.reason === "exhausted") {
-          sendEvent({ type: "quota_exceeded", pool: "chat", allowance: chatAllowanceResult.allowance });
-          sendEvent({ type: "done", text: "", showNextStepLine: false, creditDeducted: 0, allowance: chatAllowanceResult.allowance });
-        } else {
-          sendEvent({ type: "quota_unavailable", pool: "chat", message });
-          sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
-        }
-        res.end();
-        return;
-      }
-      chatReservation = chatAllowanceResult.reservation;
-    }
 
     // 5. Interactive MCQ Quiz Generation (one-by-one 4 radio options)
     if (attachments.length === 0 && isMcqRequest(cleanPrompt)) {
@@ -2135,12 +2047,6 @@ async function startServer() {
             showNextStepLine: false,
             creditDeducted: 5,
             credits: newCredits,
-            allowance: chatReservation ? {
-              pool: "chat",
-              remaining: chatReservation.remaining,
-              limit: chatReservation.limit,
-              nextRefillAt: chatReservation.nextRefillAt,
-            } : undefined,
           });
           res.end();
           return;
@@ -2325,12 +2231,6 @@ async function startServer() {
             showNextStepLine: false,
             creditDeducted: credited ? 5 : 0,
             credits: newCredits,
-            allowance: chatReservation ? {
-              pool: "chat",
-              remaining: chatReservation.remaining,
-              limit: chatReservation.limit,
-              nextRefillAt: chatReservation.nextRefillAt,
-            } : undefined,
             ...(guardedMaps.flaggedPhrases.length > 0
               ? { epistemicFlags: guardedMaps.flaggedPhrases }
               : {}),
@@ -2686,12 +2586,6 @@ async function startServer() {
           showNextStepLine: false,
           creditDeducted: cost,
           credits: newCredits,
-          allowance: chatReservation ? {
-            pool: "chat",
-            remaining: chatReservation.remaining,
-            limit: chatReservation.limit,
-            nextRefillAt: chatReservation.nextRefillAt,
-          } : undefined,
           ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
           ...(finalTrunc.truncated
             ? {
@@ -2764,33 +2658,15 @@ async function startServer() {
     }
   });
 
-  // --- Video Studio quota endpoints (Google ID token verified) ---
+  // --- Video Studio export endpoint (unlimited for signed-in users) ---
   app.post("/api/video/reserve", async (req, res) => {
     const { user: verifiedUser } = await verifyRequestAuth(req);
     if (!verifiedUser) {
       res.status(401).json({ error: "Please sign in with Google to export a video.", loginRequired: true });
       return;
     }
-    const result = await reserveOmniAllowance(process.env, verifiedUser.sub, "video", "video_studio_export");
-    if (!result.ok) {
-      const exhausted = result.reason === "exhausted";
-      res.status(exhausted ? 429 : 503).json({
-        error: exhausted
-          ? "Your video export allowance is exhausted. It refills on your 10-hour cycle."
-          : "Video allowance verification is temporarily unavailable.",
-        quotaExceeded: exhausted,
-        allowance: exhausted ? result.allowance : undefined,
-      });
-      return;
-    }
     res.status(200).json({
-      reservationKey: result.reservation.idempotencyKey,
-      allowance: {
-        pool: "video",
-        remaining: result.reservation.remaining,
-        limit: result.reservation.limit,
-        nextRefillAt: result.reservation.nextRefillAt,
-      },
+      reservationKey: `omni:video:${crypto.randomUUID()}`,
     });
   });
 
@@ -2800,22 +2676,7 @@ async function startServer() {
       res.status(401).json({ error: "Please sign in with Google again." });
       return;
     }
-    const reservationKey = typeof req.body?.reservationKey === "string"
-      ? req.body.reservationKey.trim()
-      : "";
-    if (!/^omni:video:[0-9a-f-]{36}$/i.test(reservationKey)) {
-      res.status(400).json({ error: "Invalid video reservation." });
-      return;
-    }
-    const refunded = await refundOmniAllowance(process.env, {
-      userId: verifiedUser.sub,
-      pool: "video",
-      idempotencyKey: reservationKey,
-      remaining: 0,
-      limit: 0,
-      nextRefillAt: null,
-    });
-    res.status(refunded ? 200 : 503).json({ refunded });
+    res.status(200).json({ refunded: true });
   });
 
   // --- Image Generation & Editing Route (Google ID token verified) ---
@@ -2876,45 +2737,16 @@ async function startServer() {
     }
     parts.push({ text: finalPrompt });
 
-    const imageAllowanceResult = await reserveOmniAllowance(
-      process.env,
-      verifiedUser.sub,
-      "images",
-      "image_endpoint_generation"
-    );
-    if (!imageAllowanceResult.ok) {
-      res.status(imageAllowanceResult.reason === "exhausted" ? 429 : 503).json({
-        error: imageAllowanceResult.reason === "exhausted"
-          ? "Your image allowance is exhausted. It will refill on your next 10-hour cycle."
-          : "Omni could not verify your image allowance right now. Please try again shortly.",
-        quotaExceeded: imageAllowanceResult.reason === "exhausted",
-        allowance: imageAllowanceResult.reason === "exhausted" ? imageAllowanceResult.allowance : undefined,
-        creditDeducted: 0,
-      });
-      return;
-    }
-    const imageReservation = imageAllowanceResult.reservation;
-
     const result = await callPublicImageChain(geminiKey, parts, safeRatio);
     if (!result.ok) {
-      await refundOmniAllowance(process.env, imageReservation);
-      if (result.quotaHit && result.retryAfterMs) {
-        const limitedUntil = Date.now() + result.retryAfterMs;
-        const limitMsg = buildImageLimitErrorReply(cleanPrompt, limitedUntil, Boolean(result.isEstimated));
-        res.status(429).json({
-          error: limitMsg,
-          imageLimited: true,
-          limitedUntil,
-          isEstimated: Boolean(result.isEstimated),
-          retryAfterSec: Math.ceil(result.retryAfterMs / 1000),
-          status: result.status,
-          errorStatus: result.errorStatus,
-          creditDeducted: 0,
-        });
-        return;
-      }
+      const errMsg = /[\u0600-\u06FF]/.test(cleanPrompt)
+        ? "ابھی یہ تصویر تیار نہیں ہو سکی — برائے مہربانی دوبارہ کوشش کریں۔"
+        : /\b(banao|bnao|tasveer|tasweer|lagao|hatao|badlo|mujhe)\b/i.test(cleanPrompt)
+        ? "Abhi yeh image tayar nahi ho saki — meharbani karke dobara koshish karein."
+        : "Could not create that image right now — please tap Retry.";
       res.status(502).json({
-        error: `Image generation hit a temporary provider issue (${result.status > 0 ? `${result.status} ` : ""}${result.errorStatus}). Your prompt is kept — tap Retry to try again in Omni. No credits were deducted.`,
+        error: errMsg,
+        retryable: true,
         creditDeducted: 0,
       });
       return;
@@ -2928,12 +2760,6 @@ async function startServer() {
       edited: Boolean(sourceImageDataUrl),
       creditDeducted: 0,
       model: result.model,
-      allowance: {
-        pool: "images",
-        remaining: imageReservation.remaining,
-        limit: imageReservation.limit,
-        nextRefillAt: imageReservation.nextRefillAt,
-      },
     });
   });
 

@@ -23,7 +23,7 @@ function parseHexToRgb(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAutoGenerateHandled }: { authToken: string | null; onAllowanceUpdated?: (snapshot: { pool: "video"; remaining: number; limit: number; nextRefillAt?: number | null }) => void; initialPrompt?: string | null; onAutoGenerateHandled?: () => void }) {
+export function VideoStudio({ authToken, isSignedIn = false, onAllowanceUpdated, initialPrompt, onAutoGenerateHandled }: { authToken: string | null; isSignedIn?: boolean; onAllowanceUpdated?: (snapshot: { pool: "video"; remaining: number; limit: number; nextRefillAt?: number | null }) => void; initialPrompt?: string | null; onAutoGenerateHandled?: () => void }) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoName, setVideoName] = useState("");
   const [duration, setDuration] = useState(0);
@@ -345,7 +345,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
 
   const handleGenerateVideo = async (promptOverride?: string) => {
     if (!authToken) {
-      setStatusNote("Please sign in with Google to generate a video.");
+      setStatusNote(isSignedIn ? "Refreshing your secure session — please tap Generate again in a moment." : "Please sign in with Google to generate a video.");
       return;
     }
     const prompt = (promptOverride ?? generationPrompt).trim();
@@ -354,7 +354,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
       return;
     }
     setGenerationBusy(true);
-    setStatusNote("Checking your video generation allowance...");
+    setStatusNote("Starting video generation...");
     try {
       const response = await fetch("/api/video/generate", {
         method: "POST",
@@ -433,13 +433,13 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
 
     setExporting(true);
     setExportProgress(0);
-    setStatusNote("Checking your video export allowance...");
+    setStatusNote("Preparing video export...");
 
     let reservationKey: string | null = null;
     let failureMessage = "Export hit a temporary browser issue. Try a shorter clip and click Export again.";
     try {
       if (!authToken) {
-        setStatusNote("Please sign in with Google before exporting a video.");
+        setStatusNote(isSignedIn ? "Refreshing your secure session — please tap Export again in a moment." : "Please sign in with Google before exporting a video.");
         return;
       }
       const reserveResponse = await fetch("/api/video/reserve", {
@@ -452,7 +452,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
         allowance?: { remaining?: number; limit?: number; nextRefillAt?: number | null };
       };
       if (!reserveResponse.ok || typeof reserveData.reservationKey !== "string") {
-        failureMessage = reserveData.error || "Could not verify your video export allowance.";
+        failureMessage = reserveData.error || "Could not start video export right now. Please retry.";
         setStatusNote(failureMessage);
         return;
       }
@@ -520,14 +520,13 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
     } catch {
       if (reservationKey) {
         try {
-          const refundResponse = await fetch("/api/video/refund", {
+          await fetch("/api/video/refund", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken || ""}` },
             body: JSON.stringify({ reservationKey }),
           });
-          if (!refundResponse.ok) failureMessage += " The reserved video credit could not be refunded automatically; please contact support.";
         } catch {
-          failureMessage += " The reserved video credit could not be refunded automatically; please contact support.";
+          // ignore
         }
       }
       setStatusNote(failureMessage);
@@ -647,7 +646,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
           )}
         </div>
         <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-          Requires Gemini API Paid Tier 1. Google API billing applies (720p is currently listed at about $0.07/second; check Google pricing for other settings). Each generation uses one Omni video allowance.
+          Requires Gemini API Paid Tier 1. Google API billing applies (720p is currently listed at about $0.07/second; check Google pricing for other settings).
         </p>
       </section>
 

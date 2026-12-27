@@ -16,57 +16,18 @@ export function getImageLimitStorageKey(userEmail?: string | null): string {
 }
 
 export function loadImageLimit(
-  userEmail?: string | null,
-  now = Date.now()
+  _userEmail?: string | null,
+  _now = Date.now()
 ): ImageLimitState | null {
-  if (typeof localStorage === "undefined") return null;
-  try {
-    const key = getImageLimitStorageKey(userEmail);
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ImageLimitState>;
-    const reasonText = typeof parsed?.reason === "string" ? parsed.reason : "";
-    const isLegacy24hBug =
-      /24\s*(?:hours?|hrs?|h)\b|24\s*گھنٹے/i.test(reasonText) ||
-      (typeof parsed?.limitedUntil === "number" &&
-        Number.isFinite(parsed.limitedUntil) &&
-        parsed.limitedUntil - now > MAX_IMAGE_COOLDOWN_MS);
-    if (
-      typeof parsed?.limitedUntil !== "number" ||
-      !Number.isFinite(parsed.limitedUntil) ||
-      now >= parsed.limitedUntil ||
-      isLegacy24hBug
-    ) {
-      localStorage.removeItem(key);
-      return null;
-    }
-    return {
-      limitedUntil: Math.min(parsed.limitedUntil, now + MAX_IMAGE_COOLDOWN_MS),
-      isEstimated: Boolean(parsed.isEstimated),
-      reason: reasonText || undefined,
-      errorStatus: typeof parsed.errorStatus === "string" ? parsed.errorStatus : undefined,
-      setAt: typeof parsed.setAt === "number" && Number.isFinite(parsed.setAt) ? parsed.setAt : now,
-    };
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export function saveImageLimit(
-  state: ImageLimitState,
-  userEmail?: string | null,
-  now = Date.now()
+  _state: ImageLimitState,
+  _userEmail?: string | null,
+  _now = Date.now()
 ): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    const capped: ImageLimitState = {
-      ...state,
-      limitedUntil: Math.min(state.limitedUntil, now + MAX_IMAGE_COOLDOWN_MS),
-    };
-    localStorage.setItem(getImageLimitStorageKey(userEmail), JSON.stringify(capped));
-  } catch {
-    // ignore storage quota errors
-  }
+  // App-level image limits are disabled — Omni is unlimited.
 }
 
 export function clearImageLimit(userEmail?: string | null): void {
@@ -78,17 +39,8 @@ export function clearImageLimit(userEmail?: string | null): void {
   }
 }
 
-export function formatCountdown(remainingMs: number): { hhmmss: string; minutesLeft: number } {
-  const safeMs = Math.min(MAX_IMAGE_COOLDOWN_MS, Math.max(0, remainingMs));
-  const totalSec = Math.ceil(safeMs / 1000);
-  const hours = Math.floor(totalSec / 3600);
-  const mins = Math.floor((totalSec % 3600) / 60);
-  const secs = totalSec % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return {
-    hhmmss: `${pad(hours)}:${pad(mins)}:${pad(secs)}`,
-    minutesLeft: Math.ceil(safeMs / 60000),
-  };
+export function formatCountdown(_remainingMs: number): { hhmmss: string; minutesLeft: number } {
+  return { hhmmss: "00:00:00", minutesLeft: 0 };
 }
 
 export function formatPillTime(timestampMs: number): string {
@@ -130,23 +82,15 @@ function detectSimpleLang(input: string): "urdu" | "roman-urdu" | "english" {
   return "english";
 }
 
-export function buildImageLimitReply(state: ImageLimitState, promptText: string): string {
-  const pillTime = formatPillTime(state.limitedUntil);
+export function buildImageLimitReply(_state: ImageLimitState, promptText: string): string {
   const lang = detectSimpleLang(promptText);
-
   if (lang === "urdu") {
-    return state.isEstimated
-      ? `ابھی امیج کی حد مکمل ہے — برائے مہربانی تقریباً ${pillTime} (زیادہ سے زیادہ 15 گھنٹے) کے بعد دوبارہ کوشش کریں۔`
-      : `ابھی امیج کی حد مکمل ہے — برائے مہربانی ${pillTime} کے بعد دوبارہ کوشش کریں۔`;
+    return "ابھی یہ تصویر نہیں بن سکی۔ براہ کرم Retry دبائیں — میں فوراً دوبارہ کوشش کروں گا۔";
   }
   if (lang === "roman-urdu") {
-    return state.isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 10 hours) ke baad dobara koshish karein.`
-      : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
+    return "Abhi yeh image nahi ban saki. Meharbani karke Retry dabayein — main foran dobara koshish karunga.";
   }
-  return state.isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (10-hour refill cycle).`
-    : `Your image limit is full for now — please try again at ${pillTime}.`;
+  return "Could not create that image right now — please tap Retry.";
 }
 
 function normalizeMediaText(text: string): string {
@@ -164,7 +108,7 @@ function normalizeMediaText(text: string): string {
  * so text/math/code/copy prompts always stay in free text chat.
  */
 const STRONG_IMAGE_NOUN_PATTERN =
-  "(image|images|tasveer|tasweer|photo|photos|pic|pics|picture|pictures|poster|posters|banner|banners|thumbnail|thumbnails|flyer|flyers|brochure|brochures|wallpaper|wallpapers|portrait|portraits|painting|paintings|illustration|illustrations|artwork|infographic|infographics|logo|logos|dp|avatar|avatars|(?:business|visiting|wedding|invitation|greeting)\s+card|book\s+cover|album\s+cover|magazine\s+cover|profile\s+picture)";
+  "(image|images|tasveer|tasweer|photo|photos|pic|pics|picture|pictures|poster|posters|banner|banners|thumbnail|thumbnails|flyer|flyers|brochure|brochures|wallpaper|wallpapers|portrait|portraits|painting|paintings|illustration|illustrations|artwork|infographic|infographics|logo|logos|icon|icons|sticker|stickers|sketch|drawing|graphic|graphics|dp|avatar|avatars|(?:business|visiting|wedding|invitation|greeting)\s+card|book\s+cover|album\s+cover|magazine\s+cover|profile\s+picture)";
 
 /**
  * Signals that a prompt is a text/math/logic/challenge/code/writing question.
@@ -199,13 +143,13 @@ export function isPlainImageQuestion(text: string): boolean {
     return true;
   }
   const editVerb =
-    /\b(remove|replace|change|swap|edit|beautify|retouch|crop|rotate|resize|filter|blur|upscale|colorize|restore|lagao|laga\s*do|lga\s*do|hatao|hata\s*do|badlo|badal\s*do|tabdeel|saaf|khoobsurat\s*banao)\b/i.test(
+    /\b(remove|replace|change|swap|edit|beautify|retouch|crop|rotate|resize|filter|blur|upscale|colorize|restore|turn\s+into|convert\s+to|make\s+(?:it|this)|add\s+|put\s+|brighten|darken|sharpen|cartoon|anime|ghibli|sketch|watermark|erase|delete|fix|clean|enhance|lagao|laga\s*do|lga\s*do|hatao|hata\s*do|badlo|badal\s*do|tabdeel|saaf|khoobsurat\s*banao|roshan|cartoon\s+banao|rang|chashma|topi|background|bg)\b/i.test(
       n
     ) ||
-    (/\b(background|bg|outfit|clothes|dress|shirt|face|lighting|shadow)\b/i.test(n) &&
-      /\b(fix|clean|enhance|make|add|put|banao|bnao|bana\s*do)\b/i.test(n)) ||
+    (/\b(background|bg|outfit|clothes|dress|shirt|face|lighting|shadow|sky|color|colour|hair|beard|glasses|sunglasses|hat|text)\b/i.test(n) &&
+      /\b(fix|clean|enhance|make|add|put|change|remove|replace|swap|blur|banao|bnao|bana\s*do|lagao|hatao|badlo|karo|kr\s*do)\b/i.test(n)) ||
     (/[\u0600-\u06FF]/.test(trimmed) &&
-      /(ہٹاؤ|ہٹا دو|لگاؤ|لگا دو|بدل|تبدیل|ایڈٹ|خوبصورت بناؤ|صاف کر)/.test(trimmed));
+      /(ہٹاؤ|ہٹا دو|ہٹا|لگاؤ|لگا دو|لگا|بدل|تبدیل|ایڈٹ|خوبصورت بناؤ|صاف کر|روشن|بلر|کارٹون|رنگ|چشمہ|ٹوپی|شامل|نکال|ہٹا دیں|بدل دیں|چینج)/.test(trimmed));
   return !editVerb;
 }
 
@@ -283,15 +227,15 @@ export function isImageEditIntent(text: string, hasImageAttachment = false): boo
 
   const n = normalizeMediaText(trimmed);
   const editKeywordsEn =
-    /\b(remove\s+(the\s+)?background|replace\s+(the\s+)?background|change\s+(the\s+)?background|swap\s+(the\s+)?background|new\s+background|put\s+.+\s+background|background\s+(remove|replace|change|blur)|bg\s+(remove|change)|beautify\s+(this\s+)?(photo|image|pic|picture|selfie|portrait)|retouch\s+(this\s+)?(photo|image|pic|picture|selfie|portrait)|enhance\s+(this\s+)?(photo|image|pic|picture|poster|banner)|edit\s+(this\s+)?(photo|image|pic|picture|poster|banner|logo)|change\s+(the\s+)?outfit|replace\s+(the\s+)?outfit|change\s+(my|her|his|their)\s+(clothes|dress|shirt|outfit)|restore\s+(this\s+)?(photo|image)|upscale\s+(this\s+)?(photo|image)|colorize\s+(this\s+)?(photo|image))\b/i.test(
+    /\b(remove\s+(the\s+)?background|replace\s+(the\s+)?background|change\s+(the\s+)?background|swap\s+(the\s+)?background|blur\s+(the\s+)?background|new\s+background|put\s+.+\s+background|background\s+(remove|replace|change|blur)|bg\s+(remove|change|blur)|beautify\s+(this\s+)?(photo|image|pic|picture|selfie|portrait)|retouch\s+(this\s+)?(photo|image|pic|picture|selfie|portrait)|enhance\s+(this\s+)?(photo|image|pic|picture|poster|banner)|edit\s+(this\s+)?(photo|image|pic|picture|poster|banner|logo|icon)|change\s+(the\s+)?(outfit|color|colour|sky|shirt|dress|clothes|hair|background)|replace\s+(the\s+)?(outfit|sky|shirt|dress|clothes|background)|change\s+(my|her|his|their)\s+(clothes|dress|shirt|outfit|hair)|restore\s+(this\s+)?(photo|image)|upscale\s+(this\s+)?(photo|image)|colorize\s+(this\s+)?(photo|image)|turn\s+this\s+(photo|image|pic|picture)?\s*into)\b/i.test(
       n
     );
   const editKeywordsRu =
-    /\b(background\s*(hatao|hata\s*do|hatado|lagao|laga\s*do|lga\s*do|badlo|badal\s*do|change|remove|replace|tabdeel)|bg\s*(hatao|lagao|badlo|change|remove)|outfit\s*(change|badlo|lagao)|kapde\s*(change|badlo)|tasveer\s*(edit|saaf|khoobsurat|theek|behtar)|photo\s*(edit|saaf|khoobsurat|theek|behtar|beautify)|pic\s*(edit|saaf|khoobsurat|beautify)|chehra\s*(saaf|khoobsurat|behtar))\b/i.test(
+    /\b(background\s*(hatao|hata\s*do|hatado|lagao|laga\s*do|lga\s*do|badlo|badal\s*do|change|remove|replace|tabdeel|blur)|bg\s*(hatao|lagao|badlo|change|remove|blur)|outfit\s*(change|badlo|lagao)|kapde\s*(change|badlo)|tasveer\s*(edit|saaf|khoobsurat|theek|behtar|badlo|change)|photo\s*(edit|saaf|khoobsurat|theek|behtar|beautify|badlo|change)|pic\s*(edit|saaf|khoobsurat|beautify|badlo|change)|chehra\s*(saaf|khoobsurat|behtar))\b/i.test(
       n
     );
   const editKeywordsUrdu =
-    /(بیک گراؤنڈ\s*(ہٹاؤ|ہٹا دو|لگاؤ|لگا دو|بدل|تبدیل|چینج)|تصویر\s*(ایڈٹ|خوبصورت|صاف|بہتر)|فوٹو\s*(ایڈٹ|خوبصورت|صاف|بہتر)|کپڑے\s*(بدل|تبدیل|چینج))/.test(
+    /(بیک گراؤنڈ\s*(ہٹاؤ|ہٹا دو|لگاؤ|لگا دو|بدل|تبدیل|چینج|بلر)|تصویر\s*(ایڈٹ|خوبصورت|صاف|بہتر|بدل|تبدیل|چینج)|فوٹو\s*(ایڈٹ|خوبصورت|صاف|بہتر|بدل|تبدیل|چینج)|کپڑے\s*(بدل|تبدیل|چینج))/.test(
       trimmed
     );
 
@@ -351,8 +295,8 @@ export function isImageCreateIntent(text: string): boolean {
     // Urdu script creation request (strictly visual media nouns + create verbs)
     if (
       /[\u0600-\u06FF]/.test(clause) &&
-      /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|ڈی پی|وال پیپر|امیج|فلائر)/.test(clause) &&
-      /(بناؤ|بنا دو|بنا دیں|بنانا|بنانی|بنوانا|تیار کرو|تیار کریں|تیار کر دو|بنا کر دو|بنا کر دیں|جنریٹ|تخلیق)/.test(
+      /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|آئیکن|ڈی پی|وال پیپر|امیج|فلائر|پکچر|اسکیچ|ڈرائنگ|سٹیکر)/.test(clause) &&
+      /(بناؤ|بنا دو|بنا دیں|بنانا|بنانی|بنوانا|تیار کرو|تیار کریں|تیار کر دو|بنا کر دو|بنا کر دیں|جنریٹ|تخلیق|بنا)/.test(
         clause
       )
     ) {
@@ -369,12 +313,12 @@ export function isImageCreateIntent(text: string): boolean {
     // and "image bana kar de do". Keep these explicit so ordinary writing requests
     // continue to route to text chat.
     const directNeedRequest =
-      /\b(?:i\s+want|i\s+need|make\s+me|please\s+make|please\s+create|can\s+you\s+(?:make|create|design)|generate\s+me)\s+(?:a|an|the|my|one)?\s*(?:[a-z0-9'-]+\s+){0,4}(?:image|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper|illustration)\b/i.test(n) ||
-      /\b(?:mujhe|mere\s+liye|humein|hamare\s+liye)\s+(?:ek\s+|aik\s+)?(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|bana|bna|banwa)\b/i.test(n) ||
-      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper)\b.*\b(?:chahiye|chaheye|chahie)\b/i.test(n) ||
-      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper)\s+(?:bana|bna)(?:\s+(?:kar|ke))?\s+(?:do|de|dein|den|dijiye)\b/i.test(n) ||
+      /\b(?:i\s+want|i\s+need|make\s+me|please\s+make|please\s+create|can\s+you\s+(?:make|create|design)|generate\s+me)\s+(?:a|an|the|my|one)?\s*(?:[a-z0-9'-]+\s+){0,4}(?:image|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper|illustration|sketch|drawing|sticker)\b/i.test(n) ||
+      /\b(?:mujhe|mere\s+liye|humein|hamare\s+liye)\s+(?:ek\s+|aik\s+)?(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|bana|bna|banwa)\b/i.test(n) ||
+      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\b.*\b(?:chahiye|chaheye|chahie)\b/i.test(n) ||
+      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\s+(?:bana|bna)(?:\s+(?:kar|ke))?\s+(?:do|de|dein|den|dijiye)\b/i.test(n) ||
       (/(?:مجھے|میرے لیے|ہمیں)/.test(clause) &&
-        /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|فلائر|وال پیپر)/.test(clause) &&
+        /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|آئیکن|فلائر|وال پیپر|پکچر)/.test(clause) &&
         /(چاہیے|چاہیئے|بنا کر دیں|بنا دیں|بنا دو|تیار کر دیں|تیار کرو)/.test(clause));
     if (directNeedRequest && !hasTextMathCodeOrChallengeSignal(clause)) {
       return true;
@@ -396,10 +340,14 @@ export function isImageCreateIntent(text: string): boolean {
         return true;
       }
       const ultraExplicitVisual = new RegExp(
-        `\\b(generate|create|make|draw|paint|render|design)\\s+(?:me\\s+)?(?:a|an|the|my|one)?\\s*(?:[a-z0-9'-]+\\s+){0,2}(?:image|images|photo|photos|pic|picture|pictures|poster|banner|thumbnail|wallpaper|portrait|painting|illustration|artwork|logo)\\b`,
+        `\\b(generate|create|make|draw|paint|render|design)\\s+(?:me\\s+)?(?:a|an|the|my|one)?\\s*(?:[a-z0-9'-]+\\s+){0,2}(?:image|images|photo|photos|pic|picture|pictures|poster|banner|thumbnail|wallpaper|portrait|painting|illustration|artwork|logo|icon|icons|sketch|drawing|sticker)\\b`,
         "i"
       ).test(n);
-      if (ultraExplicitVisual && !/\b(?:text|caption|copy|prompt|html|css|svg|code|script|description)\s+(?:for|of)\b/i.test(n)) {
+      if (
+        ultraExplicitVisual &&
+        !/\b(?:text|caption|copy|prompt|html|css|svg|code|script|description)\s+(?:for|of)\b/i.test(n) &&
+        !/\b(?:component|react|nextjs|vue|svelte|jsx|tsx)\b/i.test(n)
+      ) {
         return true;
       }
     }
@@ -510,53 +458,23 @@ export interface VisibleLimitPillInput {
  *   an explicit media generation/edit request in chat directly hit the media quota limit
  *   (and clear as soon as chat text is edited or sent).
  */
-export function getVisibleLimitPill({
-  surface,
-  activeLimitPill,
-  imageLimit,
-  chatRemaining,
-  explicitMediaLimitJustHit = false,
-  isStreamingText = false,
-  now = Date.now(),
-}: VisibleLimitPillInput): ActiveLimitPillState | null {
-  if (surface === "images") {
-    if (activeLimitPill?.pool === "images" && activeLimitPill.limitedUntil > now) {
-      return activeLimitPill;
-    }
-    if (imageLimit && imageLimit.limitedUntil > now) {
-      return { pool: "images", limitedUntil: imageLimit.limitedUntil };
-    }
-    return null;
+export function inferImageAspectRatio(prompt: string): string {
+  const lower = (prompt || "").toLowerCase();
+  if (/(banner|thumbnail|youtube|landscape|header|desktop\s+wallpaper|widescreen|بینر|تھمب نیل)/.test(lower)) {
+    return "16:9";
   }
-
-  if (surface === "video") {
-    if (activeLimitPill?.pool === "video" && activeLimitPill.limitedUntil > now) {
-      return activeLimitPill;
-    }
-    return null;
+  if (/(wallpaper|phone\s+wallpaper|mobile\s+wallpaper|story|reel\s+cover|vertical|portrait|وال پیپر)/.test(lower)) {
+    return "9:16";
   }
-
-  // Main text chat surface
-  if (isStreamingText) {
-    return null;
+  if (/(poster|flyer|brochure|پوسٹر|فلائر)/.test(lower)) {
+    return "3:4";
   }
-
-  if (
-    activeLimitPill?.pool === "chat" &&
-    chatRemaining <= 0 &&
-    activeLimitPill.limitedUntil > now
-  ) {
-    return activeLimitPill;
+  if (/(product\s+photo|product\s+shot)/.test(lower)) {
+    return "4:3";
   }
+  return "1:1";
+}
 
-  if (
-    explicitMediaLimitJustHit &&
-    activeLimitPill &&
-    (activeLimitPill.pool === "images" || activeLimitPill.pool === "video") &&
-    activeLimitPill.limitedUntil > now
-  ) {
-    return activeLimitPill;
-  }
-
+export function getVisibleLimitPill(_input: VisibleLimitPillInput): ActiveLimitPillState | null {
   return null;
 }

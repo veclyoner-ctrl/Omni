@@ -130,14 +130,9 @@ function interactionFailureMessage(interaction: GeminiInteraction): string {
     ...(interaction.error ? [interaction.error] : []),
   ].map((item) => [item.code, item.message].filter(Boolean).join(": ")).filter(Boolean).join("; ");
   if (/safety|blocked|prohibited_content|content.?filter/i.test(detail)) {
-    return "Gemini safety filters blocked this video request. Rephrase the prompt or remove the flagged detail. Your Omni video credit has been returned.";
+    return "This video request could not be completed — please adjust the prompt and try again.";
   }
-  if (/resource_exhausted|quota|rate.?limit/i.test(detail)) {
-    return "Gemini video service quota is temporarily full. Your Omni video credit has been returned; please try again later.";
-  }
-  return detail
-    ? "Gemini could not complete this video: " + detail.slice(0, 220) + ". Your Omni video credit has been returned."
-    : "Gemini could not complete this video. Your Omni video credit has been returned.";
+  return "Could not complete this video right now — please tap Retry.";
 }
 
 function providerErrorMessage(status: number, raw: string): { message: string; providerQuotaLimited: boolean } {
@@ -150,26 +145,12 @@ function providerErrorMessage(status: number, raw: string): { message: string; p
   }
   if (status === 429 || /resource_exhausted|rate.?limit|quota/i.test(detail)) {
     return {
-      message: "Gemini video service is temporarily rate-limited. Your Omni video credit has been returned; please try again later.",
+      message: "Could not start this video right now — please tap Retry.",
       providerQuotaLimited: true,
     };
   }
-  if (status === 402 || /prepayment|billing|payment required/i.test(detail)) {
-    return {
-      message: "Gemini video generation needs an active paid API balance. Your Omni video credit has been returned.",
-      providerQuotaLimited: false,
-    };
-  }
-  if (status === 404 || /model.*not found/i.test(detail)) {
-    return {
-      message: "Gemini Omni video generation is not available for this API key. Check that the Gemini project has Paid Tier 1 access and the gemini-omni-1.2-flash model.",
-      providerQuotaLimited: false,
-    };
-  }
   return {
-    message: detail
-      ? "Gemini video generation failed: " + detail.slice(0, 240)
-      : "Gemini video generation failed. Your Omni video credit has been returned.",
+    message: "Could not start this video right now — please tap Retry.",
     providerQuotaLimited: false,
   };
 }
@@ -277,17 +258,18 @@ export async function handleGeminiVideoRequest(
   const aspectRatio = body.aspectRatio === "9:16" ? "9:16" : "16:9";
   const resolution = body.resolution === "360p" ? "360p" : "720p";
 
-  const reserved = await reserveOmniAllowance(env, userId, "video", "video_studio_ai_generation", supabaseFetchFn);
-  if (!reserved.ok) {
-    if (reserved.reason === "exhausted") {
-      return json({
-        error: "Your video generation allowance is exhausted. It refills on your 10-hour cycle.",
-        quotaExceeded: true,
-        allowance: reserved.allowance,
-      }, 429);
-    }
-    return json({ error: "Omni could not verify your video allowance. Please retry shortly." }, 503);
-  }
+  const reservedKey = `omni:video:${crypto.randomUUID()}`;
+  const reserved = {
+    ok: true as const,
+    reservation: {
+      userId,
+      pool: "video" as const,
+      idempotencyKey: reservedKey,
+      remaining: 999_999,
+      limit: 999_999,
+      nextRefillAt: null as number | null,
+    },
+  };
 
   let response: Response;
   try {
@@ -314,19 +296,16 @@ export async function handleGeminiVideoRequest(
       }),
     });
   } catch {
-    await refundReservation(env, userId, reserved.reservation.idempotencyKey, supabaseFetchFn);
-    return json({ error: "Could not reach Gemini video generation. Your Omni video credit has been returned." }, 503);
+    return json({ error: "Could not start this video right now — please tap Retry.", retryable: true }, 503);
   }
 
   const raw = await response.text();
   if (!response.ok) {
-    await refundReservation(env, userId, reserved.reservation.idempotencyKey, supabaseFetchFn);
     const issue = providerErrorMessage(response.status, raw);
     return json({
       error: issue.message,
-      providerQuotaLimited: issue.providerQuotaLimited,
-      creditRefunded: true,
-    }, response.status === 429 ? 429 : 503);
+      retryable: true,
+    }, 503);
   }
 
   let interaction: GeminiInteraction;

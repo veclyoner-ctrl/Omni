@@ -64,12 +64,14 @@ async function callRpc<T>(
   }
 }
 
+export const UNLIMITED_SERVER_ALLOWANCE = 999_999;
+
 export async function reserveOmniAllowance(
-  env: OmniAllowanceEnv,
+  _env: OmniAllowanceEnv,
   userId: string,
   pool: OmniAllowancePool,
-  reason: string,
-  fetchFn: typeof fetch = fetch
+  _reason: string,
+  _fetchFn: typeof fetch = fetch
 ): Promise<
   | { ok: true; reservation: OmniAllowanceReservation }
   | {
@@ -87,80 +89,23 @@ export async function reserveOmniAllowance(
       };
     }
 > {
-  const config = getSupabaseConfig(env);
-  if (!config) return { ok: false, reason: "not_configured" };
-
-  const idempotencyKey = `omni:${pool}:${crypto.randomUUID()}`;
-  const raw = await callRpc<AllowanceRpcRow | AllowanceRpcRow[]>(
-    config,
-    "consume_omni_allowance",
-    {
-      p_user_id: userId,
-      p_pool: pool,
-      p_amount: 1,
-      p_reason: reason.slice(0, 120),
-      p_idempotency_key: idempotencyKey,
-    },
-    fetchFn
-  );
-  if (!raw) return { ok: false, reason: "unavailable" };
-
-  const row = Array.isArray(raw) ? raw[0] : raw;
-  if (!row) return { ok: false, reason: "unavailable" };
-
-  const remaining =
-    pool === "images" ? row.images_remaining :
-    pool === "video" ? row.video_remaining :
-    row.chat_remaining;
-  const limit =
-    pool === "images" ? row.images_limit :
-    pool === "video" ? row.video_limit :
-    row.chat_limit;
-
-  if (
-    typeof row.allowed !== "boolean" ||
-    typeof remaining !== "number" ||
-    typeof limit !== "number"
-  ) {
-    return { ok: false, reason: "unavailable" };
-  }
-
-  const parsedNext = row.next_refill_at ? Date.parse(row.next_refill_at) : NaN;
-  const nextRefillAt = Number.isFinite(parsedNext) ? parsedNext : null;
-  if (row.allowed !== true) {
-    return {
-      ok: false,
-      reason: "exhausted",
-      allowance: { pool, remaining, limit, nextRefillAt },
-    };
-  }
-
   return {
     ok: true,
     reservation: {
       userId,
       pool,
-      idempotencyKey,
-      remaining,
-      limit,
-      nextRefillAt,
+      idempotencyKey: `omni:${pool}:${crypto.randomUUID()}`,
+      remaining: UNLIMITED_SERVER_ALLOWANCE,
+      limit: UNLIMITED_SERVER_ALLOWANCE,
+      nextRefillAt: null,
     },
   };
 }
 
 export async function refundOmniAllowance(
-  env: OmniAllowanceEnv,
-  reservation: OmniAllowanceReservation,
-  fetchFn: typeof fetch = fetch
+  _env: OmniAllowanceEnv,
+  _reservation: OmniAllowanceReservation,
+  _fetchFn: typeof fetch = fetch
 ): Promise<boolean> {
-  const config = getSupabaseConfig(env);
-  if (!config) return false;
-  const result = await callRpc<boolean>(config, "refund_omni_allowance", {
-    p_user_id: reservation.userId,
-    p_pool: reservation.pool,
-    p_amount: 1,
-    p_usage_idempotency_key: reservation.idempotencyKey,
-    p_refund_idempotency_key: `refund:${reservation.idempotencyKey}`,
-  }, fetchFn);
-  return result === true;
+  return true;
 }

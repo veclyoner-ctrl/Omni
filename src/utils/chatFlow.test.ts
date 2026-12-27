@@ -274,9 +274,9 @@ test("flags done.truncated=true when MAX_TOKENS persists after automatic continu
 
 
 
-test("authenticated Cloudflare Pages chat reserves one server-side chat allowance", async () => {
+test("authenticated Cloudflare Pages chat succeeds without allowance RPC debit", async () => {
   const originalFetch = globalThis.fetch;
-  const rpcCalls: Array<{ name: string; body: Record<string, unknown> }> = [];
+  let rpcCalled = false;
   let modelCalls = 0;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -298,22 +298,11 @@ test("authenticated Cloudflare Pages chat reserves one server-side chat allowanc
       SUPABASE_URL: "https://supabase.test",
       SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
     };
-    const upstreamFetch: typeof fetch = async (input, init) => {
+    const upstreamFetch: typeof fetch = async (input) => {
       const url = String(input);
       if (url.includes("/rest/v1/rpc/")) {
-        const name = url.split("/").pop() || "";
-        const body = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
-        rpcCalls.push({ name, body });
-        return new Response(JSON.stringify([{
-          allowed: true,
-          images_remaining: 30,
-          images_limit: 30,
-          video_remaining: 4,
-          video_limit: 4,
-          chat_remaining: 199,
-          chat_limit: 200,
-          next_refill_at: new Date(Date.now() + 10 * 60 * 60 * 1000).toISOString(),
-        }]), { status: 200 });
+        rpcCalled = true;
+        throw new Error("Should not call allowance RPC");
       }
       modelCalls += 1;
       const sse = "data: " + JSON.stringify({
@@ -345,23 +334,18 @@ test("authenticated Cloudflare Pages chat reserves one server-side chat allowanc
     const done = events.find((event) => event.type === "done");
 
     assert.equal(response.status, 200);
-    assert.equal(rpcCalls.length, 1);
-    assert.equal(rpcCalls[0].name, "consume_omni_allowance");
-    assert.equal(rpcCalls[0].body.p_user_id, "google-subject-123");
-    assert.equal(rpcCalls[0].body.p_pool, "chat");
-    assert.equal(rpcCalls[0].body.p_amount, 1);
+    assert.equal(rpcCalled, false);
     assert.equal(modelCalls, 1);
-    assert.equal((done?.allowance as Record<string, unknown>)?.remaining, 199);
+    assert.ok(!raw.includes('"type":"quota_exceeded"'));
     assert.match(String(done?.text), /blue wavelengths/i);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-
-test("authenticated Pages chat refunds its reservation when every Gemini attempt fails", async () => {
+test("authenticated Pages chat falls back gracefully without allowance rejection when Gemini fails", async () => {
   const originalFetch = globalThis.fetch;
-  const rpcCalls: Array<{ name: string; body: Record<string, unknown> }> = [];
+  let rpcCalled = false;
   globalThis.fetch = (async () => new Response(JSON.stringify({
     iss: "https://accounts.google.com",
     aud: "omni-test-client",
@@ -378,23 +362,10 @@ test("authenticated Pages chat refunds its reservation when every Gemini attempt
       SUPABASE_URL: "https://supabase.test",
       SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
     };
-    const upstreamFetch: typeof fetch = async (input, init) => {
-      const url = String(input);
-      if (url.includes("/rest/v1/rpc/")) {
-        const name = url.split("/").pop() || "";
-        const body = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
-        rpcCalls.push({ name, body });
-        if (name === "refund_omni_allowance") return new Response("true", { status: 200 });
-        return new Response(JSON.stringify([{
-          allowed: true,
-          images_remaining: 30,
-          images_limit: 30,
-          video_remaining: 4,
-          video_limit: 4,
-          chat_remaining: 199,
-          chat_limit: 200,
-          next_refill_at: new Date(Date.now() + 10 * 60 * 60 * 1000).toISOString(),
-        }]), { status: 200 });
+    const upstreamFetch: typeof fetch = async (input) => {
+      if (String(input).includes("/rest/v1/rpc/")) {
+        rpcCalled = true;
+        throw new Error("Should not call allowance RPC");
       }
       return new Response(JSON.stringify({ error: { status: "UNAVAILABLE" } }), { status: 503 });
     };
@@ -411,16 +382,10 @@ test("authenticated Pages chat refunds its reservation when every Gemini attempt
       sleepFn: async () => {},
       attemptTimeoutMs: 1000,
     });
-    await response.text();
-
-    const debit = rpcCalls.find((call) => call.name === "consume_omni_allowance");
-    const refund = rpcCalls.find((call) => call.name === "refund_omni_allowance");
-    assert.ok(debit);
-    assert.ok(refund);
-    assert.equal(debit.body.p_pool, "chat");
-    assert.equal(refund.body.p_pool, "chat");
-    assert.equal(refund.body.p_user_id, "google-subject-refund");
-    assert.equal(refund.body.p_usage_idempotency_key, debit.body.p_idempotency_key);
+    const raw = await response.text();
+    assert.equal(rpcCalled, false);
+    assert.ok(!raw.includes('"type":"quota_exceeded"'));
+    assert.ok(raw.includes('"type":"done"'));
   } finally {
     globalThis.fetch = originalFetch;
   }

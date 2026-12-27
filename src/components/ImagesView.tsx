@@ -1,12 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { Download, Bookmark, Check, Upload, X, RotateCw } from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
-import {
-  formatCountdown,
-  formatReturnTime,
-  getVisibleLimitPill,
-  type ImageLimitState,
-} from "../utils/imageLimit";
+import type { ImageLimitState } from "../utils/imageLimit";
 import type { ActiveLimitPill } from "../utils/allowances";
 import type { StreamAllowanceSnapshot } from "../utils/chatStream";
 import { GoogleGIcon } from "./OmniLogo";
@@ -15,6 +10,7 @@ interface ImagesViewProps {
   user: UserProfile | null;
   idToken: string | null;
   onRequireAuth: (reason: string) => void;
+  onRefreshToken?: () => void;
   onSaveToLibrary: (item: LibraryItem) => void;
   onCreditsUpdated: (credits: number) => void;
   onImageLimitHit?: (state: ImageLimitState) => void;
@@ -54,14 +50,9 @@ export function ImagesView({
   user,
   idToken,
   onRequireAuth,
+  onRefreshToken,
   onSaveToLibrary,
   onCreditsUpdated,
-  onImageLimitHit,
-  onAllowanceUpdated,
-  imageLimit = null,
-  activeLimitPill = null,
-  onImageLimitExpired,
-  onLimitPillExpired,
 }: ImagesViewProps) {
   const [mode, setMode] = useState<"create" | "edit">("create");
   const [prompt, setPrompt] = useState("");
@@ -73,35 +64,8 @@ export function ImagesView({
   const [notice, setNotice] = useState("");
   const [canRetry, setCanRetry] = useState(false);
   const [result, setResult] = useState<ResultImage | null>(null);
-  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const fileRef = useRef<HTMLInputElement>(null);
-
-  const visibleImagePill = user
-    ? getVisibleLimitPill({
-        surface: "images",
-        activeLimitPill,
-        imageLimit,
-        chatRemaining: 200,
-        now: nowTick,
-      })
-    : null;
-  const activeImageUntil = visibleImagePill?.limitedUntil ?? null;
-
-  useEffect(() => {
-    if (!activeImageUntil) return;
-    setNowTick(Date.now());
-    const id = window.setInterval(() => {
-      const current = Date.now();
-      setNowTick(current);
-      if (current >= activeImageUntil) {
-        window.clearInterval(id);
-        onImageLimitExpired?.();
-        onLimitPillExpired?.();
-      }
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [activeImageUntil, onImageLimitExpired, onLimitPillExpired]);
 
   const handleUpload = (files: FileList | null) => {
     const file = files?.[0];
@@ -127,8 +91,14 @@ export function ImagesView({
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !idToken) {
+    if (!user) {
       onRequireAuth("Sign in with Google to create or edit images.");
+      return;
+    }
+    if (!idToken) {
+      onRefreshToken?.();
+      setNotice("Refreshing your secure session — please tap Retry in a moment.");
+      setCanRetry(true);
       return;
     }
     if (!prompt.trim()) {
@@ -178,51 +148,29 @@ export function ImagesView({
       }
 
       if (!resp) {
-        setNotice("Image generation hit a temporary provider issue. Your prompt is kept — tap Retry.");
+        setNotice("Could not create that image right now — please tap Retry.");
         setCanRetry(true);
         return;
       }
       if (resp.status === 401 || data?.loginRequired) {
+        if (user) {
+          onRefreshToken?.();
+          setNotice("Refreshing your secure session — please tap Retry in a moment.");
+          setCanRetry(true);
+          return;
+        }
         onRequireAuth(String(data?.error || data?.message || "Please sign in with Google to create or edit images."));
         return;
       }
-      if (data?.providerQuotaLimited) {
-        setNotice(String(data?.error || "Gemini image service is temporarily unavailable. Please try again later."));
-        setCanRetry(false);
-        return;
-      }
-      if (resp.status === 429 || data?.imageLimited) {
-        if (data?.allowance && typeof data.allowance === "object") {
-          onAllowanceUpdated?.(data.allowance as StreamAllowanceSnapshot);
-        }
-        if (data?.quotaExceeded) {
-          setNotice(String(data?.error || "Your image allowance is exhausted. It will refill on your next 10-hour cycle."));
-          setCanRetry(false);
-          return;
-        }
-        const maxUntil = Date.now() + 10 * 60 * 60 * 1000;
-        const limitedUntil =
-          typeof data?.limitedUntil === "number" && Number.isFinite(data.limitedUntil)
-            ? Math.min(data.limitedUntil, maxUntil)
-            : maxUntil;
-        onImageLimitHit?.({
-          limitedUntil,
-          isEstimated: Boolean(data?.isEstimated ?? true),
-          reason: typeof data?.error === "string" ? data.error : undefined,
-          errorStatus: data?.errorStatus != null ? String(data.errorStatus) : undefined,
-          setAt: Date.now(),
-        });
-        setNotice(String(data?.error || "Generation hit a temporary provider quota limit. Your prompt is kept — tap Retry later."));
+      if (resp.status === 429 || data?.imageLimited || data?.providerQuotaLimited || data?.quotaExceeded) {
+        setNotice("Could not create that image right now — please tap Retry.");
         setCanRetry(true);
         return;
       }
       if (!resp.ok || typeof data.dataUrl !== "string" || !data.dataUrl) {
-        setNotice(String(data.error || "Image generation hit a temporary provider issue. Your prompt is kept — tap Retry."));
+        setNotice(String(data.error || "Could not create that image right now — please tap Retry."));
         setCanRetry(true);
       } else {
-        if (data?.allowance && typeof data.allowance === "object") {
-          onAllowanceUpdated?.(data.allowance as StreamAllowanceSnapshot);
-        }
         setCanRetry(false);
         setResult({
           dataUrl: data.dataUrl,
@@ -235,7 +183,7 @@ export function ImagesView({
         }
       }
     } catch {
-      setNotice("Image generation hit a temporary provider issue. Your prompt is kept — tap Retry.");
+      setNotice("Could not create that image right now — please tap Retry.");
       setCanRetry(true);
     } finally {
       setLoading(false);
@@ -279,23 +227,6 @@ export function ImagesView({
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {visibleImagePill && activeImageUntil && nowTick < activeImageUntil && (() => {
-              const remainingMs = Math.min(15 * 60 * 60 * 1000, Math.max(0, activeImageUntil - nowTick));
-              const { hhmmss } = formatCountdown(remainingMs);
-              const returnFull = formatReturnTime(activeImageUntil);
-              const a11yText = `Image refill countdown: ${hhmmss} remaining (refills at ${returnFull})`;
-              return (
-                <span
-                  role="status"
-                  aria-live="polite"
-                  aria-label={a11yText}
-                  title={a11yText}
-                  className="inline-flex items-center justify-center rounded-full bg-black text-white px-3 py-1 text-xs font-medium tabular-nums tracking-tight shadow-xs select-none"
-                >
-                  {hhmmss}
-                </span>
-              );
-            })()}
             {!user && (
               <button
                 type="button"
@@ -386,7 +317,7 @@ export function ImagesView({
                 <button
                   type="button"
                   onClick={() => {
-                    if (!user || !idToken) {
+                    if (!user) {
                       onRequireAuth("Sign in with Google to upload or edit photos.");
                       return;
                     }

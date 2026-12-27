@@ -40,17 +40,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
   const userId = await verifiedUserId(request, env);
   if (!userId) return json(request, { error: "Please sign in with Google to export a video.", loginRequired: true }, 401);
-  const result = await reserveOmniAllowance(env, userId, "video", "video_studio_export");
-  if (!result.ok) {
-    const exhausted = result.reason === "exhausted";
-    return json(request, {
-      error: exhausted ? "Your video export allowance is exhausted. It refills on your 10-hour cycle." : "Video allowance verification is temporarily unavailable.",
-      quotaExceeded: exhausted,
-      allowance: exhausted ? result.allowance : undefined,
-    }, exhausted ? 429 : 503);
-  }
   return json(request, {
-    reservationKey: result.reservation.idempotencyKey,
-    allowance: { pool: "video", remaining: result.reservation.remaining, limit: result.reservation.limit, nextRefillAt: result.reservation.nextRefillAt },
+    reservationKey: `omni:video:${crypto.randomUUID()}`,
   }, 200);
 }
