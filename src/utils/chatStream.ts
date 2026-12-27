@@ -1,3 +1,10 @@
+export interface StreamAllowanceSnapshot {
+  pool: "images" | "video" | "chat";
+  remaining: number;
+  limit: number;
+  nextRefillAt?: number | null;
+}
+
 export interface ChatStreamCallbacks {
   onStatus?: (text: string) => void;
   onDelta?: (delta: string, fullText: string) => void;
@@ -8,6 +15,10 @@ export interface ChatStreamCallbacks {
     edited?: boolean;
   }) => void;
   onLoginRequired?: (ev: { message?: string; action?: string }) => void;
+  onQuotaExceeded?: (ev: {
+    pool: "images" | "video" | "chat";
+    allowance?: StreamAllowanceSnapshot;
+  }) => void;
   onImageLimit?: (ev: {
     limitedUntil?: number;
     isEstimated?: boolean;
@@ -24,6 +35,7 @@ export interface ChatStreamCallbacks {
     truncated?: boolean;
     finishReason?: string;
     truncationReasons?: string[];
+    allowance?: StreamAllowanceSnapshot;
   }) => void;
 }
 
@@ -163,6 +175,22 @@ export async function streamChatWithRetry(
       truncated,
       finishReason,
       truncationReasons,
+      allowance:
+        ev.allowance &&
+        typeof ev.allowance === "object" &&
+        ["images", "video", "chat"].includes(String((ev.allowance as Record<string, unknown>).pool)) &&
+        typeof (ev.allowance as Record<string, unknown>).remaining === "number" &&
+        typeof (ev.allowance as Record<string, unknown>).limit === "number"
+          ? {
+              pool: (ev.allowance as Record<string, unknown>).pool as StreamAllowanceSnapshot["pool"],
+              remaining: (ev.allowance as Record<string, unknown>).remaining as number,
+              limit: (ev.allowance as Record<string, unknown>).limit as number,
+              nextRefillAt:
+                typeof (ev.allowance as Record<string, unknown>).nextRefillAt === "number"
+                  ? (ev.allowance as Record<string, unknown>).nextRefillAt as number
+                  : null,
+            }
+          : undefined,
     };
   };
 
@@ -257,6 +285,31 @@ export async function streamChatWithRetry(
                     ? ev.text
                     : undefined,
                 action: typeof ev.action === "string" ? ev.action : undefined,
+              });
+            } else if (
+              type === "quota_exceeded" &&
+              ["images", "video", "chat"].includes(String(ev.pool))
+            ) {
+              attemptSawTerminal = true;
+              sawTerminalEvent = true;
+              const rawAllowance = ev.allowance as Record<string, unknown> | undefined;
+              const allowance =
+                rawAllowance &&
+                typeof rawAllowance.remaining === "number" &&
+                typeof rawAllowance.limit === "number"
+                  ? {
+                      pool: rawAllowance.pool as StreamAllowanceSnapshot["pool"],
+                      remaining: rawAllowance.remaining,
+                      limit: rawAllowance.limit,
+                      nextRefillAt:
+                        typeof rawAllowance.nextRefillAt === "number"
+                          ? rawAllowance.nextRefillAt
+                          : null,
+                    }
+                  : undefined;
+              callbacks.onQuotaExceeded?.({
+                pool: ev.pool as "images" | "video" | "chat",
+                allowance,
               });
             } else if (type === "image_limit") {
               attemptSawTerminal = true;

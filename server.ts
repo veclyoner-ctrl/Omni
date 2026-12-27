@@ -48,6 +48,11 @@ import {
   OMNI_CANONICAL_MANIFEST_JSON,
   OMNI_MANIFEST_HEADERS,
 } from "./src/utils/pwaManifest.ts";
+import {
+  reserveOmniAllowance,
+  refundOmniAllowance,
+  type OmniAllowanceReservation,
+} from "./functions/api/_shared/allowances.ts";
 
 dotenv.config();
 
@@ -1797,6 +1802,13 @@ async function startServer() {
 
     // 5. Real Gemini image generation & editing (authenticated requests only)
     if (imageCreate || imageEdit) {
+      if (!verifiedUser) {
+        const message = getLoginRequiredReply(cleanPrompt, imageEdit ? "edit" : "image");
+        sendEvent({ type: "login_required", action: imageEdit ? "edit" : "image", message, text: message });
+        sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
+        res.end();
+        return;
+      }
       const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
       if (!geminiKey) {
         sendEvent({
@@ -1807,6 +1819,28 @@ async function startServer() {
         res.end();
         return;
       }
+
+      const imageAllowanceResult = await reserveOmniAllowance(
+        process.env,
+        verifiedUser.sub,
+        "images",
+        "chat_image_generation"
+      );
+      if (!imageAllowanceResult.ok) {
+        const message = imageAllowanceResult.reason === "exhausted"
+          ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
+          : "Omni could not verify your image allowance right now. Please try again shortly.";
+        if (imageAllowanceResult.reason === "exhausted") {
+          sendEvent({ type: "quota_exceeded", pool: "images", allowance: imageAllowanceResult.allowance });
+          sendEvent({ type: "done", text: "", showNextStepLine: false, creditDeducted: 0, allowance: imageAllowanceResult.allowance });
+        } else {
+          sendEvent({ type: "quota_unavailable", pool: "images", message });
+          sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
+        }
+        res.end();
+        return;
+      }
+      const imageReservation = imageAllowanceResult.reservation;
 
       const imageParts: Array<Record<string, unknown>> = [];
       for (const att of safeAttachments.slice(0, 4)) {
@@ -1833,6 +1867,10 @@ async function startServer() {
         { text: instructionText },
       ]);
 
+      if (!result.ok) {
+        await refundOmniAllowance(process.env, imageReservation);
+      }
+
       if (result.ok) {
         const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
         sendEvent({
@@ -1842,12 +1880,24 @@ async function startServer() {
           alt: cleanPrompt,
           edited: isEditWithSource,
           model: result.model,
+          allowance: {
+            pool: "images",
+            remaining: imageReservation.remaining,
+            limit: imageReservation.limit,
+            nextRefillAt: imageReservation.nextRefillAt,
+          },
         });
         sendEvent({
           type: "done",
           text: caption,
           showNextStepLine: false,
           creditDeducted: 0,
+          allowance: {
+            pool: "images",
+            remaining: imageReservation.remaining,
+            limit: imageReservation.limit,
+            nextRefillAt: imageReservation.nextRefillAt,
+          },
         });
       } else if (result.quotaHit && result.retryAfterMs) {
         const limitedUntil = Date.now() + result.retryAfterMs;
@@ -1907,6 +1957,32 @@ async function startServer() {
     );
     const { model: geminiModel, thinkingLevel } = mapOmniModel(omniModel, cleanPrompt);
 
+    let chatReservation: OmniAllowanceReservation | null = null;
+    let chatReservationSettled = false;
+    if (chatUser && !cleanContinuationPrefix) {
+      const chatAllowanceResult = await reserveOmniAllowance(
+        process.env,
+        chatUser.sub,
+        "chat",
+        "chat_generation"
+      );
+      if (!chatAllowanceResult.ok) {
+        const message = chatAllowanceResult.reason === "exhausted"
+          ? "Your chat allowance is exhausted. It will refill on your next 15-hour cycle."
+          : "Omni could not verify your chat allowance right now. Please try again shortly.";
+        if (chatAllowanceResult.reason === "exhausted") {
+          sendEvent({ type: "quota_exceeded", pool: "chat", allowance: chatAllowanceResult.allowance });
+          sendEvent({ type: "done", text: "", showNextStepLine: false, creditDeducted: 0, allowance: chatAllowanceResult.allowance });
+        } else {
+          sendEvent({ type: "quota_unavailable", pool: "chat", message });
+          sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
+        }
+        res.end();
+        return;
+      }
+      chatReservation = chatAllowanceResult.reservation;
+    }
+
     // 5. Interactive MCQ Quiz Generation (one-by-one 4 radio options)
     if (attachments.length === 0 && isMcqRequest(cleanPrompt)) {
       sendEvent({ type: "status", text: "Creating interactive quiz..." });
@@ -1959,6 +2035,7 @@ async function startServer() {
               ? { ...q, explanation: guardEpistemicOutput(q.explanation, { userPrompt: cleanPrompt }).text }
               : q
           );
+          chatReservationSettled = true;
           const newCredits = deductCredits(userKey, 5);
           sendEvent({
             type: "mcq",
@@ -1970,6 +2047,12 @@ async function startServer() {
             showNextStepLine: false,
             creditDeducted: 5,
             credits: newCredits,
+            allowance: chatReservation ? {
+              pool: "chat",
+              remaining: chatReservation.remaining,
+              limit: chatReservation.limit,
+              nextRefillAt: chatReservation.nextRefillAt,
+            } : undefined,
           });
           res.end();
           return;
@@ -2135,6 +2218,14 @@ async function startServer() {
           if (!cleanContinuationPrefix && text) {
             sendEvent({ type: "status", text: "Almost ready..." });
           }
+          if (chatReservation) {
+            if (text.trim()) {
+              chatReservationSettled = true;
+            } else {
+              await refundOmniAllowance(process.env, chatReservation);
+              chatReservationSettled = true;
+            }
+          }
           const guardedMaps = guardEpistemicOutput(text, { userPrompt: cleanPrompt });
           sendEvent({ type: "delta", text: guardedMaps.text });
           if (places.length > 0) {
@@ -2146,6 +2237,12 @@ async function startServer() {
             showNextStepLine: false,
             creditDeducted: credited ? 5 : 0,
             credits: newCredits,
+            allowance: chatReservation ? {
+              pool: "chat",
+              remaining: chatReservation.remaining,
+              limit: chatReservation.limit,
+              nextRefillAt: chatReservation.nextRefillAt,
+            } : undefined,
             ...(guardedMaps.flaggedPhrases.length > 0
               ? { epistemicFlags: guardedMaps.flaggedPhrases }
               : {}),
@@ -2463,6 +2560,7 @@ async function startServer() {
 
       const finalClean = sanitizeModelText(emittedText).trim();
       if (finalClean || completedCleanly || cleanContinuationPrefix) {
+        if (chatReservation) chatReservationSettled = true;
         let newCredits: number | null = null;
         let cost = 0;
         if ((finalClean || cleanContinuationPrefix) && !credited && !cleanContinuationPrefix) {
@@ -2495,6 +2593,12 @@ async function startServer() {
           showNextStepLine: false,
           creditDeducted: cost,
           credits: newCredits,
+          allowance: chatReservation ? {
+            pool: "chat",
+            remaining: chatReservation.remaining,
+            limit: chatReservation.limit,
+            nextRefillAt: chatReservation.nextRefillAt,
+          } : undefined,
           ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
           ...(finalTrunc.truncated
             ? {
@@ -2507,6 +2611,10 @@ async function startServer() {
             : {}),
         });
       } else {
+        if (chatReservation && !chatReservationSettled) {
+          await refundOmniAllowance(process.env, chatReservation);
+          chatReservationSettled = true;
+        }
         const exhaustedMsg = getFinalExhaustedReply(cleanPrompt);
         sendEvent({ type: "delta", text: exhaustedMsg });
         sendEvent({
@@ -2518,6 +2626,10 @@ async function startServer() {
       }
       res.end();
     } catch (err: unknown) {
+      if (chatReservation && !chatReservationSettled) {
+        await refundOmniAllowance(process.env, chatReservation);
+        chatReservationSettled = true;
+      }
       console.error("Chat error:", err);
       const exhaustedMsg = getFinalExhaustedReply(cleanPrompt);
       sendEvent({ type: "delta", text: exhaustedMsg });
@@ -2578,8 +2690,28 @@ async function startServer() {
     }
     parts.push({ text: finalPrompt });
 
+    const imageAllowanceResult = await reserveOmniAllowance(
+      process.env,
+      verifiedUser.sub,
+      "images",
+      "image_endpoint_generation"
+    );
+    if (!imageAllowanceResult.ok) {
+      res.status(imageAllowanceResult.reason === "exhausted" ? 429 : 503).json({
+        error: imageAllowanceResult.reason === "exhausted"
+          ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
+          : "Omni could not verify your image allowance right now. Please try again shortly.",
+        quotaExceeded: imageAllowanceResult.reason === "exhausted",
+        allowance: imageAllowanceResult.reason === "exhausted" ? imageAllowanceResult.allowance : undefined,
+        creditDeducted: 0,
+      });
+      return;
+    }
+    const imageReservation = imageAllowanceResult.reservation;
+
     const result = await callPublicImageChain(geminiKey, parts);
     if (!result.ok) {
+      await refundOmniAllowance(process.env, imageReservation);
       if (result.quotaHit && result.retryAfterMs) {
         const limitedUntil = Date.now() + result.retryAfterMs;
         const limitMsg = buildImageLimitErrorReply(cleanPrompt, limitedUntil, Boolean(result.isEstimated));
@@ -2610,6 +2742,12 @@ async function startServer() {
       edited: Boolean(sourceImageDataUrl),
       creditDeducted: 0,
       model: result.model,
+      allowance: {
+        pool: "images",
+        remaining: imageReservation.remaining,
+        limit: imageReservation.limit,
+        nextRefillAt: imageReservation.nextRefillAt,
+      },
     });
   });
 
