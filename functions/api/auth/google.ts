@@ -286,7 +286,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
         email: cleanEmail,
         avatarUrl,
         credits: NEW_USER_CREDITS,
-        creditSource: supa ? supa.source : "stateless-default",
+        creditSource: "stateless-default",
         isNewUser: supa ? supa.isNewUser : false,
         allowances,
         createdAt: supa ? supa.createdAt : Date.now(),
