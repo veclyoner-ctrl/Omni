@@ -589,7 +589,7 @@ export function MessageList({
               {/* Text / Markdown content */}
               {msg.content && (
                 <div
-                  className={`omni-prose text-zinc-900 dark:text-zinc-100 ${
+                  className={`my-1 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 px-4.5 py-3.5 shadow-xs omni-prose text-zinc-900 dark:text-zinc-100 ${
                     hasUrdu ? "font-urdu text-right" : ""
                   }`}
                   dir={hasUrdu ? "rtl" : "ltr"}

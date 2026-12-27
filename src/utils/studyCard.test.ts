@@ -71,6 +71,19 @@ function runStudyCardTests() {
     "General prompt must include EVERY OTHER TOPIC rule"
   );
 
+  // Voice Note Answer Setting Tests (Every topic, proportional length, boxed card, tts unchanged)
+  const voiceNotePrompt = buildSystemInstruction("Student", "", "Explain photosynthesis", { isVoiceNote: true });
+  assert.match(voiceNotePrompt, /Voice-note & Transcribed Question Rule/i);
+  assert.match(voiceNotePrompt, /Math, Science, Biology/i);
+  assert.match(voiceNotePrompt, /Proportional Answer Length/i);
+  assert.match(voiceNotePrompt, /ChatGPT-Style Boxed Card Look/i);
+
+  // Small math and biology voice-note questions are answerable without login wall or image timer
+  const mathVoicePrompt = buildSystemInstruction("Ali", "", "What is 15 times 4?", { isVoiceNote: true });
+  const bioVoicePrompt = buildSystemInstruction("Sara", "", "What is a cell?", { isVoiceNote: true });
+  assert.ok(mathVoicePrompt.includes("Voice-note & Transcribed Question Rule"));
+  assert.ok(bioVoicePrompt.includes("Voice-note & Transcribed Question Rule"));
+
   // Verify exact documented ```diagram syntax parses cleanly in DiagramCard
   const cycleBlock = [
     "Title: Reproduction Cycle in Plants",

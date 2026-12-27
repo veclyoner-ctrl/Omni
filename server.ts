@@ -1521,6 +1521,7 @@ async function startServer() {
       activeToolId = "",
       toolContext = "",
       toolCreditCost = undefined,
+      isVoiceNote = false,
     } = req.body ?? {};
 
     const cleanPrompt = String(prompt || message || "").trim();
@@ -1781,6 +1782,7 @@ async function startServer() {
         intent: brainIntent,
         toolContext: typeof toolContext === "string" ? toolContext : "",
         liveSearchEnabled: useMaps || useSearch,
+        isVoiceNote: Boolean(isVoiceNote),
       })
     );
     const { model: geminiModel, thinkingLevel } = mapOmniModel(omniModel, cleanPrompt);

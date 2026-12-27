@@ -95,6 +95,7 @@ interface IncomingChatBody {
   activeToolId?: string;
   toolContext?: string;
   toolCreditCost?: number;
+  isVoiceNote?: boolean;
 }
 
 interface GeminiPart {
