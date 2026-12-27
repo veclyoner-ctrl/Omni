@@ -255,10 +255,19 @@ export function isMediaNegationOrExplainOnly(text: string): boolean {
     return true;
   }
 
-  // Ordered / step-by-step / prompt / code explanation requests
+  // Ordered / step-by-step / prompt / code / world-knowledge explanation requests
   if (
-    /\b(explain\s+in\s+order|in\s+order\s+(?:how|explain|list|show)|step[\s-]+by[\s-]+step\s+(?:explain|guide|how|tutorial)|explain\s+step[\s-]+by[\s-]+step|tartib\s*se|tarteeb\s*se|how\s+to\s+(?:make|create|design|edit|build|draw|generate)|prompt\s+(?:for|to)|prompts\s+for|script\s+for|code\s+for|html|css|tutorial|what\s+is|who\s+designed|meaning\s+of|kaise\s+banate|kaise\s+banayein|kaise\s+banaen|kaise\s+edit)\b/i.test(
+    /\b(explain\s+in\s+order|in\s+order\s+(?:how|explain|list|show)|step[\s-]+by[\s-]+step\s+(?:explain|guide|how|tutorial)|explain\s+step[\s-]+by[\s-]+step|tartib\s*se|tarteeb\s*se|how\s+to\s+(?:make|create|design|edit|build|draw|generate)|prompt\s+(?:for|to)|prompts\s+for|script\s+for|code\s+for|html|css|tutorial|what\s+is|what\s+are|what\s+makes|who\s+(?:designed|created|invented|painted|took|made|discovered)|when\s+(?:was|were|did|does|do)|where\s+(?:is|are|was|were|did|does|do)|why\s+(?:do|does|did|is|are|was|were)|how\s+(?:do|does|did|is|are|was|were)|meaning\s+of|history\s+of|science\s+of|kaise\s+(?:banate|banayein|banaen|banta|banti|banata|banati|edit|kaam)|kyun\s+(?:banta|banti|banata|banati|hota|hoti)|kis\s*ne\s*(?:banaya|banayi|li|ki)|kab\s+(?:bana|bani|banaya))\b/i.test(
       n
+    )
+  ) {
+    return true;
+  }
+
+  // Urdu script world-knowledge / explanation questions about visual topics
+  if (
+    /(کیسے\s*(?:بنتا|بنتی|بناتا|بناتی|بنائیں|کام)|کیوں\s*(?:بنتا|بنتی|بناتا|بناتی|ہوتا|ہوتی)|کس\s*نے\s*(?:بنایا|بنائی)|کب\s*(?:بنا|بنی|بنایا)|کیا\s*ہوتا\s*ہے|تاریخ\s*کیا)/.test(
+      trimmed
     )
   ) {
     return true;

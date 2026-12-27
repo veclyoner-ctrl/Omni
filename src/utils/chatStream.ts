@@ -35,6 +35,8 @@ export interface ChatStreamCallbacks {
     truncated?: boolean;
     finishReason?: string;
     truncationReasons?: string[];
+    fallback?: boolean;
+    retryPrompt?: string;
     allowance?: StreamAllowanceSnapshot;
   }) => void;
 }
@@ -59,6 +61,8 @@ export interface StreamChatResult {
   truncated?: boolean;
   finishReason?: string;
   truncationReasons?: string[];
+  fallback?: boolean;
+  retryPrompt?: string;
 }
 
 const ROMAN_URDU_FALLBACK_STRONG =
@@ -70,15 +74,23 @@ export function getLocalizedChatFallback(
   prompt: string,
   languagePreference = "auto"
 ): string {
+  const trimmed = (prompt || "").trim();
+  const savedQuestion = trimmed.length > 140 ? `${trimmed.slice(0, 140).trim()}…` : trimmed;
   const pref = (languagePreference || "auto").toLowerCase();
   if (/[\u0600-\u06FF]/.test(prompt) || pref === "ur") {
     if (pref === "ar" && !/[ٹڈڑںےۓہھ]/.test(prompt)) {
-      return "أنا جاهز لمساعدتك في هذا الموضوع. يرجى توضيح النقطة المحددة التي ترغب في البدء بها لنقدم لك إجابة وافية.";
+      return savedQuestion
+        ? `حدث انقطاع مؤقت أثناء إعداد الإجابة عن: «${savedQuestion}». سؤالك محفوظ — اضغط على إعادة المحاولة للحصول على إجابة منظمة.`
+        : "حدث انقطاع مؤقت أثناء إعداد الإجابة. اضغط على إعادة المحاولة للحصول على إجابة منظمة.";
     }
-    return "میں آپ کی بات سمجھ گیا ہوں۔ اس معاملے میں بہترین رہنمائی کے لیے، براہِ کرم اس کا مخصوص مقصد بتائیے تاکہ ہم مرحلہ وار آگے بڑھیں۔";
+    return savedQuestion
+      ? `اس وقت جواب تیار کرنے میں عارضی تاخیر آ گئی۔ آپ کا سوال محفوظ ہے: «${savedQuestion}» — مکمل اور ترتیب وار جواب حاصل کرنے کے لیے نیچے Retry دبائیں۔`
+      : "اس وقت جواب تیار کرنے میں عارضی تاخیر آ گئی۔ مکمل اور ترتیب وار جواب کے لیے Retry دبائیں۔";
   }
   if (/[\u0900-\u097F]/.test(prompt) || pref === "hi") {
-    return "मैं आपकी बात समझ गया हूँ। इस विषय पर सटीक और चरण-दर-चरण मदद के लिए, कृपया बताएं कि आप किस मुख्य बिंदु से शुरुआत करना चाहते हैं?";
+    return savedQuestion
+      ? `अभी उत्तर तैयार करने में थोड़ी रुकावट आ गई। आपका प्रश्न सुरक्षित है: "${savedQuestion}" — पूरा और क्रमबद्ध उत्तर पाने के लिए Retry दबाएँ।`
+      : "अभी उत्तर तैयार करने में थोड़ी रुकावट आ गई। पूरा और क्रमबद्ध उत्तर पाने के लिए Retry दबाएँ।";
   }
   const strongMatches = prompt.match(new RegExp(ROMAN_URDU_FALLBACK_STRONG.source, "gi")) || [];
   const softMatches = prompt.match(new RegExp(ROMAN_URDU_FALLBACK_SOFT.source, "gi")) || [];
@@ -87,9 +99,13 @@ export function getLocalizedChatFallback(
     strongMatches.length >= 2 ||
     (strongMatches.length === 1 && (softMatches.length >= 1 || prompt.trim().split(/\s+/).length <= 7))
   ) {
-    return "Main aap ki baat samajh gaya hoon. Is topic par behtareen aur step-by-step rahnumai ke liye, batayein ke aap kis khas point ya hisse se shuru karna chahte hain?";
+    return savedQuestion
+      ? `Abhi jawab tayar karne mein aarzi rukawat aa gayi. Aap ka sawal mehfooz hai: "${savedQuestion}" — mukammal aur tarteeb war jawab ke liye Retry par tap karein.`
+      : "Abhi jawab tayar karne mein aarzi rukawat aa gayi. Mukammal aur tarteeb war jawab ke liye Retry par tap karein.";
   }
-  return "I understand your question. To give you the most accurate and practical answer, could you clarify which particular angle you'd like to focus on first?";
+  return savedQuestion
+    ? `The answer service hit a brief interruption while answering: "${savedQuestion}". Your question is saved — tap Retry to get a full, well-ordered answer.`
+    : "The answer service hit a brief interruption. Tap Retry to get a full, well-ordered answer.";
 }
 
 export function stripClientContinuationOverlap(
@@ -157,6 +173,8 @@ export async function streamChatWithRetry(
     truncated?: boolean;
     finishReason?: string;
     truncationReasons?: string[];
+    fallback?: boolean;
+    retryPrompt?: string;
   } = {};
 
   const extractDonePayload = (ev: Record<string, unknown>) => {
@@ -165,7 +183,9 @@ export async function streamChatWithRetry(
     const truncationReasons = Array.isArray(ev.truncationReasons)
       ? ev.truncationReasons.filter((x): x is string => typeof x === "string")
       : undefined;
-    lastDoneMeta = { truncated, finishReason, truncationReasons };
+    const fallback = typeof ev.fallback === "boolean" ? ev.fallback : undefined;
+    const retryPrompt = typeof ev.retryPrompt === "string" ? ev.retryPrompt : undefined;
+    lastDoneMeta = { truncated, finishReason, truncationReasons, fallback, retryPrompt };
     return {
       credits: typeof ev.credits === "number" ? ev.credits : undefined,
       text: typeof ev.text === "string" ? ev.text : undefined,
@@ -175,6 +195,8 @@ export async function streamChatWithRetry(
       truncated,
       finishReason,
       truncationReasons,
+      fallback,
+      retryPrompt,
       allowance:
         ev.allowance &&
         typeof ev.allowance === "object" &&

@@ -185,6 +185,7 @@ export interface ChatMessage {
   loginRequired?: boolean;
   loginAction?: "image" | "edit" | "video" | "file";
   retryImagePrompt?: string;
+  retryChatPrompt?: string;
   retryKind?: "image" | "video";
   videoTool?: boolean;
   toolId?: string;

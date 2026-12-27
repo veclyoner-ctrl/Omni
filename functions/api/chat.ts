@@ -2165,6 +2165,8 @@ const { request, env } = context;
             emitLine({
               type: "done",
               text: msg,
+              fallback: true,
+              retryPrompt: cleanPrompt,
               showNextStepLine: false,
               creditDeducted: 0,
             });
@@ -2203,6 +2205,8 @@ const { request, env } = context;
             emitLine({
               type: "done",
               text: msg,
+              fallback: true,
+              retryPrompt: cleanPrompt,
               showNextStepLine: false,
               creditDeducted: 0,
             });

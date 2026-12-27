@@ -40,6 +40,7 @@ interface MessageListProps {
   onOpenAuth?: (reason?: string) => void;
   onEditMessage?: (msgId: string, newText: string, preservedAttachments?: Attachment[]) => void;
   onRetryImage?: (msgId: string, prompt: string) => void;
+  onRetryChat?: (msgId: string, prompt: string) => void;
   onContinueMessage?: (msgId: string) => void;
   onOpenVideoStudio?: () => void;
   isStreaming?: boolean;
@@ -399,6 +400,7 @@ export function MessageList({
   onOpenAuth,
   onEditMessage,
   onRetryImage,
+  onRetryChat,
   onContinueMessage,
   onOpenVideoStudio,
   isStreaming = false,
@@ -791,6 +793,24 @@ export function MessageList({
                   </button>
                   <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-xs">
                     Prompt kept: &ldquo;{msg.retryImagePrompt}&rdquo;
+                  </span>
+                </div>
+              )}
+
+              {/* In-app Retry button for text chat interruptions (preserves exact question) */}
+              {msg.retryChatPrompt && !msg.retryImagePrompt && !readOnly && onRetryChat && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isStreaming}
+                    onClick={() => onRetryChat(msg.id, msg.retryChatPrompt!)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    <span>Retry question</span>
+                  </button>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-xs">
+                    Saved: &ldquo;{msg.retryChatPrompt}&rdquo;
                   </span>
                 </div>
               )}

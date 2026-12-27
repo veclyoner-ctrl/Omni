@@ -2491,10 +2491,15 @@ async function startServer() {
           }
 
           // Stream returned empty: try non-streaming on same candidate silently
-          const fallbackInteraction = await ai.interactions.create({
-            ...streamConfig,
-            stream: false,
-          } as never);
+          const fallbackInteraction = await Promise.race([
+            ai.interactions.create({
+              ...streamConfig,
+              stream: false,
+            } as never) as Promise<{ status?: unknown; output_text?: string }>,
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error("FALLBACK_TIMEOUT")), 20000)
+            ),
+          ]);
           const fallbackFinish = mapInteractionStatusToFinishReason(fallbackInteraction.status);
           const rawFallback = sanitizeModelText(fallbackInteraction.output_text ?? "");
           const dedupedFallback = activePrefix
@@ -2708,6 +2713,8 @@ async function startServer() {
         sendEvent({
           type: "done",
           text: exhaustedMsg,
+          fallback: true,
+          retryPrompt: cleanPrompt,
           showNextStepLine: false,
           creditDeducted: 0,
         });
@@ -2721,7 +2728,14 @@ async function startServer() {
       console.error("Chat error:", err);
       const exhaustedMsg = getFinalExhaustedReply(cleanPrompt);
       sendEvent({ type: "delta", text: exhaustedMsg });
-      sendEvent({ type: "done", text: exhaustedMsg, showNextStepLine: false, creditDeducted: 0 });
+      sendEvent({
+        type: "done",
+        text: exhaustedMsg,
+        fallback: true,
+        retryPrompt: cleanPrompt,
+        showNextStepLine: false,
+        creditDeducted: 0,
+      });
       res.end();
     }
   });

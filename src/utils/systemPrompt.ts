@@ -338,48 +338,58 @@ export function getUnconnectedServiceReply(
   return info.en;
 }
 
+export function isWorldKnowledgeQuestion(prompt?: string): boolean {
+  const text = (prompt || "").trim();
+  if (!text) return false;
+  if (isTranslationRequest(text) || isStudyTopicPrompt(text)) return false;
+  if (
+    /\b(what|why|how|who|when|where|which|explain|describe|tell\s+me\s+about|history\s+of|science\s+of|difference\s+between|facts\s+about|causes\s+of|effects\s+of|capital\s+of|invented|discovered|works?)\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(kya\s+hai|kyun|kaise|kaun|kahan|kab|tariqa|tareeqa|tareekh|duniya|science|geography|history|samjhao|batao)\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  if (/(کیا\s*ہے|کیوں|کیسے|کون|کہاں|کب|تاریخ|دنیا|سائنس|جغرافیہ|بتاؤ|بتائیں|سمجھاؤ|سمجھائیں)/.test(text)) {
+    return true;
+  }
+  return false;
+}
+
 export function getGracefulFallbackAnswer(prompt?: string, userName?: string): string {
   const firstName = userName?.trim() ? userName.trim().split(" ")[0] : "";
   const trimmed = (prompt || "").trim();
+  const savedQuestion = trimmed.length > 140 ? `${trimmed.slice(0, 140).trim()}…` : trimmed;
   const lang = detectLanguage(trimmed);
-  const lower = trimmed.toLowerCase();
-
-  const isCode = /\b(code|python|javascript|typescript|react|html|css|bug|error|function|api|sql)\b/i.test(lower);
-  const isStudy = /\b(biology|chemistry|physics|math|science|definition|chapter|class|notes|exam|concept)\b/i.test(lower);
 
   if (lang === "urdu") {
-    if (isCode) {
-      return "میں آپ کے کوڈنگ کے مسئلے کو سمجھ رہا ہوں۔ برائے مہربانی کوڈ کا وہ مخصوص حصہ یا ایرر میسج شیئر کریں تاکہ میں فوراً صحیح حل اور وضاحت فراہم کر سکوں۔";
+    if (savedQuestion) {
+      return `اس وقت جواب تیار کرنے میں عارضی تاخیر آ گئی۔ آپ کا سوال محفوظ ہے: «${savedQuestion}» — مکمل اور ترتیب وار جواب حاصل کرنے کے لیے نیچے Retry دبائیں۔`;
     }
-    if (isStudy) {
-      return `میں آپ کے موضوع "${trimmed.slice(0, 40)}" پر مکمل رہنمائی کے لیے تیار ہوں۔ آپ اس کا تعارف، اہم نکات، یا امتحانی سوالات میں سے کس پہلو سے شروع کرنا چاہتے ہیں؟`;
-    }
-    return firstName
-      ? `${firstName}، میں آپ کی بات سمجھ گیا ہوں۔ اس معاملے کو بہترین طریقے سے سمجھانے کے لیے، براہِ کرم اس کا مخصوص مقصد یا مطلوبہ نکتہ بتائیے تاکہ ہم مرحلہ وار آگے بڑھیں۔`
-      : "میں آپ کی بات سمجھ گیا ہوں۔ اس معاملے کو بہترین طریقے سے سمجھانے کے لیے، براہِ کرم اس کا مخصوص مقصد یا مطلوبہ نکتہ بتائیے تاکہ ہم مرحلہ وار آگے بڑھیں۔";
+    return "اس وقت جواب تیار کرنے میں عارضی تاخیر آ گئی۔ براہِ کرم دوبارہ Retry دبائیں تاکہ مکمل اور ترتیب وار جواب فراہم کیا جا سکے۔";
   }
 
   if (lang === "roman-urdu") {
-    if (isCode) {
-      return "Main aap ke code ke sawal ko samajh gaya hoon. Meharbani karke code ka specific hissa ya error message batayein taake main foran sahi code aur step-by-step hal de sakoon.";
+    if (savedQuestion) {
+      return `Abhi jawab tayar karne mein aarzi rukawat aa gayi. Aap ka sawal mehfooz hai: "${savedQuestion}" — mukammal aur tarteeb war jawab ke liye Retry par tap karein.`;
     }
-    if (isStudy) {
-      return `Main aap ke study topic "${trimmed.slice(0, 40)}" par mukammal guide tayar kar raha hoon. Aap pehle iska aasan concept samajhna chahte hain, bullet points mein notes chahte hain, ya MCQs?`;
-    }
-    return firstName
-      ? `${firstName}, main aap ki baat samajh gaya hoon. Is topic par behtareen aur step-by-step rahnumai ke liye, batayein ke aap kis khas point ya hisse se shuru karna chahte hain?`
-      : "Main aap ki baat samajh gaya hoon. Is topic par behtareen aur step-by-step rahnumai ke liye, batayein ke aap kis khas point ya hisse se shuru karna chahte hain?";
+    return "Abhi jawab tayar karne mein aarzi rukawat aa gayi. Meharbani karke Retry par tap karein taake mukammal aur tarteeb war jawab mil sake.";
   }
 
-  if (isCode) {
-    return "I understand what you're working on. Please share the specific snippet or error you're encountering, and I'll walk you through the solution step by step.";
-  }
-  if (isStudy) {
-    return `I'm ready to help you study "${trimmed.slice(0, 40)}". Would you like a clear high-level explanation, structured key takeaways, or practice questions to test your understanding?`;
+  if (savedQuestion) {
+    return firstName
+      ? `${firstName}, the answer service hit a brief interruption while answering: "${savedQuestion}". Your question is saved — tap Retry to get a full, well-ordered answer.`
+      : `The answer service hit a brief interruption while answering: "${savedQuestion}". Your question is saved — tap Retry to get a full, well-ordered answer.`;
   }
   return firstName
-    ? `${firstName}, I understand your question. To give you the most helpful and well-checked answer, could you clarify which particular angle you'd like to focus on first?`
-    : "I understand your question. To give you the most helpful and well-checked answer, could you clarify which particular angle you'd like to focus on first?";
+    ? `${firstName}, the answer service hit a brief interruption. Tap Retry to get a full, well-ordered answer.`
+    : "The answer service hit a brief interruption. Tap Retry to get a full, well-ordered answer.";
 }
 
 const TRAILING_HELPER_LINE_RE =
@@ -530,6 +540,17 @@ export function buildSystemInstruction(
         ]
       : [
           `2. EVERY OTHER TOPIC: Structure clean Markdown (concise intro, clear sub-headings, **bold** bullet/step titles, tables where useful, crisp wrap-up). NEVER force MCQs/tests onto non-study topics.`,
+          ...(isWorldKnowledgeQuestion(latestPrompt)
+            ? [
+                `3. WORLD & GENERAL KNOWLEDGE ORDERED ANSWER FORMAT (science, history, geography, people, how things work, current general knowledge — English, Roman Urdu, or Urdu script matching the user): Always answer reliably with zero refusal, zero error jargon, and clean Markdown (no raw markers). Order EVERY world-knowledge answer like this (scale length cleanly to the question):`,
+                `   - Start with a **short direct answer** (1–2 crisp sentences answering the core question right away).`,
+                `   - Follow with **clear Markdown headings** (\`##\` / \`###\`) and **numbered points** (\`1.\`, \`2.\`, \`3.\`) in logical order.`,
+                `   - Include a **brief example** where helpful.`,
+                `   - End with a **one-line summary/takeaway** in the user's exact language/script (e.g., \`**Summary:** ...\` in English, \`**Khulasa:** ...\` in Roman Urdu, \`**خلاصہ:** ...\` in Urdu script).`,
+              ]
+            : [
+                `3. WORLD & GENERAL KNOWLEDGE: When answering any science, history, geography, people, how-things-work, or general world question (in English, Roman Urdu, or Urdu script matching the user), order the reply cleanly: short direct answer first, clear headings with numbered points in logical order, a brief example where helpful, and a one-line summary/takeaway at the end (\`**Summary:** ...\` / \`**Khulasa:** ...\` / \`**خلاصہ:** ...\`).`,
+              ]),
         ]),
     `Mood & Emoji Tone (max 1–2 small inline emojis total; ZERO in code, tables, technical steps, errors, translations, maker-identity replies, or formal facts):`,
     `- Funny/banter: 😂 or 🤣 (max 1–2). Appreciative/warm: ❤️ (max 1). Serious/calm: 🙂 sparingly or none.`,

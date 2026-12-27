@@ -1434,6 +1434,18 @@ export default function App() {
     const isVideoGenerationQuery = !explainOnly && isVideoGenerationIntent(text);
     if (isVideoGenerationQuery) {
       if (!isAuthenticated) {
+        if (user) {
+          trySilentGoogleRefresh();
+          updateAssistantMessage(chatId, assistantId, (m) => ({
+            ...m,
+            statusText: undefined,
+            content: "Refreshing your secure session — tap Retry to continue generating your video.",
+            retryChatPrompt: text,
+            showNextStepLine: false,
+          }));
+          sendLockRef.current = false;
+          return;
+        }
         removeAssistantPlaceholder(chatId, assistantId);
         sendLockRef.current = false;
         handleRequireAuth("Sign in with Google to generate a video with Gemini Omni.", "tools");
@@ -1459,6 +1471,18 @@ export default function App() {
         isClientVideoIntent(text, hasVideoAtt));
     if (isVideoEditQuery) {
       if (!isAuthenticated) {
+        if (user) {
+          trySilentGoogleRefresh();
+          updateAssistantMessage(chatId, assistantId, (m) => ({
+            ...m,
+            statusText: undefined,
+            content: "Refreshing your secure session — tap Retry to open Video Studio.",
+            retryChatPrompt: text,
+            showNextStepLine: false,
+          }));
+          sendLockRef.current = false;
+          return;
+        }
         removeAssistantPlaceholder(chatId, assistantId);
         sendLockRef.current = false;
         handleRequireAuth("Sign in with Google to create or edit videos. Plain text chat is free without signing in.", "tools");
@@ -1805,6 +1829,7 @@ export default function App() {
                 content: guarded,
                 truncated: isTrunc || undefined,
                 truncationReasons: isTrunc ? ev.truncationReasons : undefined,
+                retryChatPrompt: ev.fallback ? (ev.retryPrompt || text) : undefined,
                 showNextStepLine: false,
               };
             });
@@ -1825,6 +1850,7 @@ export default function App() {
           statusText: undefined,
           timestamp: m.timestamp || Date.now(),
           content: m.content || localized,
+          retryChatPrompt: text,
           truncated: undefined,
           showNextStepLine: false,
         }));
@@ -1877,6 +1903,7 @@ export default function App() {
             ...m,
             statusText: undefined,
             content: partialContent || localized,
+            retryChatPrompt: partialContent ? undefined : text,
             truncated: partialTrunc || undefined,
             showNextStepLine: false,
           };
@@ -2454,6 +2481,12 @@ export default function App() {
                   onRetryImage={(msgId, retryPrompt) => {
                     if (activeChatId) {
                       void triggerInlineImage(activeChatId, msgId, retryPrompt);
+                    }
+                  }}
+                  onRetryChat={(msgId, retryPrompt) => {
+                    if (activeChatId && retryPrompt.trim()) {
+                      removeAssistantPlaceholder(activeChatId, msgId);
+                      void handleSend(retryPrompt);
                     }
                   }}
                   onContinueMessage={handleContinueMessage}
