@@ -69,7 +69,8 @@ export async function generateGeminiImage(
   fetchFn: typeof fetch = fetch,
 ): Promise<GeminiImageOutcome> {
   const input = toInteractionInput(parts);
-  if (!input.some((part) => part.type === "text")) {
+  const userContent = input[0]?.content as Array<Record<string, unknown>> | undefined;
+  if (!userContent?.some((part) => part.type === "text")) {
     return { ok: false, status: 400, errorStatus: "MISSING_IMAGE_PROMPT", rawText: "", retryAfterHeader: null, quotaHit: false };
   }
 
