@@ -43,9 +43,11 @@ function getImageFromInteraction(data: unknown): { data: string; mimeType: strin
   return null;
 }
 
-function toInteractionInput(parts: Array<Record<string, unknown>>): Array<Record<string, string>> {
+function toInteractionInput(parts: unknown[]): Array<Record<string, string>> {
   const input: Array<Record<string, string>> = [];
-  for (const part of parts) {
+  for (const value of parts) {
+    if (!value || typeof value !== "object") continue;
+    const part = value as Record<string, unknown>;
     if (typeof part.text === "string" && part.text.trim()) {
       input.push({ type: "text", text: part.text });
       continue;
@@ -64,7 +66,7 @@ function toInteractionInput(parts: Array<Record<string, unknown>>): Array<Record
 
 export async function generateGeminiImage(
   apiKey: string,
-  parts: Array<Record<string, unknown>>,
+  parts: unknown[],
   aspectRatio = "1:1",
   fetchFn: typeof fetch = fetch,
 ): Promise<GeminiImageOutcome> {
