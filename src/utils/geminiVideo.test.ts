@@ -138,6 +138,38 @@ describe("Gemini Omni video generation", () => {
     assert.equal(refundCalls, 1);
   });
 
+  it("refunds a background video job that fails because the provider quota is full", async () => {
+    let refundCalls = 0;
+    const start = await handleGeminiVideoRequest(
+      makeStartRequest(),
+      env,
+      "google-user-1",
+      (async () => new Response(JSON.stringify({ id: "interaction-quota", status: "in_progress" }), { status: 200 })) as typeof fetch,
+      makeSupabaseFetch(() => { refundCalls++; }),
+    );
+    const startBody = await start.json() as { jobToken?: string };
+    const poll = await handleGeminiVideoRequest(
+      new Request("https://omni.example/api/video/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "poll", jobToken: startBody.jobToken }),
+      }),
+      env,
+      "google-user-1",
+      (async () => new Response(JSON.stringify({
+        id: "interaction-quota",
+        status: "failed",
+        errors: [{ code: "RESOURCE_EXHAUSTED", message: "Daily quota exceeded" }],
+      }), { status: 200 })) as typeof fetch,
+      makeSupabaseFetch(() => { refundCalls++; }),
+    );
+    const body = await poll.json() as { error?: string; failed?: boolean };
+    assert.equal(poll.status, 502);
+    assert.equal(body.failed, true);
+    assert.match(body.error || "", /quota is temporarily full/i);
+    assert.equal(refundCalls, 1);
+  });
+
   it("rejects a signed video job token when it is polled by another user", async () => {
     const started = await handleGeminiVideoRequest(
       makeStartRequest(),
