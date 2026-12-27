@@ -404,11 +404,7 @@ describe("Cloudflare Pages chat image allowance accounting", () => {
           fetchFn: (async () => {
             providerCalls++;
             return new Response(JSON.stringify({
-              candidates: [{
-                content: {
-                  parts: [{ inlineData: { mimeType: "image/png", data: "aGVsbG8=" } }],
-                },
-              }],
+              output_image: { mime_type: "image/png", data: "aGVsbG8=" },
             }), { status: 200 });
           }) as typeof fetch,
         }
