@@ -68,6 +68,10 @@ const audioAi = new GoogleGenAI({
 
 interface StoredProfile {
   id: string;
+  identityProvider?: "google";
+  providerSubject?: string;
+  emailVerified?: boolean;
+  profileSource?: "supabase" | "local-store";
   name: string;
   email: string;
   avatarUrl?: string;
@@ -95,7 +99,7 @@ interface StoredAllowances {
   chatLimit: number;
   lastRefillAt: number;
   nextRefillAt: number;
-  source: "local-store";
+  source: "local-store" | "supabase";
 }
 
 interface CreditGrantRecord {
@@ -237,10 +241,6 @@ function writeStore(store: OmniStore): void {
   } catch (err) {
     console.error("Store persist error:", err);
   }
-}
-
-function getWorkspaceKey(_req: express.Request): string {
-  return "__guest__";
 }
 
 // Confirmed available via GET /v1beta/models (all support generateContent)
@@ -1309,7 +1309,7 @@ async function startServer() {
   app.get("/api/state", async (req, res) => {
     const store = readStore();
     const { user } = await verifyRequestAuth(req);
-    const key = user?.email ?? "__guest__";
+    const key = user?.sub ?? "__guest__";
     const profile = user ? store.profiles[key] ?? null : null;
     res.json({
       profile,
@@ -1340,11 +1340,27 @@ async function startServer() {
     }
 
     const cleanEmail = verified.email;
+    const userKey = verified.sub;
     const store = readStore();
-    if (!store.creditGrants) {
-      store.creditGrants = {};
+    if (!store.creditGrants) store.creditGrants = {};
+
+    // Migrate legacy email-keyed data only when its stored profile proves the same
+    // Google subject. Never merge accounts on email equality alone.
+    const legacyProfile = store.profiles[cleanEmail];
+    const existing =
+      store.profiles[userKey] ??
+      (legacyProfile?.id === userKey ? legacyProfile : undefined);
+    if (!store.profiles[userKey] && existing && cleanEmail !== userKey) {
+      for (const bucket of ["projects", "chats", "library", "settings", "allowances"] as const) {
+        const records = store[bucket] as Record<string, unknown>;
+        if (records[userKey] === undefined && records[cleanEmail] !== undefined) {
+          records[userKey] = records[cleanEmail];
+        }
+        delete records[cleanEmail];
+      }
+      delete store.profiles[cleanEmail];
     }
-    const existing = store.profiles[cleanEmail];
+
     const grantKey = `signup:${verified.sub}`;
     const alreadyGranted = Boolean(store.creditGrants[grantKey]);
     let isNewUser = false;
@@ -1352,12 +1368,21 @@ async function startServer() {
     const profile: StoredProfile = existing
       ? {
           ...existing,
-          id: existing.id || verified.sub,
+          id: userKey,
+          identityProvider: "google",
+          providerSubject: userKey,
+          emailVerified: true,
+          profileSource: "local-store",
           name: verified.name || existing.name,
+          email: cleanEmail,
           avatarUrl: verified.picture || existing.avatarUrl,
         }
       : {
-          id: verified.sub,
+          id: userKey,
+          identityProvider: "google",
+          providerSubject: userKey,
+          emailVerified: true,
+          profileSource: "local-store",
           name: verified.name,
           email: cleanEmail,
           avatarUrl: verified.picture,
@@ -1365,43 +1390,133 @@ async function startServer() {
           createdAt: Date.now(),
         };
 
-    // Idempotent one-time signup grant: never duplicates on refresh/re-login/double callbacks
     if (!existing && !alreadyGranted) {
       isNewUser = true;
       store.creditGrants[grantKey] = {
-        userId: verified.sub,
+        userId: userKey,
         grantKey,
         amount: NEW_USER_CREDITS,
         grantedAt: Date.now(),
       };
     }
 
-    const allowances = ensureUserAllowances(store, cleanEmail);
-    store.profiles[cleanEmail] = profile;
+    const supabaseUrl = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    let allowances: StoredAllowances;
+
+    if (supabaseUrl || serviceRoleKey) {
+      if (!supabaseUrl || !serviceRoleKey) {
+        res.status(503).json({ error: "Omni profile sync is misconfigured. Please contact support." });
+        return;
+      }
+      try {
+        const syncResponse = await fetch(`${supabaseUrl}/rest/v1/rpc/ensure_new_user_allowances`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+          body: JSON.stringify({
+            p_user_id: userKey,
+            p_email: cleanEmail,
+            p_name: profile.name,
+            p_avatar_url: profile.avatarUrl || null,
+          }),
+        });
+        if (!syncResponse.ok) {
+          console.error("[omni/auth] Supabase profile sync failed", { status: syncResponse.status });
+          res.status(503).json({ error: "Your Omni profile could not be synchronized. Please try again shortly." });
+          return;
+        }
+        const raw = await syncResponse.json() as Array<{
+          images_remaining?: number;
+          images_limit?: number;
+          video_remaining?: number;
+          video_limit?: number;
+          chat_remaining?: number;
+          chat_limit?: number;
+          last_refill_at?: string;
+          next_refill_at?: string;
+          is_new_user?: boolean;
+          created_at?: string;
+        }> | {
+          images_remaining?: number;
+          images_limit?: number;
+          video_remaining?: number;
+          video_limit?: number;
+          chat_remaining?: number;
+          chat_limit?: number;
+          last_refill_at?: string;
+          next_refill_at?: string;
+          is_new_user?: boolean;
+          created_at?: string;
+        };
+        const row = Array.isArray(raw) ? raw[0] : raw;
+        if (!row || typeof row.images_remaining !== "number") {
+          res.status(503).json({ error: "Omni returned an incomplete profile record. Please try again shortly." });
+          return;
+        }
+        const now = Date.now();
+        const parsedLast = row.last_refill_at ? Date.parse(row.last_refill_at) : now;
+        const parsedNext = row.next_refill_at ? Date.parse(row.next_refill_at) : now + REFILL_INTERVAL_MS;
+        allowances = {
+          imagesRemaining: Math.max(0, Math.min(row.images_limit ?? ALLOWANCE_DEFAULTS.images, Math.floor(row.images_remaining))),
+          imagesLimit: row.images_limit ?? ALLOWANCE_DEFAULTS.images,
+          videoRemaining: Math.max(0, Math.min(row.video_limit ?? ALLOWANCE_DEFAULTS.video, Math.floor(row.video_remaining ?? ALLOWANCE_DEFAULTS.video))),
+          videoLimit: row.video_limit ?? ALLOWANCE_DEFAULTS.video,
+          chatRemaining: Math.max(0, Math.min(row.chat_limit ?? ALLOWANCE_DEFAULTS.chat, Math.floor(row.chat_remaining ?? ALLOWANCE_DEFAULTS.chat))),
+          chatLimit: row.chat_limit ?? ALLOWANCE_DEFAULTS.chat,
+          lastRefillAt: Number.isFinite(parsedLast) ? Math.min(parsedLast, now) : now,
+          nextRefillAt: Number.isFinite(parsedNext) ? Math.min(parsedNext, now + REFILL_INTERVAL_MS) : now + REFILL_INTERVAL_MS,
+          source: "supabase",
+        };
+        if (row.is_new_user) isNewUser = true;
+        if (row.created_at) {
+          const createdAt = Date.parse(row.created_at);
+          if (Number.isFinite(createdAt)) profile.createdAt = createdAt;
+        }
+        profile.profileSource = "supabase";
+      } catch (error) {
+        console.error("[omni/auth] Supabase profile sync error", {
+          error: error instanceof Error ? error.name : "NETWORK_ERROR",
+        });
+        res.status(503).json({ error: "Your Omni profile could not be synchronized. Please try again shortly." });
+        return;
+      }
+    } else {
+      allowances = ensureUserAllowances(store, userKey);
+    }
+
+    profile.identityProvider = "google";
+    profile.providerSubject = userKey;
+    profile.emailVerified = true;
+    store.profiles[userKey] = profile;
+    if (allowances.source === "local-store") store.allowances[userKey] = allowances;
     writeStore(store);
 
     res.json({
       profile: {
         ...profile,
-        creditSource: "local-store",
+        creditSource: profile.profileSource,
         isNewUser,
         allowances,
       },
       allowances,
-      creditSource: "local-store",
+      creditSource: profile.profileSource,
       isNewUser,
       expiresAt: verified.expMs,
-      projects: store.projects[cleanEmail] ?? [],
-      chats: store.chats[cleanEmail] ?? [],
-      library: store.library[cleanEmail] ?? [],
-      settings: store.settings[cleanEmail] ?? null,
+      projects: store.projects[userKey] ?? [],
+      chats: store.chats[userKey] ?? [],
+      library: store.library[userKey] ?? [],
+      settings: store.settings[userKey] ?? null,
     });
   });
 
   app.put("/api/state/chats", async (req, res) => {
     const store = readStore();
     const { user } = await verifyRequestAuth(req);
-    const key = user?.email ?? "__guest__";
+    const key = user?.sub ?? "__guest__";
     if (Array.isArray(req.body?.chats)) {
       store.chats[key] = req.body.chats.slice(0, 120);
       writeStore(store);
@@ -1417,7 +1532,7 @@ async function startServer() {
       return;
     }
     if (Array.isArray(req.body?.projects)) {
-      store.projects[user.email] = req.body.projects.slice(0, 60);
+      store.projects[user.sub] = req.body.projects.slice(0, 60);
       writeStore(store);
     }
     res.json({ ok: true });
@@ -1431,7 +1546,7 @@ async function startServer() {
       return;
     }
     if (Array.isArray(req.body?.library)) {
-      store.library[user.email] = req.body.library.slice(0, 80);
+      store.library[user.sub] = req.body.library.slice(0, 80);
       writeStore(store);
     }
     res.json({ ok: true });
@@ -1440,7 +1555,7 @@ async function startServer() {
   app.put("/api/state/settings", async (req, res) => {
     const store = readStore();
     const { user } = await verifyRequestAuth(req);
-    const key = user?.email ?? "__guest__";
+    const key = user?.sub ?? "__guest__";
     if (req.body?.settings && typeof req.body.settings === "object") {
       store.settings[key] = req.body.settings;
       writeStore(store);
@@ -1503,7 +1618,8 @@ async function startServer() {
       }
     };
 
-    const userKey = getWorkspaceKey(req);
+    const { user: chatUser } = await verifyRequestAuth(req);
+    const userKey = chatUser?.sub ?? "__guest__";
     let credited = false;
     const {
       prompt = "",
