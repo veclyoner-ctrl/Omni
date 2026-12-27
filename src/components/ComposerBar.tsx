@@ -402,7 +402,7 @@ export function ComposerBar({
       {/* Small black pill above Ask Omni box: ONLY shown for relevant exhausted quota */}
       {visiblePill && activePillUntil && nowTick < activePillUntil && (() => {
         const remainingMs = Math.min(
-          15 * 60 * 60 * 1000,
+          10 * 60 * 60 * 1000,
           Math.max(0, activePillUntil - nowTick)
         );
         const { hhmmss } = formatCountdown(remainingMs);
