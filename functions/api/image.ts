@@ -1,4 +1,5 @@
 import { reserveOmniAllowance, refundOmniAllowance } from "./_shared/allowances.ts";
+import { generateGeminiImage } from "./_shared/geminiImage.ts";
 
 interface Env {
   GEMINI_API_KEY?: string;
@@ -292,84 +293,33 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
   const reservation = allowanceResult.reservation;
 
-  let lastStatus = 0;
-  let lastErrorStatus = "NO_IMAGE_OUTPUT";
-  let lastRawErr = "";
-  let lastRetryAfterHeader: string | null = null;
-  let quotaHit = false;
-
-  for (let i = 0; i < PUBLIC_IMAGE_CHAIN.length; i++) {
-    const model = PUBLIC_IMAGE_CHAIN[i];
-    if (i > 0) {
-      await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 150)));
-    }
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts }],
-            generationConfig: { responseModalities: ["IMAGE", "TEXT"], imageConfig: { aspectRatio: safeAspectRatio } },
-          }),
-        }
-      );
-      const rawText = await resp.text();
-      if (!resp.ok) {
-        lastStatus = resp.status;
-        lastErrorStatus = extractErrorStatus(rawText, resp.status);
-        lastRawErr = rawText;
-        lastRetryAfterHeader = resp.headers.get("retry-after");
-        if (isImageQuotaStatus(resp.status, lastErrorStatus, rawText)) {
-          quotaHit = true;
-        }
-        console.error("[omni/image] failed", { model, status: resp.status, errorStatus: lastErrorStatus });
-        continue;
-      }
-      const data = JSON.parse(rawText) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }>;
-          };
-        }>;
-      };
-      const imgPart = (data.candidates?.[0]?.content?.parts ?? []).find(
-        (p) => p?.inlineData?.data && (p.inlineData.mimeType || "image/png").startsWith("image/")
-      );
-      if (imgPart?.inlineData?.data) {
-        const mimeType = imgPart.inlineData.mimeType || "image/png";
-        return jsonResponse(
-          {
-            dataUrl: `data:${mimeType};base64,${imgPart.inlineData.data}`,
-            mimeType,
-            prompt: cleanPrompt,
-            aspectRatio: safeAspectRatio,
-            edited: Boolean(body.sourceImageDataUrl),
-            creditDeducted: 0,
-            model,
-            allowance: {
-              pool: "images",
-              remaining: reservation.remaining,
-              limit: reservation.limit,
-              nextRefillAt: reservation.nextRefillAt,
-            },
-          },
-          200,
-          request
-        );
-      }
-      lastStatus = 200;
-      lastErrorStatus = "NO_IMAGE_PART";
-    } catch (e) {
-      lastStatus = 0;
-      lastErrorStatus = e instanceof Error ? e.name : "NETWORK_ERROR";
-      console.error("[omni/image] fetch error", { model, status: 0, errorStatus: lastErrorStatus });
-    }
+  const generated = await generateGeminiImage(apiKey, parts, safeAspectRatio);
+  if (generated.ok) {
+    return jsonResponse(
+      {
+        dataUrl: generated.dataUrl,
+        mimeType: generated.mimeType,
+        prompt: cleanPrompt,
+        aspectRatio: safeAspectRatio,
+        edited: Boolean(body.sourceImageDataUrl),
+        creditDeducted: 0,
+        model: generated.model,
+        allowance: {
+          pool: "images",
+          remaining: reservation.remaining,
+          limit: reservation.limit,
+          nextRefillAt: reservation.nextRefillAt,
+        },
+      },
+      200,
+      request
+    );
   }
+  const lastStatus = generated.status;
+  const lastErrorStatus = generated.errorStatus;
+  const lastRawErr = generated.rawText;
+  const lastRetryAfterHeader = generated.retryAfterHeader;
+  const quotaHit = generated.quotaHit;
 
   await refundOmniAllowance(env, reservation);
 
