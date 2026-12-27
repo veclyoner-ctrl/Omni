@@ -5,6 +5,7 @@ import crypto from "crypto";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
 import { generateGeminiImage, PUBLIC_IMAGE_MODELS } from "./functions/api/_shared/geminiImage.ts";
+import { handleGeminiVideoRequest } from "./functions/api/_shared/geminiVideo.ts";
 import { createServer as createViteServer } from "vite";
 import {
   buildCloudTtsPrompt,
@@ -2722,6 +2723,30 @@ async function startServer() {
       sendEvent({ type: "delta", text: exhaustedMsg });
       sendEvent({ type: "done", text: exhaustedMsg, showNextStepLine: false, creditDeducted: 0 });
       res.end();
+    }
+  });
+
+  // --- Gemini Omni AI video generation (Google ID token verified) ---
+  app.post("/api/video/generate", async (req, res) => {
+    const { user: verifiedUser } = await verifyRequestAuth(req);
+    if (!verifiedUser) {
+      res.status(401).json({ error: "Please sign in with Google to generate a video.", loginRequired: true });
+      return;
+    }
+    try {
+      const request = new Request("https://omni.local/api/video/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req.body || {}),
+      });
+      const response = await handleGeminiVideoRequest(request, process.env, verifiedUser.sub);
+      const body = await response.text();
+      res.status(response.status).type("application/json").send(body);
+    } catch (error) {
+      console.error("[omni/video] generation route failed", {
+        error: error instanceof Error ? error.name : "UNKNOWN_ERROR",
+      });
+      res.status(503).json({ error: "Video generation is temporarily unavailable. Please retry shortly." });
     }
   });
 
