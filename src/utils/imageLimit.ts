@@ -351,7 +351,7 @@ export function isImageCreateIntent(text: string): boolean {
     }
 
     // Roman Urdu creation request (strictly strong visual media noun + explicit make verb)
-    const hasStrongMediaNoun = new RegExp(`\b${STRONG_IMAGE_NOUN_PATTERN}\b`, "i").test(n);
+    const hasStrongMediaNoun = new RegExp(`\\b${STRONG_IMAGE_NOUN_PATTERN}\\b`, "i").test(n);
     const hasMakeVerbRu =
       /\b(banao|bnao|bana\s*do|bana\s*de|bana\s*dein|bana\s*ke\s*do|bna\s*k\s*do|banado|banade|bnado|bna\s*do|banwao|banwa\s*do|tayar\s*karo|taiyar\s*karo|ready\s*karo|generate\s*karo|create\s*karo|design\s*karo|make\s*karo|draw\s*karo)\b/i.test(
         n
@@ -377,7 +377,7 @@ export function isImageCreateIntent(text: string): boolean {
 
     // Direct English image creation verb + strong visual noun within 0..5 words in same clause
     const directVisualVerbNoun = new RegExp(
-      `\b(generate|create|make|draw|design|paint|render)\s+(?:me\s+)?(?:a|an|the|my|one|this)?\s*(?:[a-z0-9'-]+\s+){0,5}${STRONG_IMAGE_NOUN_PATTERN}\b`,
+      `\\b(generate|create|make|draw|design|paint|render)\\s+(?:me\\s+)?(?:a|an|the|my|one|this)?\\s*(?:[a-z0-9'-]+\\s+){0,5}${STRONG_IMAGE_NOUN_PATTERN}\\b`,
       "i"
     ).test(n);
     if (directVisualVerbNoun) {
@@ -387,7 +387,7 @@ export function isImageCreateIntent(text: string): boolean {
         return true;
       }
       const ultraExplicitVisual = new RegExp(
-        `\b(generate|create|make|draw|paint|render|design)\s+(?:me\s+)?(?:a|an|the|my|one)?\s*(?:[a-z0-9'-]+\s+){0,2}(?:image|images|photo|photos|pic|picture|pictures|poster|banner|thumbnail|wallpaper|portrait|painting|illustration|artwork|logo)\b`,
+        `\\b(generate|create|make|draw|paint|render|design)\\s+(?:me\\s+)?(?:a|an|the|my|one)?\\s*(?:[a-z0-9'-]+\\s+){0,2}(?:image|images|photo|photos|pic|picture|pictures|poster|banner|thumbnail|wallpaper|portrait|painting|illustration|artwork|logo)\\b`,
         "i"
       ).test(n);
       if (ultraExplicitVisual && !/\b(?:text|caption|copy|prompt|html|css|svg|code|script|description)\s+(?:for|of)\b/i.test(n)) {
@@ -399,7 +399,7 @@ export function isImageCreateIntent(text: string): boolean {
     const wordCount = n.split(/\s+/).length;
     if (wordCount <= 12 && !hasTextMathCodeOrChallengeSignal(clause)) {
       const nounFirst = new RegExp(
-        `^(?:please\s+|plz\s+)?(?:a\s+|an\s+|my\s+|ek\s+|aik\s+)?(?:[a-z0-9'-]+\s+){0,2}${STRONG_IMAGE_NOUN_PATTERN}(?:\s+(?:for|of|about|with|showing|featuring)\b|\s*$)`,
+        `^(?:please\\s+|plz\\s+)?(?:a\\s+|an\\s+|my\\s+|ek\\s+|aik\\s+)?(?:[a-z0-9'-]+\\s+){0,2}${STRONG_IMAGE_NOUN_PATTERN}(?:\\s+(?:for|of|about|with|showing|featuring)\\b|\\s*$)`,
         "i"
       ).test(n);
       if (nounFirst && !/\b(what|why|how|when|where|who|which|is|are|was|were|can\s+an)\b/i.test(n)) {
