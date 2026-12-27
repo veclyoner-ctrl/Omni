@@ -261,17 +261,32 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     avatarUrl,
   });
 
+  const supabaseConfigured = Boolean(
+    (env?.SUPABASE_URL || "").trim() || (env?.SUPABASE_SERVICE_ROLE_KEY || "").trim()
+  );
+  if (supabaseConfigured && !supa) {
+    return jsonResponse(
+      { error: "Your Omni profile could not be synchronized. Please try signing in again shortly." },
+      503,
+      request
+    );
+  }
+
   const allowances = supa ? supa.allowances : defaultStatelessAllowances();
 
   return jsonResponse(
     {
       profile: {
         id: info.sub,
+        identityProvider: "google",
+        providerSubject: info.sub,
+        emailVerified: true,
+        profileSource: supa ? "supabase" : "guest-local",
         name: cleanName,
         email: cleanEmail,
         avatarUrl,
         credits: NEW_USER_CREDITS,
-        creditSource: supa ? supa.source : "stateless-default",
+        creditSource: "stateless-default",
         isNewUser: supa ? supa.isNewUser : false,
         allowances,
         createdAt: supa ? supa.createdAt : Date.now(),
