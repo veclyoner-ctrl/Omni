@@ -252,14 +252,6 @@ function writeStore(store: OmniStore): void {
   }
 }
 
-// Confirmed available via GET /v1beta/models (all support generateContent)
-const PUBLIC_IMAGE_CHAIN = [
-  "gemini-2.5-flash-image",
-  "gemini-3.1-flash-lite-image",
-  "gemini-3.1-flash-image",
-  "gemini-3-pro-image",
-] as const;
-
 interface VerifiedGoogleUser {
   sub: string;
   email: string;
@@ -418,92 +410,22 @@ async function callPublicImageChain(
   aspectRatio = "1:1"
 ): Promise<
   | { ok: true; dataUrl: string; mimeType: string; model: string }
-  | {
-      ok: false;
-      status: number;
-      errorStatus: string;
-      quotaHit?: boolean;
-      retryAfterMs?: number;
-      isEstimated?: boolean;
-    }
+  | { ok: false; status: number; errorStatus: string; quotaHit?: boolean; retryAfterMs?: number; isEstimated?: boolean }
 > {
-  let lastStatus = 0;
-  let lastErrorStatus = "NO_IMAGE_OUTPUT";
-  let lastRawErr = "";
-  let lastRetryAfterHeader: string | null = null;
-  let quotaHit = false;
-  const payload = {
-    contents: [{ role: "user", parts }],
-    generationConfig: { responseModalities: ["IMAGE", "TEXT"], imageConfig: { aspectRatio } },
-  };
-  for (const model of PUBLIC_IMAGE_CHAIN) {
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify(payload),
-        }
-      );
-      const rawText = await resp.text();
-      if (!resp.ok) {
-        lastStatus = resp.status;
-        lastErrorStatus = extractHttpErrorStatus(rawText, resp.status);
-        lastRawErr = rawText;
-        lastRetryAfterHeader = resp.headers.get("retry-after");
-        if (isImageQuotaStatus(resp.status, lastErrorStatus, rawText)) {
-          quotaHit = true;
-        }
-        console.error("[omni/image] failed", { model, status: resp.status, errorStatus: lastErrorStatus });
-        continue;
-      }
-      const data = JSON.parse(rawText) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }>;
-          };
-        }>;
-      };
-      const imgPart = (data.candidates?.[0]?.content?.parts ?? []).find(
-        (p) =>
-          p?.inlineData?.data &&
-          typeof p.inlineData.data === "string" &&
-          (p.inlineData.mimeType || "image/png").startsWith("image/")
-      );
-      if (imgPart?.inlineData?.data) {
-        const mimeType = imgPart.inlineData.mimeType || "image/png";
-        return {
-          ok: true,
-          dataUrl: `data:${mimeType};base64,${imgPart.inlineData.data}`,
-          mimeType,
-          model,
-        };
-      }
-      lastStatus = 200;
-      lastErrorStatus = "NO_IMAGE_PART";
-      console.error("[omni/image] no image part", { model, status: 200, errorStatus: "NO_IMAGE_PART" });
-    } catch (e) {
-      lastStatus = 0;
-      lastErrorStatus = e instanceof Error ? e.name : "NETWORK_ERROR";
-      console.error("[omni/image] fetch error", { model, status: 0, errorStatus: lastErrorStatus });
-    }
-  }
-  if (quotaHit) {
-    const { retryAfterMs, isEstimated } = parseImageRetryInfo(lastRetryAfterHeader, lastRawErr);
+  const result = await generateGeminiImage(apiKey, parts, aspectRatio);
+  if (result.ok) return result;
+  if (result.quotaHit) {
+    const { retryAfterMs, isEstimated } = parseImageRetryInfo(result.retryAfterHeader, result.rawText);
     return {
       ok: false,
-      status: lastStatus,
-      errorStatus: lastErrorStatus,
+      status: result.status,
+      errorStatus: result.errorStatus,
       quotaHit: true,
       retryAfterMs,
       isEstimated,
     };
   }
-  return { ok: false, status: lastStatus, errorStatus: lastErrorStatus };
+  return { ok: false, status: result.status, errorStatus: result.errorStatus };
 }
 
 function mapOmniModel(omniModel?: string, prompt?: string): {
