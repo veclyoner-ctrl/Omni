@@ -34,10 +34,11 @@ function getSupabaseConfig(env: OmniAllowanceEnv) {
 async function callRpc<T>(
   config: { url: string; key: string },
   name: string,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  fetchFn: typeof fetch = fetch
 ): Promise<T | null> {
   try {
-    const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
+    const response = await fetchFn(`${config.url}/rest/v1/rpc/${name}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -67,7 +68,8 @@ export async function reserveOmniAllowance(
   env: OmniAllowanceEnv,
   userId: string,
   pool: OmniAllowancePool,
-  reason: string
+  reason: string,
+  fetchFn: typeof fetch = fetch
 ): Promise<
   | { ok: true; reservation: OmniAllowanceReservation }
   | {
@@ -98,7 +100,8 @@ export async function reserveOmniAllowance(
       p_amount: 1,
       p_reason: reason.slice(0, 120),
       p_idempotency_key: idempotencyKey,
-    }
+    },
+    fetchFn
   );
   if (!raw) return { ok: false, reason: "unavailable" };
 
@@ -147,7 +150,8 @@ export async function reserveOmniAllowance(
 
 export async function refundOmniAllowance(
   env: OmniAllowanceEnv,
-  reservation: OmniAllowanceReservation
+  reservation: OmniAllowanceReservation,
+  fetchFn: typeof fetch = fetch
 ): Promise<boolean> {
   const config = getSupabaseConfig(env);
   if (!config) return false;
@@ -157,6 +161,6 @@ export async function refundOmniAllowance(
     p_amount: 1,
     p_usage_idempotency_key: reservation.idempotencyKey,
     p_refund_idempotency_key: `refund:${reservation.idempotencyKey}`,
-  });
+  }, fetchFn);
   return result === true;
 }
