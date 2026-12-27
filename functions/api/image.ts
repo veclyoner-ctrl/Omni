@@ -247,6 +247,11 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     return jsonResponse({ error: "Please describe the image you want to create.", creditDeducted: 0 }, 400, request);
   }
 
+  const validAspectRatios = new Set(["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]);
+  const safeAspectRatio = typeof body.aspectRatio === "string" && validAspectRatios.has(body.aspectRatio)
+    ? body.aspectRatio
+    : "1:1";
+
   const editMode = String(body?.editMode || "");
   let finalPrompt = cleanPrompt;
   if (editMode === "background") {
@@ -309,7 +314,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
           },
           body: JSON.stringify({
             contents: [{ role: "user", parts }],
-            generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+            generationConfig: { responseModalities: ["IMAGE", "TEXT"], imageConfig: { aspectRatio: safeAspectRatio } },
           }),
         }
       );
@@ -342,7 +347,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
             dataUrl: `data:${mimeType};base64,${imgPart.inlineData.data}`,
             mimeType,
             prompt: cleanPrompt,
-            aspectRatio: body.aspectRatio || "1:1",
+            aspectRatio: safeAspectRatio,
             edited: Boolean(body.sourceImageDataUrl),
             creditDeducted: 0,
             model,
