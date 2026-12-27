@@ -64,4 +64,18 @@ describe("Gemini image Interactions API", () => {
     assert.equal(result.quotaHit, true);
     assert.equal(calls, 1);
   });
+  it("stops on a provider timeout instead of cycling through fallback models", async () => {
+    let calls = 0;
+    const fetchFn: typeof fetch = async () => {
+      calls += 1;
+      throw new DOMException("Request timed out", "AbortError");
+    };
+    const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.status, 504);
+    assert.equal(result.errorStatus, "IMAGE_GENERATION_TIMEOUT");
+    assert.equal(calls, 1);
+  });
+
 });
