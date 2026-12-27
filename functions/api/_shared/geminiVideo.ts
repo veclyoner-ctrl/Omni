@@ -257,7 +257,7 @@ export async function handleGeminiVideoRequest(
     ? body.duration
     : "8s";
   const aspectRatio = body.aspectRatio === "9:16" ? "9:16" : "16:9";
-  const resolution = body.resolution === "1080p" ? "1080p" : "720p";
+  const resolution = body.resolution === "360p" ? "360p" : "720p";
 
   const reserved = await reserveOmniAllowance(env, userId, "video", "video_studio_ai_generation", supabaseFetchFn);
   if (!reserved.ok) {
