@@ -97,6 +97,40 @@ describe("10-hour allowance pools", () => {
     assert.equal(corrupt.state.chatRemaining, 200);
   });
 
+  it("upgrades existing 10-image records to 30 without erasing already-used quota", () => {
+    const now = 1_700_000_000_000;
+    const partiallyUsed = repairAndNormalizeAllowances({
+      imagesRemaining: 7,
+      imagesLimit: 10,
+      videoRemaining: 4,
+      videoLimit: 4,
+      chatRemaining: 200,
+      chatLimit: 200,
+      lastRefillAt: now,
+      nextRefillAt: now + REFILL_INTERVAL_MS,
+      imagesUsed: 3,
+      version: 2,
+    }, now, "local-store");
+    assert.equal(partiallyUsed.state.imagesRemaining, 27);
+    assert.equal(partiallyUsed.state.imagesUsed, 3);
+    assert.equal(partiallyUsed.state.imagesLimit, 30);
+
+    const exhausted = repairAndNormalizeAllowances({
+      imagesRemaining: 0,
+      imagesLimit: 10,
+      videoRemaining: 4,
+      videoLimit: 4,
+      chatRemaining: 200,
+      chatLimit: 200,
+      lastRefillAt: now,
+      nextRefillAt: now + REFILL_INTERVAL_MS,
+      imagesUsed: 10,
+      version: 2,
+    }, now, "local-store");
+    assert.equal(exhausted.state.imagesRemaining, 20);
+    assert.equal(exhausted.state.imagesUsed, 10);
+  });
+
   it("preserves genuinely exhausted user with <=10h countdown and no 24h message", () => {
     const start = 1_700_000_000_000;
     let state = createInitialAllowances(start, "supabase");
@@ -176,7 +210,7 @@ describe("10-hour allowance pools", () => {
     // 9h59m elapsed -> must NOT refill yet
     const almost = applyRefillIfDue(state, start + REFILL_INTERVAL_MS - 60_000);
     assert.equal(almost.refilled, false);
-    assert.equal(almost.state.imagesRemaining, 3);
+    assert.equal(almost.state.imagesRemaining, 23);
     assert.equal(almost.state.chatRemaining, 150);
 
     // 3.4 periods elapsed -> refill ONCE to FULL and advance nextRefillAt to period 4
