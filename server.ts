@@ -4,6 +4,7 @@ import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
+import { generateGeminiImage } from "./functions/api/_shared/geminiImage.ts";
 import { createServer as createViteServer } from "vite";
 import {
   buildCloudTtsPrompt,
