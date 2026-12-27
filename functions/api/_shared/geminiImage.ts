@@ -83,9 +83,7 @@ export async function generateGeminiImage(
     try {
       const controller = new AbortController();
       timeout = setTimeout(() => controller.abort(), 45_000);
-      let response: Response;
-      try {
-        response = await fetchFn("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      const response = await fetchFn("https://generativelanguage.googleapis.com/v1beta/interactions", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -102,8 +100,7 @@ export async function generateGeminiImage(
               aspect_ratio: aspectRatio,
             },
           }),
-        });
-      }
+      });
       const rawText = await response.text();
       if (timeout) clearTimeout(timeout);
       if (!response.ok) {
