@@ -44,7 +44,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   if (!result.ok) {
     const exhausted = result.reason === "exhausted";
     return json(request, {
-      error: exhausted ? "Your video export allowance is exhausted. It refills on your 15-hour cycle." : "Video allowance verification is temporarily unavailable.",
+      error: exhausted ? "Your video export allowance is exhausted. It refills on your 10-hour cycle." : "Video allowance verification is temporarily unavailable.",
       quotaExceeded: exhausted,
       allowance: exhausted ? result.allowance : undefined,
     }, exhausted ? 429 : 503);
