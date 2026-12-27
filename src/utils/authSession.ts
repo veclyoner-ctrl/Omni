@@ -189,3 +189,43 @@ export function shouldRenderAuthModal(input: {
 }): boolean {
   return input.authReady && !input.isSignedIn && input.authOpen;
 }
+
+export const OMNI_PENDING_PROFILE_SYNC_KEY = "omni_profile_sync_pending_v1";
+
+export function markPendingProfileSync(userId: string, storage?: StorageLike | null): void {
+  const target = storage !== undefined ? storage : getDefaultStorage();
+  if (!target || !userId) return;
+  try {
+    target.setItem(
+      OMNI_PENDING_PROFILE_SYNC_KEY,
+      JSON.stringify({ userId, queuedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function hasPendingProfileSync(userId?: string | null, storage?: StorageLike | null): boolean {
+  const target = storage !== undefined ? storage : getDefaultStorage();
+  if (!target) return false;
+  try {
+    const raw = target.getItem(OMNI_PENDING_PROFILE_SYNC_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { userId?: string } | null;
+    if (!parsed?.userId) return false;
+    return userId ? parsed.userId === userId : true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearPendingProfileSync(storage?: StorageLike | null): void {
+  const target = storage !== undefined ? storage : getDefaultStorage();
+  if (!target) return;
+  try {
+    target.removeItem(OMNI_PENDING_PROFILE_SYNC_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+

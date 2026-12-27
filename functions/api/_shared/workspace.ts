@@ -1,6 +1,8 @@
 export interface OmniWorkspaceEnv {
   SUPABASE_URL?: string;
+  VITE_SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_SECRET_KEY?: string;
 }
 
 export interface OmniWorkspaceState {
@@ -18,8 +20,11 @@ type WorkspaceResult<T> =
   | { ok: false; reason: "not_configured" | "unavailable" };
 
 function getConfig(env: OmniWorkspaceEnv) {
-  const url = (env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const key = (env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const url = (env.SUPABASE_URL || env.VITE_SUPABASE_URL || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/rest\/v1$/i, "");
+  const key = (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || "").trim();
   return url && key ? { url, key } : null;
 }
 
@@ -28,6 +33,8 @@ async function callWorkspaceRpc<T>(
   name: string,
   payload: Record<string, unknown>
 ): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
       method: "POST",
@@ -37,6 +44,7 @@ async function callWorkspaceRpc<T>(
         Authorization: `Bearer ${config.key}`,
       },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
@@ -52,6 +60,8 @@ async function callWorkspaceRpc<T>(
       error: error instanceof Error ? error.name : "NETWORK_ERROR",
     });
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

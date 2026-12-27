@@ -1403,90 +1403,114 @@ async function startServer() {
       };
     }
 
-    const supabaseUrl = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    const supabaseEnv = {
+      SUPABASE_URL: process.env.SUPABASE_URL,
+      VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL,
+      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+      SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+    };
+    const supabaseConfigured = Boolean(
+      (supabaseEnv.SUPABASE_URL || supabaseEnv.VITE_SUPABASE_URL || "").trim() &&
+        (supabaseEnv.SUPABASE_SERVICE_ROLE_KEY || supabaseEnv.SUPABASE_SECRET_KEY || "").trim()
+    );
     let allowances: StoredAllowances;
+    let profileSyncPending = false;
+    let profileSyncStatus = "skipped_not_configured";
 
-    if (supabaseUrl || serviceRoleKey) {
-      if (!supabaseUrl || !serviceRoleKey) {
-        res.status(503).json({ error: "Omni profile sync is misconfigured. Please contact support." });
-        return;
-      }
+    if (supabaseConfigured) {
+      const supaUrl = (supabaseEnv.SUPABASE_URL || supabaseEnv.VITE_SUPABASE_URL || "")
+        .trim()
+        .replace(/\/+$/, "")
+        .replace(/\/rest\/v1$/i, "");
+      const serviceRoleKey = (
+        supabaseEnv.SUPABASE_SERVICE_ROLE_KEY ||
+        supabaseEnv.SUPABASE_SECRET_KEY ||
+        ""
+      ).trim();
+      let synced = false;
       try {
-        const syncResponse = await fetch(`${supabaseUrl}/rest/v1/rpc/ensure_new_user_allowances`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            apikey: serviceRoleKey,
-            Authorization: `Bearer ${serviceRoleKey}`,
-          },
-          body: JSON.stringify({
-            p_user_id: userKey,
-            p_email: cleanEmail,
-            p_name: profile.name,
-            p_avatar_url: profile.avatarUrl || null,
-          }),
-        });
-        if (!syncResponse.ok) {
-          console.error("[omni/auth] Supabase profile sync failed", { status: syncResponse.status });
-          res.status(503).json({ error: "Your Omni profile could not be synchronized. Please try again shortly." });
-          return;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        try {
+          const syncResponse = await fetch(`${supaUrl}/rest/v1/rpc/ensure_new_user_allowances`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+            },
+            body: JSON.stringify({
+              p_user_id: userKey,
+              p_email: cleanEmail,
+              p_name: profile.name,
+              p_avatar_url: profile.avatarUrl || null,
+            }),
+            signal: controller.signal,
+          });
+          if (syncResponse.ok) {
+            const raw = (await syncResponse.json().catch(() => null)) as
+              | Array<{ is_new_user?: boolean; created_at?: string }>
+              | { is_new_user?: boolean; created_at?: string }
+              | null;
+            const row = Array.isArray(raw) ? raw[0] : raw;
+            if (row?.is_new_user) isNewUser = true;
+            if (row?.created_at) {
+              const createdAt = Date.parse(row.created_at);
+              if (Number.isFinite(createdAt)) profile.createdAt = createdAt;
+            }
+            profile.profileSource = "supabase";
+            synced = true;
+            profileSyncStatus = "synced";
+          } else {
+            console.warn("[omni/auth] Supabase RPC sync non-ok, falling back to upsert", {
+              status: syncResponse.status,
+            });
+          }
+        } finally {
+          clearTimeout(timer);
         }
-        const raw = await syncResponse.json() as Array<{
-          images_remaining?: number;
-          images_limit?: number;
-          video_remaining?: number;
-          video_limit?: number;
-          chat_remaining?: number;
-          chat_limit?: number;
-          last_refill_at?: string;
-          next_refill_at?: string;
-          is_new_user?: boolean;
-          created_at?: string;
-        }> | {
-          images_remaining?: number;
-          images_limit?: number;
-          video_remaining?: number;
-          video_limit?: number;
-          chat_remaining?: number;
-          chat_limit?: number;
-          last_refill_at?: string;
-          next_refill_at?: string;
-          is_new_user?: boolean;
-          created_at?: string;
-        };
-        const row = Array.isArray(raw) ? raw[0] : raw;
-        if (!row || typeof row.images_remaining !== "number") {
-          res.status(503).json({ error: "Omni returned an incomplete profile record. Please try again shortly." });
-          return;
-        }
-        const now = Date.now();
-        const parsedLast = row.last_refill_at ? Date.parse(row.last_refill_at) : now;
-        const parsedNext = row.next_refill_at ? Date.parse(row.next_refill_at) : now + REFILL_INTERVAL_MS;
-        allowances = {
-          imagesRemaining: Math.max(0, Math.min(row.images_limit ?? ALLOWANCE_DEFAULTS.images, Math.floor(row.images_remaining))),
-          imagesLimit: row.images_limit ?? ALLOWANCE_DEFAULTS.images,
-          videoRemaining: Math.max(0, Math.min(row.video_limit ?? ALLOWANCE_DEFAULTS.video, Math.floor(row.video_remaining ?? ALLOWANCE_DEFAULTS.video))),
-          videoLimit: row.video_limit ?? ALLOWANCE_DEFAULTS.video,
-          chatRemaining: Math.max(0, Math.min(row.chat_limit ?? ALLOWANCE_DEFAULTS.chat, Math.floor(row.chat_remaining ?? ALLOWANCE_DEFAULTS.chat))),
-          chatLimit: row.chat_limit ?? ALLOWANCE_DEFAULTS.chat,
-          lastRefillAt: Number.isFinite(parsedLast) ? Math.min(parsedLast, now) : now,
-          nextRefillAt: Number.isFinite(parsedNext) ? Math.min(parsedNext, now + REFILL_INTERVAL_MS) : now + REFILL_INTERVAL_MS,
-          source: "supabase",
-        };
-        if (row.is_new_user) isNewUser = true;
-        if (row.created_at) {
-          const createdAt = Date.parse(row.created_at);
-          if (Number.isFinite(createdAt)) profile.createdAt = createdAt;
-        }
-        profile.profileSource = "supabase";
       } catch (error) {
-        console.error("[omni/auth] Supabase profile sync error", {
+        console.warn("[omni/auth] Supabase RPC sync error, falling back to upsert", {
           error: error instanceof Error ? error.name : "NETWORK_ERROR",
         });
-        res.status(503).json({ error: "Your Omni profile could not be synchronized. Please try again shortly." });
-        return;
       }
+
+      if (!synced) {
+        try {
+          const upsertResp = await fetch(`${supaUrl}/rest/v1/omni_profiles?on_conflict=user_id`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+              Prefer: "resolution=merge-duplicates,return=minimal",
+            },
+            body: JSON.stringify({
+              user_id: userKey,
+              email: cleanEmail,
+              name: profile.name,
+              avatar_url: profile.avatarUrl || null,
+              updated_at: new Date().toISOString(),
+            }),
+          });
+          if (upsertResp.ok || upsertResp.status === 409) {
+            profile.profileSource = "supabase";
+            synced = true;
+            profileSyncStatus = "synced";
+          }
+        } catch {
+          // non-blocking
+        }
+      }
+
+      if (!synced) {
+        profileSyncPending = true;
+        profileSyncStatus = "pending_retry";
+      }
+      allowances = {
+        ...ensureUserAllowances(store, userKey),
+        source: synced ? "supabase" : "local-store",
+      };
     } else {
       allowances = ensureUserAllowances(store, userKey);
     }
@@ -1501,12 +1525,14 @@ async function startServer() {
     res.json({
       profile: {
         ...profile,
-        creditSource: "local-store",
+        creditSource: "unlimited",
         isNewUser,
         allowances,
       },
       allowances,
-      creditSource: "local-store",
+      profileSyncPending,
+      profileSyncStatus,
+      creditSource: "unlimited",
       isNewUser,
       expiresAt: verified.expMs,
       projects: store.projects[userKey] ?? [],

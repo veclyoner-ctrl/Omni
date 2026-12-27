@@ -49,9 +49,12 @@ import {
   type InstallPromptResult,
 } from "./utils/pwaInstall";
 import {
+  clearPendingProfileSync,
   clearPersistedSession,
+  hasPendingProfileSync,
   isTokenUsable,
   loadPersistedSession,
+  markPendingProfileSync,
   needsTokenRefresh,
   OMNI_SESSION_STORAGE_KEY,
   OMNI_USER_STORAGE_KEY,
@@ -268,6 +271,8 @@ export default function App() {
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const pendingRequestRef = useRef<PendingRequest | null>(null);
   const serverStateAvailableRef = useRef<boolean | null>(null);
+  const latestUserRef = useRef<UserProfile | null>(initialSession?.profile ?? null);
+  const profileSyncTimerRef = useRef<number | null>(null);
 
   const [sharedSnapshot, setSharedSnapshot] = useState<ShareSnapshot | null>(null);
   const [reminders, setReminders] = useState<ReminderItem[]>(() => loadReminders());
@@ -482,6 +487,12 @@ export default function App() {
   }, []);
 
   const clearSession = () => {
+    latestUserRef.current = null;
+    if (profileSyncTimerRef.current !== null) {
+      window.clearTimeout(profileSyncTimerRef.current);
+      profileSyncTimerRef.current = null;
+    }
+    clearPendingProfileSync();
     setUser(null);
     setIdToken(null);
     setSessionExpiresAt(0);
@@ -502,10 +513,57 @@ export default function App() {
   };
 
   const persistSession = (profile: UserProfile, token: string, expiresAt: number) => {
+    latestUserRef.current = profile;
     setUser(profile);
     setIdToken(token);
     setSessionExpiresAt(expiresAt);
     savePersistedSession(profile, token, expiresAt);
+  };
+
+  const scheduleBackgroundProfileSync = (credential: string, userId: string, attempt = 0) => {
+    if (profileSyncTimerRef.current !== null) {
+      window.clearTimeout(profileSyncTimerRef.current);
+      profileSyncTimerRef.current = null;
+    }
+    const delays = [4_000, 15_000, 45_000, 120_000];
+    if (attempt >= delays.length) return;
+    profileSyncTimerRef.current = window.setTimeout(async () => {
+      profileSyncTimerRef.current = null;
+      if (!latestUserRef.current || latestUserRef.current.id !== userId) return;
+      try {
+        const resp = await fetch("/api/auth/google", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ credential }),
+        });
+        if (resp.ok) {
+          const data = await resp.json().catch(() => ({}));
+          if (data?.profile && !data?.profileSyncPending) {
+            clearPendingProfileSync();
+            const currentUser = latestUserRef.current;
+            if (currentUser && currentUser.id === userId) {
+              const updatedProfile: UserProfile = {
+                ...currentUser,
+                ...data.profile,
+                credits:
+                  typeof data.profile.credits === "number"
+                    ? data.profile.credits
+                    : currentUser.credits,
+              };
+              const nextExp =
+                typeof data.expiresAt === "number" && data.expiresAt > Date.now()
+                  ? data.expiresAt
+                  : sessionExpiresAt;
+              persistSession(updatedProfile, credential, nextExp);
+            }
+            return;
+          }
+        }
+      } catch {
+        // Silent background failure — keep signed-in session untouched
+      }
+      scheduleBackgroundProfileSync(credential, userId, attempt + 1);
+    }, delays[attempt]);
   };
 
   // Silent background Google token refresh (never wipes session, never opens login modal)
@@ -548,9 +606,17 @@ export default function App() {
   useEffect(() => {
     const restored = loadPersistedSession();
     if (restored.isSignedIn && restored.session) {
+      latestUserRef.current = restored.session.profile;
       setUser(restored.session.profile);
       setIdToken(restored.session.idToken || null);
       setSessionExpiresAt(restored.session.expiresAt);
+      if (
+        restored.hasUsableToken &&
+        restored.session.idToken &&
+        hasPendingProfileSync(restored.session.profile.id)
+      ) {
+        scheduleBackgroundProfileSync(restored.session.idToken, restored.session.profile.id, 0);
+      }
     }
     setAuthReady(true);
   }, []);
@@ -701,48 +767,80 @@ export default function App() {
   };
 
   const handleGoogleLogin = async (credential: string, isSilent = false) => {
-    const resp = await fetch("/api/auth/google", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ credential }),
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || !data?.profile) {
-      throw new Error(
-        data?.error || "Could not verify your Google account. Please try again."
-      );
+    let resp: Response | null = null;
+    let data: Record<string, unknown> = {};
+    let lastNetworkError = false;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        resp = await fetch("/api/auth/google", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ credential }),
+        });
+        data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+        if (resp.ok || (resp.status >= 400 && resp.status < 500)) {
+          break;
+        }
+      } catch {
+        lastNetworkError = true;
+      }
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 350));
+      }
     }
+
+    if (!resp || !resp.ok || !data?.profile || typeof data.profile !== "object") {
+      // Never disturb an already signed-in user during silent refresh
+      if (isSilent || latestUserRef.current) return;
+      const msg = lastNetworkError
+        ? "Could not reach Omni right now. Please check your connection and try again."
+        : typeof data?.error === "string" && !/synchronized/i.test(data.error)
+        ? data.error
+        : "Could not verify your Google account right now. Please try again.";
+      throw new Error(msg);
+    }
+
+    const rawProfile = data.profile as UserProfile & { allowances?: UserAllowances };
     const expiresAt =
       typeof data.expiresAt === "number" && data.expiresAt > Date.now()
         ? data.expiresAt
         : Date.now() + 55 * 60 * 1000;
     const incomingAllowances: UserAllowances =
-      data.allowances || data.profile.allowances
-        ? applyRefillIfDue(data.allowances || data.profile.allowances).state
-        : loadAllowances(data.profile.email);
-    saveAllowances(incomingAllowances, data.profile.email);
+      data.allowances || rawProfile.allowances
+        ? applyRefillIfDue((data.allowances || rawProfile.allowances) as UserAllowances).state
+        : loadAllowances(rawProfile.email);
+    saveAllowances(incomingAllowances, rawProfile.email);
     setAllowances(incomingAllowances);
     const profile: UserProfile = {
-      ...data.profile,
+      ...rawProfile,
       allowances: incomingAllowances,
       credits:
-        typeof data.profile.credits === "number"
-          ? data.profile.credits
+        typeof rawProfile.credits === "number"
+          ? rawProfile.credits
           : INITIAL_CREDITS,
     };
     persistSession(profile, credential, expiresAt);
     setAuthOpen(false);
     setAuthAutoPrompt(false);
+
+    if (data.profileSyncPending) {
+      markPendingProfileSync(profile.id);
+      scheduleBackgroundProfileSync(credential, profile.id, 0);
+    } else {
+      clearPendingProfileSync();
+    }
+
     if (Array.isArray(data.chats) && data.chats.length > 0) {
-      setChats(data.chats);
+      setChats(data.chats as ChatThread[]);
       saveJson(STORAGE_KEYS.chats, data.chats);
     }
     if (Array.isArray(data.projects) && data.projects.length > 0) {
-      setProjects(data.projects);
+      setProjects(data.projects as ProjectItem[]);
       saveJson(STORAGE_KEYS.projects, data.projects);
     }
     if (Array.isArray(data.library) && data.library.length > 0) {
-      setLibrary(data.library);
+      setLibrary(data.library as LibraryItem[]);
       saveJson(STORAGE_KEYS.library, data.library);
     }
     if (!isSilent) {
@@ -750,15 +848,24 @@ export default function App() {
     }
 
     // Auto-resume any pending gated request or navigation right after sign-in
+    // Pass overrideToken AND overrideUser so stale React closures never re-open login.
     const pending = pendingRequestRef.current;
     pendingRequestRef.current = null;
     if (pending) {
       if (pending.view) {
         setActiveView(pending.view);
       } else if (pending.text || (pending.attachments && pending.attachments.length > 0)) {
+        lastSendRef.current = "";
+        sendLockRef.current = false;
         window.setTimeout(() => {
-          void handleSend(pending.text || "", pending.attachments || [], credential);
-        }, 50);
+          void handleSend(
+            pending.text || "",
+            pending.attachments || [],
+            credential,
+            undefined,
+            profile
+          );
+        }, 30);
       }
     }
   };
@@ -778,7 +885,7 @@ export default function App() {
 
   const handleRequireAuth = (reason: string, pendingView?: AppView) => {
     // Once signed in, NEVER show a login modal or prompt
-    if (user) {
+    if (latestUserRef.current || user) {
       trySilentGoogleRefresh();
       return;
     }
@@ -946,13 +1053,15 @@ export default function App() {
     assistantId: string,
     imgPrompt: string,
     overrideToken?: string | null,
-    sourceAtts?: Attachment[]
+    sourceAtts?: Attachment[],
+    overrideUser?: UserProfile | null
   ) => {
     const token = overrideToken ?? getValidIdToken();
+    const effectiveUser = overrideUser ?? latestUserRef.current ?? user;
     const sourceImageAtt = sourceAtts?.find(
       (a) => a.type === "image" && typeof a.dataUrl === "string" && a.dataUrl.startsWith("data:image/")
     );
-    if (!user) {
+    if (!effectiveUser) {
       pendingRequestRef.current = { text: imgPrompt, attachments: sourceAtts || [] };
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
@@ -1031,7 +1140,7 @@ export default function App() {
       }
 
       if (resp.status === 401 || data?.loginRequired) {
-        if (user) {
+        if (effectiveUser) {
           trySilentGoogleRefresh();
           updateAssistantMessage(chatId, assistantId, (m) => ({
             ...m,
@@ -1083,8 +1192,8 @@ export default function App() {
         }));
         return;
       }
-      if (typeof data.credits === "number" && sessionExpiresAt > Date.now()) {
-        const updatedUser = { ...user, credits: data.credits };
+      if (typeof data.credits === "number" && effectiveUser && sessionExpiresAt > Date.now()) {
+        const updatedUser = { ...effectiveUser, credits: data.credits };
         persistSession(updatedUser, token, sessionExpiresAt);
       }
       updateAssistantMessage(chatId, assistantId, (m) => ({
@@ -1119,15 +1228,17 @@ export default function App() {
     overrideText?: string,
     overrideAtts?: Attachment[],
     overrideToken?: string | null,
-    baseMessagesOverride?: ChatMessage[]
+    baseMessagesOverride?: ChatMessage[],
+    overrideUser?: UserProfile | null
   ) => {
+    const effectiveUser = overrideUser ?? latestUserRef.current ?? user;
     const text = (overrideText ?? input).trim();
     const sentAtts = overrideAtts ?? attachments;
     const sentCharts = overrideAtts ? [] : pendingCharts;
     setInput("");
     setAttachments([]);
     setPendingCharts([]);
-    if ((!text && sentAtts.length === 0) || isStreaming || sendLockRef.current) { if (text && !overrideText) setInput(text); return; } const sendKey = text + "|" + sentAtts.length; if (lastSendRef.current === sendKey && Date.now() - ((window as any).__omniLastSendAt || 0) < 1500) return; lastSendRef.current = sendKey; (window as any).__omniLastSendAt = Date.now(); sendLockRef.current = true;
+    if ((!text && sentAtts.length === 0) || isStreaming || sendLockRef.current) { if (text && !overrideText) setInput(text); return; } const sendKey = text + "|" + sentAtts.length; if (!overrideToken && lastSendRef.current === sendKey && Date.now() - ((window as any).__omniLastSendAt || 0) < 1500) return; lastSendRef.current = sendKey; (window as any).__omniLastSendAt = Date.now(); sendLockRef.current = true;
 
     setActiveView("chat");
 
@@ -1396,11 +1507,11 @@ export default function App() {
     // Explicit negation / explain-only ("explain in order", "do not make video", "sirf samjhao") overrides media routing!
     const explainOnly = isMediaNegationOrExplainOnly(text);
     const activeAuthToken = overrideToken ?? getValidIdToken();
-    const isAuthenticated = Boolean(user && activeAuthToken);
+    const isAuthenticated = Boolean(effectiveUser && activeAuthToken);
     const isVideoGenerationQuery = !explainOnly && isVideoGenerationIntent(text);
     if (isVideoGenerationQuery) {
       if (!isAuthenticated) {
-        if (user) {
+        if (effectiveUser) {
           trySilentGoogleRefresh();
           updateAssistantMessage(chatId, assistantId, (m) => ({
             ...m,
@@ -1437,7 +1548,7 @@ export default function App() {
         isClientVideoIntent(text, hasVideoAtt));
     if (isVideoEditQuery) {
       if (!isAuthenticated) {
-        if (user) {
+        if (effectiveUser) {
           trySilentGoogleRefresh();
           updateAssistantMessage(chatId, assistantId, (m) => ({
             ...m,
@@ -1623,7 +1734,7 @@ export default function App() {
           onLoginRequired: (ev) => {
             cancelScheduledDelta();
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
-            if (user) {
+            if (effectiveUser) {
               // Never clear stored session or open login modal once signed in — refresh silently
               trySilentGoogleRefresh();
               updateAssistantMessage(chatId, assistantId, (m) => ({
@@ -1696,7 +1807,7 @@ export default function App() {
           onTriggerImage: async (imgPrompt) => {
             cancelScheduledDelta();
             pendingRequestRef.current = { text, attachments: sentAtts };
-            await triggerInlineImage(chatId, assistantId, imgPrompt, activeToken, sentAtts);
+            await triggerInlineImage(chatId, assistantId, imgPrompt, activeToken, sentAtts, effectiveUser);
           },
           onQuotaExceeded: (_ev) => {
             cancelScheduledDelta();

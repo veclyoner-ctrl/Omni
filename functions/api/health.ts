@@ -4,6 +4,10 @@ interface Env {
   GEMINI_API_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
+  SUPABASE_URL?: string;
+  VITE_SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_SECRET_KEY?: string;
 }
 
 interface EventContext {
@@ -49,6 +53,11 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
   const hasKey = Boolean(
     (env?.GEMINI_API_KEY || (typeof process !== "undefined" && process.env?.GEMINI_API_KEY) || "").trim()
   );
+  const supaUrl = (env?.SUPABASE_URL || env?.VITE_SUPABASE_URL || "").trim();
+  const supaKey = (env?.SUPABASE_SERVICE_ROLE_KEY || env?.SUPABASE_SECRET_KEY || "").trim();
+  const supabaseStatus =
+    supaUrl && supaKey ? "configured" : supaUrl || supaKey ? "partial" : "not-configured";
+  const supabaseUrlValid = supaUrl ? /^https:\/\/[^\s]+/i.test(supaUrl) : false;
 
   const payload = {
     ok: true,
@@ -60,6 +69,9 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
       imageModels: PUBLIC_IMAGE_MODELS,
       models: PUBLIC_MODELS,
       googleAuth: Boolean(env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID) ? "configured" : "not-configured",
+      profileSyncMode: "non-blocking",
+      supabaseSync: supabaseStatus,
+      supabaseUrlValid,
     },
   };
 
