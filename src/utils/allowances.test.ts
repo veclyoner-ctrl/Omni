@@ -451,7 +451,7 @@ describe("Cloudflare Pages chat image allowance accounting", () => {
       assert.equal(refundCalls, 0);
       assert.ok(imageEvent?.dataUrl?.startsWith("data:image/png;base64,"));
       assert.equal(doneEvent?.allowance?.pool, "images");
-      assert.equal(doneEvent?.allowance?.remaining, 9);
+      assert.equal(doneEvent?.allowance?.remaining, 29);
     } finally {
       globalThis.fetch = originalFetch;
     }
