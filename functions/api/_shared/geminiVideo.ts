@@ -29,6 +29,8 @@ interface GeminiInteraction {
   status?: string;
   steps?: Array<{ type?: string; content?: VideoBlock[] }>;
   output_video?: VideoBlock;
+  errors?: Array<{ code?: string; message?: string }>;
+  error?: { code?: string; message?: string };
 }
 
 function json(body: Record<string, unknown>, status = 200): Response {
@@ -120,6 +122,22 @@ function extractVideo(interaction: GeminiInteraction): { data: string; mimeType:
     }
   }
   return null;
+}
+
+function interactionFailureMessage(interaction: GeminiInteraction): string {
+  const detail = [
+    ...(interaction.errors || []),
+    ...(interaction.error ? [interaction.error] : []),
+  ].map((item) => [item.code, item.message].filter(Boolean).join(": ")).filter(Boolean).join("; ");
+  if (/safety|blocked|prohibited_content|content.?filter/i.test(detail)) {
+    return "Gemini safety filters blocked this video request. Rephrase the prompt or remove the flagged detail. Your Omni video credit has been returned.";
+  }
+  if (/resource_exhausted|quota|rate.?limit/i.test(detail)) {
+    return "Gemini video service quota is temporarily full. Your Omni video credit has been returned; please try again later.";
+  }
+  return detail
+    ? "Gemini could not complete this video: " + detail.slice(0, 220) + ". Your Omni video credit has been returned."
+    : "Gemini could not complete this video. Your Omni video credit has been returned.";
 }
 
 function providerErrorMessage(status: number, raw: string): { message: string; providerQuotaLimited: boolean } {
@@ -243,7 +261,7 @@ export async function handleGeminiVideoRequest(
     }
     if (status === "failed" || status === "cancelled" || status === "canceled" || status === "expired") {
       await refundReservation(env, userId, job.reservationKey, supabaseFetchFn);
-      return json({ error: "Gemini could not complete this video. Your Omni video credit has been returned.", failed: true }, 502);
+      return json({ error: interactionFailureMessage(interaction), failed: true }, 502);
     }
     return json({ status: "in_progress" });
   }
@@ -341,7 +359,7 @@ export async function handleGeminiVideoRequest(
 
   if (!interaction.id || status === "failed" || status === "cancelled" || status === "canceled") {
     await refundReservation(env, userId, reserved.reservation.idempotencyKey, supabaseFetchFn);
-    return json({ error: "Gemini could not start this video generation. Your Omni video credit has been returned." }, 502);
+    return json({ error: interaction.status ? interactionFailureMessage(interaction) : "Gemini could not start this video generation. Your Omni video credit has been returned." }, 502);
   }
 
   const jobToken = await signJobToken({
