@@ -4,7 +4,7 @@ import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
-import { generateGeminiImage } from "./functions/api/_shared/geminiImage.ts";
+import { generateGeminiImage, PUBLIC_IMAGE_MODELS } from "./functions/api/_shared/geminiImage.ts";
 import { createServer as createViteServer } from "vite";
 import {
   buildCloudTtsPrompt,
@@ -3073,6 +3073,8 @@ async function startServer() {
       time: Date.now(),
       checks: {
         chat: hasKey ? "configured" : "not-configured",
+        imageGeneration: hasKey ? "configured" : "not-configured",
+        imageModels: PUBLIC_IMAGE_MODELS,
         models: [
           "gemini-flash-lite-latest",
           "gemini-3.5-flash-lite",
