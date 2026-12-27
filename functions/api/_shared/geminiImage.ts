@@ -79,9 +79,10 @@ export async function generateGeminiImage(
   let lastRetryAfterHeader: string | null = null;
 
   for (const model of PUBLIC_IMAGE_MODELS) {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 45_000);
+      timeout = setTimeout(() => controller.abort(), 45_000);
       let response: Response;
       try {
         response = await fetchFn("https://generativelanguage.googleapis.com/v1beta/interactions", {
@@ -102,10 +103,9 @@ export async function generateGeminiImage(
             },
           }),
         });
-      } finally {
-        clearTimeout(timeout);
       }
       const rawText = await response.text();
+      if (timeout) clearTimeout(timeout);
       if (!response.ok) {
         lastStatus = response.status;
         lastRawText = rawText;
@@ -140,6 +140,7 @@ export async function generateGeminiImage(
       lastErrorStatus = "NO_IMAGE_OUTPUT";
       lastRawText = rawText;
     } catch (error) {
+      if (timeout) clearTimeout(timeout);
       lastStatus = error instanceof Error && error.name === "AbortError" ? 504 : 0;
       lastErrorStatus = error instanceof Error && error.name === "AbortError"
         ? "IMAGE_GENERATION_TIMEOUT"
