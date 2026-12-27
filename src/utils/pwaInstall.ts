@@ -1,4 +1,5 @@
 export const OMNI_INSTALLED_STORAGE_KEY = "omniInstalled";
+export const OMNI_INSTALL_BANNER_DISMISSED_KEY = "omni_install_banner_dismissed_v1";
 
 export interface InstallVisibilityState {
   isInstalled: boolean;
@@ -76,6 +77,43 @@ export function shouldShowTopInstallButton(state: InstallVisibilityState): boole
  */
 export function shouldShowInstallOption(state: InstallVisibilityState): boolean {
   return !state.isInstalled;
+}
+
+export function isInstallBannerDismissed(storage?: StorageReadLike | null): boolean {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== "undefined"
+        ? window.localStorage
+        : null;
+  if (!target) return false;
+  try {
+    return target.getItem(OMNI_INSTALL_BANNER_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function dismissInstallBanner(storage?: StorageWriteLike | null): void {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== "undefined"
+        ? window.localStorage
+        : null;
+  if (!target) return;
+  try {
+    target.setItem(OMNI_INSTALL_BANNER_DISMISSED_KEY, "1");
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function shouldShowInstallBanner(input: {
+  isInstalled: boolean;
+  dismissed: boolean;
+}): boolean {
+  return !input.isInstalled && !input.dismissed;
 }
 
 export function getInstallActionLabel(
@@ -177,6 +215,18 @@ export function getManualInstallInstructions(
           : detectPreviewIframe()
             ? "preview_iframe"
             : "browser";
+
+  if (detectedEnv === "ios_safari") {
+    return {
+      title: "Add to Home Screen",
+      line: getConciseInstallFallbackLine("ios_safari"),
+      steps: [
+        "Tap the Share icon at the bottom of Safari.",
+        "Scroll down and tap \"Add to Home Screen\".",
+        "Tap \"Add\" in the top-right corner to finish.",
+      ],
+    };
+  }
 
   const line = getConciseInstallFallbackLine(detectedEnv);
   return {

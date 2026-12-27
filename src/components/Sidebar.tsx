@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   SquarePen,
   Image as ImageIcon,
@@ -11,11 +11,9 @@ import {
   PanelLeftClose,
   Settings,
   LogIn,
-  LogOut,
   Download,
 } from "lucide-react";
 import type { AppView, ChatThread, ProjectItem, UserAllowances, UserProfile } from "../types";
-import { formatAllowanceSummary } from "../utils/allowances";
 import { shouldShowInstallOption } from "../utils/pwaInstall";
 import { OmniLogo } from "./OmniLogo";
 
@@ -38,7 +36,6 @@ interface SidebarProps {
   onInstallOrUninstall?: () => void;
   onOpenAuth: () => void;
   onOpenSettings: () => void;
-  onLogoutRequest: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   collapsed: boolean;
@@ -59,12 +56,10 @@ export function Sidebar({
   activeProjectId,
   onSelectProject,
   user,
-  allowances = null,
   isInstalled = false,
   onInstallOrUninstall,
   onOpenAuth,
   onOpenSettings,
-  onLogoutRequest,
   mobileOpen,
   onCloseMobile,
   collapsed,
@@ -72,26 +67,14 @@ export function Sidebar({
 }: SidebarProps) {
   const [addingProject, setAddingProject] = useState(false);
   const [projectName, setProjectName] = useState("");
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
   const showInstallOption =
     Boolean(onInstallOrUninstall) &&
     shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) });
-  const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setAvatarBroken(false);
   }, [user?.avatarUrl]);
-
-  useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
-        setProfileMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, []);
 
   const safeAvatarUrl =
     user?.avatarUrl && /^https:\/\//i.test(user.avatarUrl) && !avatarBroken
@@ -319,134 +302,79 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Bottom Profile (shows real Google avatar, name/email, popover menu with Logout) */}
-      <div className="p-2.5 border-t border-zinc-200/80 dark:border-zinc-800/80 shrink-0 relative" ref={profileMenuRef}>
+      {/* Bottom Install + Profile/Settings (no Logout in sidebar; tapping profile opens Settings directly) */}
+      <div className="p-2.5 border-t border-zinc-200/80 dark:border-zinc-800/80 shrink-0 space-y-1">
+        {showInstallOption && onInstallOrUninstall && (
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobile();
+              onInstallOrUninstall();
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50/80 dark:bg-blue-950/40 hover:bg-blue-100/80 dark:hover:bg-blue-950/70 transition-colors cursor-pointer"
+          >
+            <Download className="w-4 h-4 shrink-0" />
+            <span>Install Omni</span>
+          </button>
+        )}
+
         {user ? (
-          <>
-            {profileMenuOpen && (
-              <div className="absolute bottom-full left-2.5 right-2.5 mb-2 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl py-1.5 z-40 animate-omni-in">
-                <div className="px-3.5 py-2 border-b border-zinc-100 dark:border-zinc-800">
-                  <div className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100 truncate">
-                    {user.name}
-                  </div>
-                  <div className="text-[11.5px] text-zinc-500 dark:text-zinc-400 truncate">
-                    {user.email}
-                  </div>
-                  <div className="text-[11px] font-medium text-blue-600 dark:text-blue-400 tabular-nums mt-1.5 leading-snug">
-                    {allowances
-                      ? formatAllowanceSummary(allowances)
-                      : `${(user.credits ?? 0).toLocaleString()} credits available`}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileMenuOpen(false);
-                    onOpenSettings();
-                    onCloseMobile();
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                >
-                  <Settings className="w-4 h-4 text-zinc-500" />
-                  <span>Settings</span>
-                </button>
-                {showInstallOption && onInstallOrUninstall && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      onCloseMobile();
-                      onInstallOrUninstall();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                  >
-                    <Download className="w-4 h-4 text-zinc-500" />
-                    <span>Install Omni</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileMenuOpen(false);
-                    onCloseMobile();
-                    onLogoutRequest();
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Log out</span>
-                </button>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSettings();
+              onCloseMobile();
+            }}
+            aria-label="Open Settings"
+            className="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors text-left cursor-pointer"
+          >
+            {safeAvatarUrl ? (
+              <img
+                src={safeAvatarUrl}
+                alt={user.name}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarBroken(true)}
+                className="w-8 h-8 rounded-full object-cover shrink-0 border border-zinc-200 dark:border-zinc-700"
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-full bg-blue-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                {(user.name || user.email).charAt(0).toUpperCase()}
               </div>
             )}
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                {user.name}
+              </div>
+              <div className="text-[11.5px] text-zinc-500 dark:text-zinc-400 truncate">
+                {user.email}
+              </div>
+            </div>
+            <Settings className="w-4 h-4 text-zinc-400 shrink-0" />
+          </button>
+        ) : (
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setProfileMenuOpen((v) => !v)}
-              aria-expanded={profileMenuOpen}
-              className="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors text-left cursor-pointer"
+              onClick={() => {
+                onOpenAuth();
+                onCloseMobile();
+              }}
+              className="flex-1 flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
             >
-              {safeAvatarUrl ? (
-                <img
-                  src={safeAvatarUrl}
-                  alt={user.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarBroken(true)}
-                  className="w-8 h-8 rounded-full object-cover shrink-0 border border-zinc-200 dark:border-zinc-700"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-blue-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                  {(user.name || user.email).charAt(0).toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100 truncate">
-                  {user.name}
-                </div>
-                <div className="text-[11.5px] text-zinc-500 dark:text-zinc-400 truncate">
-                  {user.email}
-                </div>
-              </div>
-              <Settings className="w-4 h-4 text-zinc-400 shrink-0" />
+              <LogIn className="w-4 h-4 text-zinc-500" />
+              <span>Login</span>
             </button>
-          </>
-        ) : (
-          <div className="space-y-1">
-            {showInstallOption && onInstallOrUninstall && (
-              <button
-                type="button"
-                onClick={() => {
-                  onCloseMobile();
-                  onInstallOrUninstall();
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <Download className="w-4 h-4 text-zinc-500" />
-                <span>Install Omni</span>
-              </button>
-            )}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenAuth();
-                  onCloseMobile();
-                }}
-                className="flex-1 flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <LogIn className="w-4 h-4 text-zinc-500" />
-                <span>Login</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenSettings();
-                  onCloseMobile();
-                }}
-                aria-label="Open settings"
-                className="p-2 rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSettings();
+                onCloseMobile();
+              }}
+              aria-label="Open settings"
+              className="p-2 rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
           </div>
         )}
       </div>

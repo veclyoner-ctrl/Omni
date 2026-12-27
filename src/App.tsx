@@ -4,8 +4,6 @@ import {
   SquarePen,
   MoreVertical,
   Share2,
-  LogIn,
-  LogOut,
   Check,
   Bell,
   X,
@@ -42,11 +40,25 @@ import { VoiceCallModal } from "./components/VoiceCallModal";
 import { GoogleGIcon, OmniLogo } from "./components/OmniLogo";
 import { speakOmniText } from "./utils/tts";
 import {
+  dismissInstallBanner,
+  isInstallBannerDismissed,
   pwaInstallStore,
+  shouldShowInstallBanner,
   shouldShowInstallOption,
   shouldShowTopInstallButton,
   type InstallPromptResult,
 } from "./utils/pwaInstall";
+import {
+  clearPersistedSession,
+  isTokenUsable,
+  loadPersistedSession,
+  needsTokenRefresh,
+  OMNI_SESSION_STORAGE_KEY,
+  OMNI_USER_STORAGE_KEY,
+  savePersistedSession,
+  shouldRenderAuthModal,
+  type StoredAuthSession,
+} from "./utils/authSession";
 import {
   advanceReminderDueAt,
   buildReminderConfirmation,
@@ -117,12 +129,6 @@ import { detectAnswerTruncation } from "./utils/answerCompleteness";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
-interface StoredSession {
-  profile: UserProfile;
-  idToken: string;
-  expiresAt: number;
-}
-
 interface PendingRequest {
   text?: string;
   attachments?: Attachment[];
@@ -130,8 +136,8 @@ interface PendingRequest {
 }
 
 const STORAGE_KEYS = {
-  user: "omni_user_v1",
-  session: "omni_session_v1",
+  user: OMNI_USER_STORAGE_KEY,
+  session: OMNI_SESSION_STORAGE_KEY,
   chats: "omni_chats_v1",
   projects: "omni_projects_v1",
   library: "omni_library_v1",
@@ -173,26 +179,10 @@ function TwoLineMenuIcon({ className = "w-5 h-5" }: { className?: string }) {
   );
 }
 
-function loadValidSession(): StoredSession | null {
-  try {
-    const s = loadJson<StoredSession | null>(STORAGE_KEYS.session, null);
-    if (!s || !s.profile || !s.idToken || typeof s.expiresAt !== "number") {
-      return null;
-    }
-    if (s.expiresAt <= Date.now()) {
-      localStorage.removeItem(STORAGE_KEYS.session);
-      localStorage.removeItem(STORAGE_KEYS.user);
-      return null;
-    }
-    return s;
-  } catch {
-    return null;
-  }
-}
-
 export default function App() {
   const sendLockRef = useRef(false);
   const lastSendRef = useRef("");
+  const silentRefreshInFlightRef = useRef(false);
   const pwaState = useSyncExternalStore(
     pwaInstallStore.subscribe,
     pwaInstallStore.getSnapshot,
@@ -200,6 +190,9 @@ export default function App() {
   );
   const isInstalled = pwaState.isInstalled;
   const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [installBannerDismissed, setInstallBannerDismissed] = useState<boolean>(() =>
+    isInstallBannerDismissed()
+  );
 
   const openInstallSheet = () => {
     pwaInstallStore.prepareSheet();
@@ -214,12 +207,21 @@ export default function App() {
     if (isInstalled) return;
     openInstallSheet();
   };
-  const initialSession = loadValidSession();
+
+  const handleDismissInstallBanner = () => {
+    dismissInstallBanner();
+    setInstallBannerDismissed(true);
+  };
+
+  // Restore persisted session BEFORE rendering any login UI (never clears storage on expiry)
+  const [authReady, setAuthReady] = useState(false);
+  const [initialRestored] = useState(() => loadPersistedSession());
+  const initialSession: StoredAuthSession | null = initialRestored.session;
   const [user, setUser] = useState<UserProfile | null>(
     () => initialSession?.profile ?? null
   );
   const [idToken, setIdToken] = useState<string | null>(
-    () => initialSession?.idToken ?? null
+    () => (initialSession?.idToken ? initialSession.idToken : null)
   );
   const [sessionExpiresAt, setSessionExpiresAt] = useState<number>(
     () => initialSession?.expiresAt ?? 0
@@ -261,7 +263,6 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authAutoPrompt, setAuthAutoPrompt] = useState(false);
   const [authReason, setAuthReason] = useState<string | undefined>(undefined);
-  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const pendingRequestRef = useRef<PendingRequest | null>(null);
   const serverStateAvailableRef = useRef<boolean | null>(null);
@@ -493,20 +494,12 @@ export default function App() {
     setUser(null);
     setIdToken(null);
     setSessionExpiresAt(0);
-    localStorage.removeItem(STORAGE_KEYS.session);
-    localStorage.removeItem(STORAGE_KEYS.user);
+    clearPersistedSession();
   };
 
+  // Pure check: never wipes storage or pops up a login modal on expiry
   const getValidIdToken = (): string | null => {
-    if (!idToken || !sessionExpiresAt) return null;
-    if (sessionExpiresAt <= Date.now()) {
-      clearSession();
-      setAuthReason("Your Google session needs renewal. Omni is trying to reconnect your Google account.");
-      setAuthAutoPrompt(true);
-      setAuthOpen(true);
-      return null;
-    }
-    return idToken;
+    return isTokenUsable(idToken, sessionExpiresAt) ? idToken : null;
   };
 
   const buildAuthHeaders = (includeJson = false): Record<string, string> => {
@@ -521,31 +514,87 @@ export default function App() {
     setUser(profile);
     setIdToken(token);
     setSessionExpiresAt(expiresAt);
-    saveJson(STORAGE_KEYS.session, { profile, idToken: token, expiresAt });
-    saveJson(STORAGE_KEYS.user, profile);
+    savePersistedSession(profile, token, expiresAt);
   };
 
-  // Auto-expire session cleanly when Google ID token expires
-  useEffect(() => {
-    if (!sessionExpiresAt) return;
-    const msLeft = sessionExpiresAt - Date.now();
-    if (msLeft <= 0) {
-      clearSession();
-      return;
+  // Silent background Google token refresh (never wipes session, never opens login modal)
+  const trySilentGoogleRefresh = () => {
+    if (silentRefreshInFlightRef.current || !user) return;
+    const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
+    if (!googleClientId) return;
+    const gsi = window.google?.accounts?.id;
+    if (!gsi) return;
+
+    silentRefreshInFlightRef.current = true;
+    try {
+      gsi.initialize({
+        client_id: googleClientId,
+        auto_select: true,
+        cancel_on_tap_outside: true,
+        context: "use",
+        callback: async (response: { credential?: string }) => {
+          try {
+            if (response?.credential) {
+              await handleGoogleLogin(response.credential, true);
+            }
+          } catch {
+            // Transient refresh error — keep existing persisted session intact
+          } finally {
+            silentRefreshInFlightRef.current = false;
+          }
+        },
+      });
+      gsi.prompt?.();
+      window.setTimeout(() => {
+        silentRefreshInFlightRef.current = false;
+      }, 6000);
+    } catch {
+      silentRefreshInFlightRef.current = false;
     }
-    const timer = window.setTimeout(() => {
-      clearSession();
-      setAuthReason("Your Google session needs renewal. Omni is trying to reconnect your Google account.");
-      setAuthAutoPrompt(true);
-      setAuthOpen(true);
-      showToast("Reconnecting your Google session…");
-    }, Math.min(msLeft, 2147483647));
+  };
+
+  // Complete boot session restoration before rendering any login UI
+  useEffect(() => {
+    const restored = loadPersistedSession();
+    if (restored.isSignedIn && restored.session) {
+      setUser(restored.session.profile);
+      setIdToken(restored.session.idToken || null);
+      setSessionExpiresAt(restored.session.expiresAt);
+    }
+    setAuthReady(true);
+  }, []);
+
+  // Silently refresh Google ID token before/after expiry or when returning to tab
+  useEffect(() => {
+    if (!user) return;
+    if (needsTokenRefresh(sessionExpiresAt)) {
+      const retryId = window.setTimeout(() => trySilentGoogleRefresh(), 1200);
+      return () => window.clearTimeout(retryId);
+    }
+    const msUntilRefresh = Math.max(5_000, sessionExpiresAt - Date.now() - 4 * 60 * 1000);
+    const timer = window.setTimeout(
+      () => trySilentGoogleRefresh(),
+      Math.min(msUntilRefresh, 2147483647)
+    );
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionExpiresAt]);
+  }, [user?.id, sessionExpiresAt]);
+
+  useEffect(() => {
+    if (!user) return;
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && needsTokenRefresh(sessionExpiresAt)) {
+        trySilentGoogleRefresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, sessionExpiresAt]);
 
   // Hydrate server-persisted workspace state on mount / verified user switch
   useEffect(() => {
+    if (!authReady) return;
     const token = getValidIdToken();
     const headers: Record<string, string> = token
       ? { Authorization: `Bearer ${token}` }
@@ -591,7 +640,7 @@ export default function App() {
         serverStateAvailableRef.current = false;
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, idToken]);
+  }, [authReady, user?.id, idToken]);
 
   // Close three-dot menu on outside click
   useEffect(() => {
@@ -660,7 +709,7 @@ export default function App() {
     });
   };
 
-  const handleGoogleLogin = async (credential: string) => {
+  const handleGoogleLogin = async (credential: string, isSilent = false) => {
     const resp = await fetch("/api/auth/google", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -691,6 +740,8 @@ export default function App() {
           : INITIAL_CREDITS,
     };
     persistSession(profile, credential, expiresAt);
+    setAuthOpen(false);
+    setAuthAutoPrompt(false);
     if (Array.isArray(data.chats) && data.chats.length > 0) {
       setChats(data.chats);
       saveJson(STORAGE_KEYS.chats, data.chats);
@@ -703,7 +754,9 @@ export default function App() {
       setLibrary(data.library);
       saveJson(STORAGE_KEYS.library, data.library);
     }
-    showToast(`Welcome, ${profile.name}`);
+    if (!isSilent) {
+      showToast(`Welcome, ${profile.name}`);
+    }
 
     // Auto-resume any pending gated request or navigation right after sign-in
     const pending = pendingRequestRef.current;
@@ -733,6 +786,11 @@ export default function App() {
   };
 
   const handleRequireAuth = (reason: string, pendingView?: AppView) => {
+    // Once signed in, NEVER show a login modal or prompt
+    if (user) {
+      trySilentGoogleRefresh();
+      return;
+    }
     if (pendingView) {
       pendingRequestRef.current = { view: pendingView };
     }
@@ -742,7 +800,7 @@ export default function App() {
 
   const handleNavigate = (view: AppView) => {
     const gated: AppView[] = ["images", "library", "plugins", "tools"];
-    if (gated.includes(view) && (!user || !getValidIdToken())) {
+    if (gated.includes(view) && !user) {
       const labelMap: Record<string, string> = {
         images: "create or edit images",
         library: "access your Library",
@@ -899,7 +957,7 @@ export default function App() {
     overrideToken?: string | null
   ) => {
     const token = overrideToken ?? getValidIdToken();
-    if (!user || !token) {
+    if (!user) {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
@@ -909,6 +967,18 @@ export default function App() {
         showNextStepLine: false,
       }));
       handleRequireAuth("Please log in with Google first, and I will create that right away.");
+      return;
+    }
+    if (!token) {
+      trySilentGoogleRefresh();
+      updateAssistantMessage(chatId, assistantId, (m) => ({
+        ...m,
+        statusText: undefined,
+        content: "Refreshing your secure session — please tap Retry in Omni in a moment.",
+        retryImagePrompt: imgPrompt,
+        retryKind: "image",
+        showNextStepLine: false,
+      }));
       return;
     }
 
@@ -976,6 +1046,18 @@ export default function App() {
       }
 
       if (resp.status === 401 || data?.loginRequired) {
+        if (user) {
+          trySilentGoogleRefresh();
+          updateAssistantMessage(chatId, assistantId, (m) => ({
+            ...m,
+            statusText: undefined,
+            content: "Refreshing your secure session — please tap Retry in Omni in a moment.",
+            retryImagePrompt: imgPrompt,
+            retryKind: "image",
+            showNextStepLine: false,
+          }));
+          return;
+        }
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
@@ -1551,13 +1633,23 @@ export default function App() {
           onLoginRequired: (ev) => {
             cancelScheduledDelta();
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
+            if (user) {
+              // Never clear stored session or open login modal once signed in — refresh silently
+              trySilentGoogleRefresh();
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                statusText: undefined,
+                content: "Refreshing your secure session — please try again in a moment.",
+                retryImagePrompt: isImgIntentNow ? text : undefined,
+                retryKind: isImgIntentNow ? "image" : undefined,
+                showNextStepLine: false,
+              }));
+              return;
+            }
             const msgText =
               ev.message ||
               "Please sign in with Google to use this feature. Plain text chat stays free anytime.";
             pendingRequestRef.current = { text, attachments: sentAtts };
-            if (activeToken && getValidIdToken() === activeToken && !overrideToken) {
-              clearSession();
-            }
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
@@ -2043,6 +2135,18 @@ export default function App() {
 
   const isEmptyHome = activeView === "chat" && (!activeChat || activeChat.messages.length === 0);
 
+  if (!authReady) {
+    return (
+      <div
+        className="h-[100dvh] w-full flex flex-col items-center justify-center omni-theme-bg text-zinc-900 dark:text-zinc-100"
+        aria-busy="true"
+        aria-label="Loading Omni"
+      >
+        <OmniLogo className="w-10 h-10 animate-pulse" />
+      </div>
+    );
+  }
+
   return (
     <div className="h-[100dvh] w-full flex overflow-hidden omni-theme-bg text-zinc-900 dark:text-zinc-100">
       {/* Left Sidebar (Desktop persistent + Mobile drawer) */}
@@ -2071,11 +2175,14 @@ export default function App() {
             : undefined
         }
         onOpenAuth={() => {
+          if (user) {
+            setActiveView("settings");
+            return;
+          }
           setAuthReason(undefined);
           setAuthOpen(true);
         }}
         onOpenSettings={() => setActiveView("settings")}
-        onLogoutRequest={() => setLogoutConfirmOpen(true)}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
         collapsed={sidebarCollapsed}
@@ -2176,37 +2283,40 @@ export default function App() {
                     )}
                     <span>Share link</span>
                   </button>
-                  {user ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDotsOpen(false);
-                        setLogoutConfirmOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                    >
-                      <LogOut className="w-4 h-4" />
-                      <span>Logout</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDotsOpen(false);
-                        setAuthReason(undefined);
-                        setAuthOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                    >
-                      <LogIn className="w-4 h-4 text-zinc-500" />
-                      <span>Login</span>
-                    </button>
-                  )}
                 </div>
               )}
             </div>
           </div>
         </header>
+
+        {/* Single dismissible install banner (hidden when installed or dismissed) */}
+        {shouldShowInstallBanner({ isInstalled, dismissed: installBannerDismissed }) && (
+          <div className="mx-3 sm:mx-4 mb-1.5 flex items-center justify-between gap-3 rounded-xl border border-blue-200/70 dark:border-blue-900/60 bg-blue-50/75 dark:bg-blue-950/35 px-3.5 py-2 text-xs sm:text-sm animate-omni-in shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Download className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="text-zinc-800 dark:text-zinc-200 truncate">
+                Install Omni for faster launch &amp; full-screen access
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={openInstallSheet}
+                className="px-3 py-1 rounded-full text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Install Omni
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissInstallBanner}
+                aria-label="Dismiss install banner"
+                className="p-1 rounded-lg text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-blue-100/70 dark:hover:bg-blue-900/40 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Active View Content */}
         <div className="flex-1 min-h-0 flex flex-col">
@@ -2241,7 +2351,7 @@ export default function App() {
                       setAttachments((p) => p.filter((x) => x.id !== id))
                     }
                     onFileError={(msg) => showToast(msg)}
-                    isLoggedIn={Boolean(user && idToken)}
+                    isLoggedIn={Boolean(user)}
                     onRequireAuth={(reason) => handleRequireAuth(reason)}
                     imageLimit={imageLimit}
                     onImageLimitExpired={handleImageLimitExpired}
@@ -2281,7 +2391,7 @@ export default function App() {
                     setAttachments((p) => p.filter((x) => x.id !== id))
                   }
                   onFileError={(msg) => showToast(msg)}
-                  isLoggedIn={Boolean(user && idToken)}
+                  isLoggedIn={Boolean(user)}
                   onRequireAuth={(reason) => handleRequireAuth(reason)}
                   imageLimit={imageLimit}
                   onImageLimitExpired={handleImageLimitExpired}
@@ -2320,6 +2430,7 @@ export default function App() {
                     setActiveView("tools");
                   }}
                   isStreaming={isStreaming}
+                  isSignedIn={Boolean(user)}
                   voiceLang={settings.voiceLang}
                   voiceType={settings.voiceType || "default"}
                   voiceRate={settings.voiceRate ?? DEFAULT_SETTINGS.voiceRate}
@@ -2351,7 +2462,7 @@ export default function App() {
                     setAttachments((p) => p.filter((x) => x.id !== id))
                   }
                   onFileError={(msg) => showToast(msg)}
-                  isLoggedIn={Boolean(user && idToken)}
+                  isLoggedIn={Boolean(user)}
                   onRequireAuth={(reason) => handleRequireAuth(reason)}
                   imageLimit={imageLimit}
                   onImageLimitExpired={handleImageLimitExpired}
@@ -2399,7 +2510,7 @@ export default function App() {
           )}
 
           {activeView === "plugins" &&
-            (user && idToken ? (
+            (user ? (
               <PluginsView
                 verifiedPlugins={[]}
                 onOpenBrainTools={() => {
@@ -2427,9 +2538,9 @@ export default function App() {
             ))}
 
           {activeView === "tools" &&
-            (user && idToken ? (
+            (user ? (
               <SmartToolsView
-                idToken={idToken}
+                idToken={idToken || ""}
                 onAllowanceUpdated={syncAllowanceFromServer}
                 initialTab={smartToolsTab}
                 onOpenImages={() => handleNavigate("images")}
@@ -2593,7 +2704,11 @@ export default function App() {
 
       {/* Modals */}
       <AuthModal
-        open={authOpen}
+        open={shouldRenderAuthModal({
+          authReady,
+          isSignedIn: Boolean(user),
+          authOpen,
+        })}
         reason={authReason}
         autoPrompt={authAutoPrompt}
         onClose={() => {
@@ -2667,48 +2782,6 @@ export default function App() {
             >
               <X className="w-4 h-4" />
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* Red Logout Yes/No confirmation (accessible from three-dot menu too) */}
-      {logoutConfirmOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm logout"
-          onClick={() => setLogoutConfirmOpen(false)}
-        >
-          <div
-            className="w-full max-w-xs rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-6 shadow-xl animate-omni-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              Logout?
-            </h2>
-            <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
-              Are you sure you want to log out of Omni?
-            </p>
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setLogoutConfirmOpen(false)}
-                className="px-4 py-2 rounded-lg text-sm font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-              >
-                No
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLogoutConfirmOpen(false);
-                  handleLogout();
-                }}
-                className="px-4 py-2 rounded-lg text-sm font-medium bg-red-600 text-white hover:bg-red-700 cursor-pointer"
-              >
-                Yes
-              </button>
-            </div>
           </div>
         </div>
       )}

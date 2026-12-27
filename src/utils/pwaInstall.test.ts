@@ -4,7 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   OMNI_INSTALLED_STORAGE_KEY,
+  OMNI_INSTALL_BANNER_DISMISSED_KEY,
   createPWAInstallStore,
+  dismissInstallBanner,
+  isInstallBannerDismissed,
+  shouldShowInstallBanner,
   shouldShowTopInstallButton,
   shouldShowInstallOption,
   getInstallActionLabel,
@@ -212,7 +216,7 @@ describe("Concise platform fallback and prompt execution", () => {
     assert.equal(res.isInstalled, true);
   });
 
-  it("returns ONE concise platform-appropriate fallback line (never a multi-step list) when native prompt is unavailable", async () => {
+  it("returns step-by-step Add to Home Screen on iOS Safari and concise fallback elsewhere", async () => {
     const iosUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1";
     assert.equal(detectIOS(iosUA), true);
     const iosRes = await executeInstallPrompt(null, iosUA, {
@@ -221,7 +225,8 @@ describe("Concise platform fallback and prompt execution", () => {
     });
     assert.equal(iosRes.outcome, "manual");
     assert.equal(iosRes.isInstalled, false);
-    assert.equal(iosRes.manualInstructions?.steps.length, 1);
+    assert.equal(iosRes.manualInstructions?.title, "Add to Home Screen");
+    assert.equal(iosRes.manualInstructions?.steps.length, 3);
     assert.match(iosRes.fallbackMessage ?? "", /Share.*Add to Home Screen/i);
 
     const previewRes = await executeInstallPrompt(null, "Chrome/124", {
@@ -239,6 +244,18 @@ describe("Concise platform fallback and prompt execution", () => {
       "in_app_browser"
     );
     assert.match(getConciseInstallFallbackLine("in_app_browser"), /Chrome or Safari/i);
+  });
+
+  it("remembers dismissible install banner dismissal and hides banner when installed", () => {
+    const storage = createMemoryStorage();
+    assert.equal(isInstallBannerDismissed(storage), false);
+    assert.equal(shouldShowInstallBanner({ isInstalled: false, dismissed: false }), true);
+    assert.equal(shouldShowInstallBanner({ isInstalled: true, dismissed: false }), false);
+
+    dismissInstallBanner(storage);
+    assert.equal(storage.getItem(OMNI_INSTALL_BANNER_DISMISSED_KEY), "1");
+    assert.equal(isInstallBannerDismissed(storage), true);
+    assert.equal(shouldShowInstallBanner({ isInstalled: false, dismissed: true }), false);
   });
 
   it("falls back cleanly if deferred prompt throws", async () => {

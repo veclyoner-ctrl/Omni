@@ -43,6 +43,7 @@ interface MessageListProps {
   onContinueMessage?: (msgId: string) => void;
   onOpenVideoStudio?: () => void;
   isStreaming?: boolean;
+  isSignedIn?: boolean;
   voiceLang?: VoiceLang;
   voiceType?: VoiceType;
   voiceRate?: number;
@@ -401,6 +402,7 @@ export function MessageList({
   onContinueMessage,
   onOpenVideoStudio,
   isStreaming = false,
+  isSignedIn = false,
   voiceLang = "auto",
   voiceType = "default",
   voiceRate = 0.9,
@@ -424,7 +426,7 @@ export function MessageList({
     : undefined;
 
   return (
-    <div className="w-full max-w-3xl mx-auto px-4 pt-6 pb-8 space-y-6">
+    <div className="w-full max-w-[780px] mx-auto px-4 sm:px-5 pt-6 pb-8 space-y-6">
       {messages.map((msg) => {
         const isUser = msg.role === "user";
         if (isUser) {
@@ -586,10 +588,10 @@ export function MessageList({
                 );
               })()}
 
-              {/* Text / Markdown content */}
+              {/* Text / Markdown content (subtle airy card surface, smooth streaming) */}
               {msg.content && (
                 <div
-                  className={`my-1 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 px-4.5 py-3.5 shadow-xs omni-prose text-zinc-900 dark:text-zinc-100 ${
+                  className={`my-0.5 min-h-[1.7rem] rounded-2xl border border-zinc-200/55 dark:border-zinc-800/70 bg-zinc-50/55 dark:bg-zinc-900/45 px-4 sm:px-5 py-3.5 omni-prose text-zinc-900 dark:text-zinc-100 ${
                     hasUrdu ? "font-urdu text-right" : ""
                   }`}
                   dir={hasUrdu ? "rtl" : "ltr"}
@@ -598,7 +600,7 @@ export function MessageList({
                     remarkPlugins={[remarkGfm]}
                     components={{
                       code({ className, children, node, ...props }) {
-                        const match = /language-(\w+)/.exec(className || "");
+                        const match = /language-([a-zA-Z0-9_+#-]+)/.exec(className || "");
                         const lang = (match?.[1] || "").toLowerCase();
                         const codeStr = String(children).replace(/\n$/, "");
                         if (lang === "diagram") {
@@ -762,8 +764,8 @@ export function MessageList({
                 </div>
               )}
 
-              {/* Prominent blue Continue with Google button when server gates an action */}
-              {msg.loginRequired && !readOnly && onOpenAuth && (
+              {/* Prominent blue Continue with Google button when server gates an action (NEVER when signed in) */}
+              {msg.loginRequired && !isSignedIn && !readOnly && onOpenAuth && (
                 <div className="mt-3">
                   <button
                     type="button"

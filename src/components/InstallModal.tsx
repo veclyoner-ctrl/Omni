@@ -1,9 +1,10 @@
 import React, { useEffect, useRef } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, PlusSquare, Share } from "lucide-react";
 import { OmniLogo } from "./OmniLogo";
-import type {
-  InstallPromptResult,
-  InstallStateSnapshot,
+import {
+  getManualInstallInstructions,
+  type InstallPromptResult,
+  type InstallStateSnapshot,
 } from "../utils/pwaInstall";
 
 interface InstallModalProps {
@@ -106,12 +107,23 @@ export function InstallModal({
     void onConfirmInstall();
   };
 
+  const isIosManual =
+    !isInstalled && !hasNativePrompt && !isInstalling && installState.environment === "ios_safari";
+  const iosSteps = isIosManual
+    ? getManualInstallInstructions("iPhone Safari", {
+        navigator: { userAgent: "iPhone Safari" },
+        isTopWindow: true,
+      }).steps
+    : [];
+
   let description =
     "Add Omni to your device for faster launch and a clean full-screen experience.";
   if (isInstalled) {
     description = "Omni is installed on this device and ready to launch anytime.";
   } else if (isDismissed) {
     description = "Install canceled. You can install Omni anytime from the menu.";
+  } else if (isIosManual) {
+    description = "Follow these quick steps in Safari to add Omni to your Home Screen:";
   } else if (!hasNativePrompt && !isInstalling) {
     description = installState.fallbackMessage;
   }
@@ -151,7 +163,7 @@ export function InstallModal({
             id="omni-install-dialog-title"
             className="mt-4 text-xl font-semibold tracking-tight text-white"
           >
-            {isInstalled ? "Omni Installed" : "Install Omni"}
+            {isInstalled ? "Omni Installed" : isIosManual ? "Add to Home Screen" : "Install Omni"}
           </h2>
 
           <p
@@ -160,6 +172,24 @@ export function InstallModal({
           >
             {description}
           </p>
+
+          {isIosManual && iosSteps.length > 0 && (
+            <ol className="mt-4 w-full space-y-2.5 text-left">
+              {iosSteps.map((step, idx) => (
+                <li
+                  key={step}
+                  className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3.5 py-2.5 text-[13.5px] text-zinc-200"
+                >
+                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600/20 text-xs font-semibold text-blue-400 tabular-nums">
+                    {idx + 1}
+                  </span>
+                  <span className="flex-1 leading-snug">{step}</span>
+                  {idx === 0 && <Share className="w-4 h-4 text-blue-400 shrink-0" />}
+                  {idx === 1 && <PlusSquare className="w-4 h-4 text-blue-400 shrink-0" />}
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
 
         <div className="mt-6 flex flex-col-reverse sm:flex-row items-stretch gap-2.5">

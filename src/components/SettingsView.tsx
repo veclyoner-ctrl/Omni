@@ -153,6 +153,7 @@ export function SettingsView({
     Boolean(onInstallOrUninstall) &&
     shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) });
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [avatarBroken, setAvatarBroken] = useState(false);
   const [cleared, setCleared] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   const [testingVoice, setTestingVoice] = useState(false);
@@ -472,6 +473,27 @@ export function SettingsView({
                     </option>
                   </select>
                 </div>
+
+                {!isInstalled && showInstallButton && onInstallOrUninstall && (
+                  <div className={rowClass}>
+                    <div>
+                      <div className="text-sm text-zinc-900 dark:text-zinc-100">
+                        Install Omni
+                      </div>
+                      <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                        Add Omni to your home screen or desktop
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onInstallOrUninstall}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{getInstallActionLabel(false)}</span>
+                    </button>
+                  </div>
+                )}
 
                 <div className={rowClass}>
                   <span className="text-sm text-zinc-900 dark:text-zinc-100">
@@ -1392,12 +1414,29 @@ export function SettingsView({
             {tab === "account" && (
               <div>
                 <div className={rowClass}>
-                  <div className="min-w-0">
-                    <div className="text-sm text-zinc-900 dark:text-zinc-100">
-                      Google account
-                    </div>
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      {user ? user.email : "Not signed in"}
+                  <div className="flex items-center gap-3 min-w-0">
+                    {user ? (
+                      user.avatarUrl && /^https:\/\//i.test(user.avatarUrl) && !avatarBroken ? (
+                        <img
+                          src={user.avatarUrl}
+                          alt={user.name}
+                          referrerPolicy="no-referrer"
+                          onError={() => setAvatarBroken(true)}
+                          className="w-11 h-11 rounded-full object-cover shrink-0 border border-zinc-200 dark:border-zinc-700"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-full bg-blue-600 text-white text-sm font-semibold flex items-center justify-center shrink-0">
+                          {(user.name || user.email).charAt(0).toUpperCase()}
+                        </div>
+                      )
+                    ) : null}
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                        {user ? user.name : "Google account"}
+                      </div>
+                      <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                        {user ? user.email : "Not signed in"}
+                      </div>
                     </div>
                   </div>
                   {!user && (
@@ -1425,47 +1464,24 @@ export function SettingsView({
                   </div>
                 )}
 
-                {(isInstalled || showInstallButton) && (
+                {!isInstalled && !isStandalone && showInstallButton && onInstallOrUninstall && (
                   <div className={rowClass}>
                     <div className="min-w-0">
                       <div className="text-sm text-zinc-900 dark:text-zinc-100">
                         Omni app
                       </div>
                       <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                        {isStandalone
-                          ? "Installed · Running in standalone app"
-                          : isInstalled
-                            ? "Installed on this device"
-                            : "Install Omni as a standalone app"}
+                        Install Omni as a standalone app
                       </div>
                     </div>
-                    {isInstalled ? (
-                      isStandalone ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shrink-0">
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{getInstallActionLabel(true, true)}</span>
-                        </span>
-                      ) : (
-                        <a
-                          href="/"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 shrink-0 transition-colors"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{getInstallActionLabel(true, false)}</span>
-                        </a>
-                      )
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={onInstallOrUninstall}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{getInstallActionLabel(false)}</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={onInstallOrUninstall}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{getInstallActionLabel(false)}</span>
+                    </button>
                   </div>
                 )}
 
@@ -1488,20 +1504,6 @@ export function SettingsView({
             )}
           </div>
         </div>
-
-        {/* Always-visible quick red Logout link on mobile below tabs when logged in */}
-        {user && tab !== "account" && (
-          <div className="mt-8 pt-4 border-t border-zinc-200/70 dark:border-zinc-800/80">
-            <button
-              type="button"
-              onClick={() => setConfirmLogout(true)}
-              className="inline-flex items-center gap-2 text-sm font-medium text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Logout</span>
-            </button>
-          </div>
-        )}
       </div>
 
       {/* English Yes / No Logout confirmation */}
