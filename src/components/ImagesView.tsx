@@ -148,37 +148,33 @@ export function ImagesView({
     try {
       let resp: Response | null = null;
       let data: Record<string, unknown> = {};
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          resp = await fetch("/api/image", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${idToken}`,
-            },
-            body: JSON.stringify({
-              prompt: prompt.trim(),
-              aspectRatio,
-              sourceImageDataUrl: mode === "edit" ? sourceImage : null,
-              editMode: mode === "edit" ? editMode : "",
-            }),
-          });
-          data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-          if (resp.ok || resp.status === 401 || resp.status === 429 || data?.loginRequired || data?.imageLimited) {
-            break;
-          }
-          if (attempt === 0 && (resp.status >= 500 || resp.status === 408)) {
-            await new Promise((r) => setTimeout(r, 350));
-            continue;
-          }
-          break;
-        } catch (err) {
-          if (attempt === 0) {
-            await new Promise((r) => setTimeout(r, 350));
-            continue;
-          }
-          throw err;
+      const controller = new AbortController();
+      const requestTimeout = window.setTimeout(() => controller.abort(), 60_000);
+      try {
+        resp = await fetch("/api/image", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            prompt: prompt.trim(),
+            aspectRatio,
+            sourceImageDataUrl: mode === "edit" ? sourceImage : null,
+            editMode: mode === "edit" ? editMode : "",
+          }),
+          signal: controller.signal,
+        });
+        data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+      } catch (requestError) {
+        if (requestError instanceof Error && requestError.name === "AbortError") {
+          setNotice("Image generation timed out after 60 seconds. No long-running request is left in the page. Your prompt is kept — tap Retry.");
+          setCanRetry(true);
+          return;
         }
+        throw requestError;
+      } finally {
+        window.clearTimeout(requestTimeout);
       }
 
       if (!resp) {

@@ -41,25 +41,25 @@ function getImageFromInteraction(data: unknown): { data: string; mimeType: strin
   return null;
 }
 
-function toInteractionInput(parts: unknown[]): Array<Record<string, string>> {
-  const input: Array<Record<string, string>> = [];
+function toInteractionInput(parts: unknown[]): Array<Record<string, unknown>> {
+  const content: Array<Record<string, string>> = [];
   for (const value of parts) {
     if (!value || typeof value !== "object") continue;
     const part = value as Record<string, unknown>;
     if (typeof part.text === "string" && part.text.trim()) {
-      input.push({ type: "text", text: part.text });
+      content.push({ type: "text", text: part.text });
       continue;
     }
     const inline = part.inlineData as { mimeType?: string; data?: string } | undefined;
     if (inline && typeof inline.data === "string" && inline.data) {
-      input.push({
+      content.push({
         type: "image",
         mime_type: inline.mimeType || "image/png",
         data: inline.data,
       });
     }
   }
-  return input;
+  return content.length ? [{ type: "user_input", content }] : [];
 }
 
 export async function generateGeminiImage(
@@ -69,7 +69,8 @@ export async function generateGeminiImage(
   fetchFn: typeof fetch = fetch,
 ): Promise<GeminiImageOutcome> {
   const input = toInteractionInput(parts);
-  if (!input.some((part) => part.type === "text")) {
+  const userContent = input[0]?.content as Array<Record<string, unknown>> | undefined;
+  if (!userContent?.some((part) => part.type === "text")) {
     return { ok: false, status: 400, errorStatus: "MISSING_IMAGE_PROMPT", rawText: "", retryAfterHeader: null, quotaHit: false };
   }
 
