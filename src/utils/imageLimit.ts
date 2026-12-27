@@ -364,7 +364,7 @@ export function isImageCreateIntent(text: string): boolean {
       /\b(?:mujhe|mere\s+liye|humein|hamare\s+liye)\s+(?:ek\s+|aik\s+)?(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|bana|bna|banwa)\b/i.test(n) ||
       /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper)\b.*\b(?:chahiye|chaheye|chahie)\b/i.test(n) ||
       /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|wallpaper)\s+(?:bana|bna)(?:\s+(?:kar|ke))?\s+(?:do|de|dein|den|dijiye)\b/i.test(n) ||
-      (/\b(?:مجھے|میرے لیے|ہمیں)\b/.test(clause) &&
+      (/(?:مجھے|میرے لیے|ہمیں)/.test(clause) &&
         /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|فلائر|وال پیپر)/.test(clause) &&
         /(چاہیے|چاہیئے|بنا کر دیں|بنا دیں|بنا دو|تیار کر دیں|تیار کرو)/.test(clause));
     if (directNeedRequest && !hasTextMathCodeOrChallengeSignal(clause)) {
