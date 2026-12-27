@@ -649,7 +649,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, auto
           )}
         </div>
         <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-          AI video generation needs Gemini API Paid Tier 1 access and may use paid Google API credits. Each generation uses one Omni video allowance.
+          Requires Gemini API Paid Tier 1. Google API billing applies (720p is currently listed at about $0.07/second); each generation also uses one Omni video allowance.
         </p>
       </section>
 
