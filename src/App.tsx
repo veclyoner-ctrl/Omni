@@ -2422,6 +2422,7 @@ export default function App() {
           {activeView === "tools" &&
             (user && idToken ? (
               <SmartToolsView
+                idToken={idToken}
                 initialTab={smartToolsTab}
                 onOpenImages={() => handleNavigate("images")}
                 onSelectBrainTool={(tool) => {
