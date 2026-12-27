@@ -23,7 +23,7 @@ import {
   computeChatMaxOutputTokens,
   detectAnswerTruncation,
 } from "../../src/utils/answerCompleteness.ts";
-import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv } from "./_shared/allowances.ts";
+import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv, type OmniAllowanceReservation } from "./_shared/allowances.ts";
 import { generateGeminiImage } from "./_shared/geminiImage.ts";
 import {
   isImageCreateIntent,
@@ -1260,6 +1260,8 @@ export async function onRequestPost(
   context: EventContext,
   deps: ChatRuntimeDeps = {}
 ): Promise<Response> {
+let chatReservation: OmniAllowanceReservation | null = null;
+let chatReservationSettled = false;
 try {
 
 const { request, env } = context;
@@ -1380,6 +1382,8 @@ const { request, env } = context;
     const imageCreate = !explainOnly && !imageEdit && (vagueImage || isImageCreateIntent(cleanPrompt));
     const videoAction = !explainOnly && isVideoIntent(cleanPrompt);
     let verifiedMediaUserId: string | null = null;
+    let verifiedChatUserId: string | null = null;
+    const isContinuationRequest = typeof body.continuationPrefix === "string" && Boolean(body.continuationPrefix.trim());
 
     if (hasPersonalAttachment || imageEdit || imageCreate || videoAction) {
       const actionType: "image" | "edit" | "video" | "file" = imageCreate ? "image" : videoAction
@@ -1414,6 +1418,14 @@ const { request, env } = context;
         );
       }
       verifiedMediaUserId = verifiedUser.sub;
+      verifiedChatUserId = verifiedUser.sub;
+    }
+
+    // Authenticated plain-text chat also uses the shared server-side chat allowance.
+    // Guests retain the existing guest-chat behavior; invalid optional tokens do not block chat.
+    if (!verifiedChatUserId && !hasPersonalAttachment && !imageCreate && !imageEdit && !videoAction && /^Bearer\\s+\\S+/i.test(request.headers.get("Authorization") || "")) {
+      const { user } = await verifyGoogleIdToken(request, env);
+      verifiedChatUserId = user?.sub || null;
     }
 
     // 4. Intent understanding: truly vague image request (no subject) asks what kind
@@ -1620,6 +1632,35 @@ const { request, env } = context;
         ],
         request
       );
+    }
+
+    if (verifiedChatUserId && !isContinuationRequest) {
+      const chatAllowanceResult = await reserveOmniAllowance(
+        env,
+        verifiedChatUserId,
+        "chat",
+        "chat_generation",
+        fetchFn
+      );
+      if (!chatAllowanceResult.ok) {
+        const exhausted = chatAllowanceResult.reason === "exhausted";
+        const message = exhausted
+          ? "Your chat allowance is exhausted. It will refill on your next 10-hour cycle."
+          : "Omni could not verify your chat allowance right now. Please try again shortly.";
+        return ndjsonResponse(
+          exhausted
+            ? [
+                { type: "quota_exceeded", pool: "chat", allowance: chatAllowanceResult.allowance },
+                { type: "done", text: "", showNextStepLine: false, creditDeducted: 0, allowance: chatAllowanceResult.allowance },
+              ]
+            : [
+                { type: "quota_unavailable", pool: "chat", message },
+                { type: "done", text: message, showNextStepLine: false, creditDeducted: 0 },
+              ],
+          request
+        );
+      }
+      chatReservation = chatAllowanceResult.reservation;
     }
 
     const memoryContext =
@@ -2082,6 +2123,7 @@ const { request, env } = context;
           const finalClean = sanitizeModelText(emittedToClient).trim();
           const finalGuarded = guardEpistemicOutput(finalClean, { userPrompt: cleanPrompt });
           if (finalGuarded.text || completedCleanly || continuationPrefix) {
+            chatReservationSettled = true;
             const combinedForTruncCheck = continuationPrefix
               ? `${continuationPrefix}${finalGuarded.text}`
               : finalGuarded.text;
@@ -2096,6 +2138,12 @@ const { request, env } = context;
               text: finalGuarded.text,
               showNextStepLine: false,
               creditDeducted: 0,
+              allowance: chatReservation ? {
+                pool: "chat",
+                remaining: chatReservation.remaining,
+                limit: chatReservation.limit,
+                nextRefillAt: chatReservation.nextRefillAt,
+              } : undefined,
               ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
               ...(finalTrunc.truncated
                 ? {
@@ -2108,6 +2156,10 @@ const { request, env } = context;
                 : {}),
             });
           } else {
+            if (chatReservation && !chatReservationSettled) {
+              await refundOmniAllowance(env, chatReservation, fetchFn);
+              chatReservationSettled = true;
+            }
             const msg = getGracefulFallbackAnswer(cleanPrompt, firstName);
             emitLine({ type: "delta", text: msg });
             emitLine({
@@ -2121,12 +2173,26 @@ const { request, env } = context;
           console.error("[omni/chat] unexpected stream orchestrator error", unexpectedErr);
           const cleanPartial = sanitizeModelText(emittedToClient).trim();
           const guardedPartial = guardEpistemicOutput(cleanPartial, { userPrompt: cleanPrompt });
+          if (chatReservation && !chatReservationSettled) {
+            if (guardedPartial.text) {
+              chatReservationSettled = true;
+            } else {
+              await refundOmniAllowance(env, chatReservation, fetchFn);
+              chatReservationSettled = true;
+            }
+          }
           if (guardedPartial.text) {
             emitLine({
               type: "done",
               text: guardedPartial.text,
               showNextStepLine: false,
               creditDeducted: 0,
+              allowance: chatReservation ? {
+                pool: "chat",
+                remaining: chatReservation.remaining,
+                limit: chatReservation.limit,
+                nextRefillAt: chatReservation.nextRefillAt,
+              } : undefined,
               ...(guardedPartial.flaggedPhrases.length > 0
                 ? { epistemicFlags: guardedPartial.flaggedPhrases }
                 : {}),
@@ -2142,6 +2208,10 @@ const { request, env } = context;
             });
           }
         } finally {
+          if (chatReservation && !chatReservationSettled) {
+            await refundOmniAllowance(env, chatReservation, fetchFn);
+            chatReservationSettled = true;
+          }
           controller.close();
         }
       },
@@ -2155,6 +2225,10 @@ const { request, env } = context;
       },
     });
   } catch (err: unknown) {
+    if (chatReservation && !chatReservationSettled) {
+      await refundOmniAllowance(context.env, chatReservation);
+      chatReservationSettled = true;
+    }
     console.error("[omni/chat] top-level error", err);
     return errorNdjson(getGracefulFallbackAnswer("", ""), context.request);
   }
