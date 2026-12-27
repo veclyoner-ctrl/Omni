@@ -23,7 +23,7 @@ function parseHexToRgb(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: string | null; onAllowanceUpdated?: (snapshot: { pool: "video"; remaining: number; limit: number; nextRefillAt?: number | null }) => void }) {
+export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, autoGenerate, onAutoGenerateHandled }: { authToken: string | null; onAllowanceUpdated?: (snapshot: { pool: "video"; remaining: number; limit: number; nextRefillAt?: number | null }) => void; initialPrompt?: string | null; autoGenerate?: boolean; onAutoGenerateHandled?: () => void }) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoName, setVideoName] = useState("");
   const [duration, setDuration] = useState(0);
@@ -70,6 +70,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: stri
   const bgImgRef = useRef<HTMLImageElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const autoGenerateHandledRef = useRef<string | null>(null);
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -342,12 +343,13 @@ export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: stri
     }
   };
 
-  const handleGenerateVideo = async () => {
+  const handleGenerateVideo = async (promptOverride?: string) => {
     if (!authToken) {
       setStatusNote("Please sign in with Google to generate a video.");
       return;
     }
-    if (!generationPrompt.trim()) {
+    const prompt = (promptOverride ?? generationPrompt).trim();
+    if (!prompt) {
       setStatusNote("Describe the video you want to create first.");
       return;
     }
@@ -359,7 +361,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: stri
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
         body: JSON.stringify({
           action: "start",
-          prompt: generationPrompt.trim(),
+          prompt,
           duration: generationDuration,
           aspectRatio: generationAspectRatio,
           resolution: generationResolution,
@@ -402,6 +404,15 @@ export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: stri
       setGenerationBusy(false);
     }
   };
+
+  useEffect(() => {
+    const prompt = initialPrompt?.trim() || "";
+    if (!autoGenerate || !prompt || autoGenerateHandledRef.current === prompt) return;
+    autoGenerateHandledRef.current = prompt;
+    setGenerationPrompt(prompt);
+    onAutoGenerateHandled?.();
+    void handleGenerateVideo(prompt);
+  }, [initialPrompt, autoGenerate, authToken]);
 
   const handleExport = async () => {
     const video = videoRef.current;
