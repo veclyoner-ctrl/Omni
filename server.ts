@@ -414,7 +414,8 @@ function parseImageRetryInfo(
 
 async function callPublicImageChain(
   apiKey: string,
-  parts: Array<Record<string, unknown>>
+  parts: Array<Record<string, unknown>>,
+  aspectRatio = "1:1"
 ): Promise<
   | { ok: true; dataUrl: string; mimeType: string; model: string }
   | {
@@ -433,7 +434,7 @@ async function callPublicImageChain(
   let quotaHit = false;
   const payload = {
     contents: [{ role: "user", parts }],
-    generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+    generationConfig: { responseModalities: ["IMAGE", "TEXT"], imageConfig: { aspectRatio } },
   };
   for (const model of PUBLIC_IMAGE_CHAIN) {
     try {
@@ -2930,7 +2931,7 @@ async function startServer() {
     }
     const imageReservation = imageAllowanceResult.reservation;
 
-    const result = await callPublicImageChain(geminiKey, parts);
+    const result = await callPublicImageChain(geminiKey, parts, safeRatio);
     if (!result.ok) {
       await refundOmniAllowance(process.env, imageReservation);
       if (result.quotaHit && result.retryAfterMs) {
