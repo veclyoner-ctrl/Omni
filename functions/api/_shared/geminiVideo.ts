@@ -232,7 +232,7 @@ export async function handleGeminiVideoRequest(
     if (status === "completed" || status === "succeeded") {
       const video = extractVideo(interaction);
       if (!video) {
-        await refundReservation(env, userId, job.reservationKey);
+        await refundReservation(env, userId, job.reservationKey, supabaseFetchFn);
         return json({ error: "Gemini completed the job but did not return an inline MP4. Your Omni video credit has been returned.", failed: true }, 502);
       }
       return json({
@@ -242,7 +242,7 @@ export async function handleGeminiVideoRequest(
       });
     }
     if (status === "failed" || status === "cancelled" || status === "canceled" || status === "expired") {
-      await refundReservation(env, userId, job.reservationKey);
+      await refundReservation(env, userId, job.reservationKey, supabaseFetchFn);
       return json({ error: "Gemini could not complete this video. Your Omni video credit has been returned.", failed: true }, 502);
     }
     return json({ status: "in_progress" });
@@ -302,7 +302,7 @@ export async function handleGeminiVideoRequest(
 
   const raw = await response.text();
   if (!response.ok) {
-    await refundReservation(env, userId, reserved.reservation.idempotencyKey);
+    await refundReservation(env, userId, reserved.reservation.idempotencyKey, supabaseFetchFn);
     const issue = providerErrorMessage(response.status, raw);
     return json({
       error: issue.message,
@@ -315,7 +315,7 @@ export async function handleGeminiVideoRequest(
   try {
     interaction = JSON.parse(raw) as GeminiInteraction;
   } catch {
-    await refundReservation(env, userId, reserved.reservation.idempotencyKey);
+    await refundReservation(env, userId, reserved.reservation.idempotencyKey, supabaseFetchFn);
     return json({ error: "Gemini returned an unreadable video generation response. Your Omni video credit has been returned." }, 502);
   }
 
@@ -335,12 +335,12 @@ export async function handleGeminiVideoRequest(
         },
       });
     }
-    await refundReservation(env, userId, reserved.reservation.idempotencyKey);
+    await refundReservation(env, userId, reserved.reservation.idempotencyKey, supabaseFetchFn);
     return json({ error: "Gemini completed the job but returned no inline MP4. Your Omni video credit has been returned." }, 502);
   }
 
   if (!interaction.id || status === "failed" || status === "cancelled" || status === "canceled") {
-    await refundReservation(env, userId, reserved.reservation.idempotencyKey);
+    await refundReservation(env, userId, reserved.reservation.idempotencyKey, supabaseFetchFn);
     return json({ error: "Gemini could not start this video generation. Your Omni video credit has been returned." }, 502);
   }
 
@@ -348,7 +348,7 @@ export async function handleGeminiVideoRequest(
     userId,
     interactionId: interaction.id,
     reservationKey: reserved.reservation.idempotencyKey,
-    expiresAt: Date.now() + 60 * 60 * 1000,
+    expiresAt: Date.now() + 6 * 24 * 60 * 60 * 1000,
   }, apiKey);
 
   return json({
