@@ -110,7 +110,10 @@ export async function generateGeminiImage(
         }
         // A rate limit applies to the key/project, not just this model: do not waste time
         // cycling through every model or display a misleading long wait.
-        if (response.status === 429 || lastErrorStatus.toLowerCase().includes("resource_exhausted")) {
+        const quotaError = /resource_exhausted|rate.?limit|quota|too many requests|limit exceeded/i.test(
+          `${lastErrorStatus} ${lastRawText}`
+        );
+        if (response.status === 429 || quotaError) {
           return {
             ok: false, status: lastStatus, errorStatus: lastErrorStatus,
             rawText: lastRawText, retryAfterHeader: lastRetryAfterHeader, quotaHit: true,
