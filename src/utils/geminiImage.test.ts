@@ -21,6 +21,7 @@ describe("Gemini image Interactions API", () => {
     assert.equal(result.dataUrl, "data:image/png;base64,aGVsbG8=");
     assert.equal(result.model, "gemini-nano-banana-3");
     assert.equal(captured.requestBody?.model, "gemini-nano-banana-3");
+    assert.equal(captured.requestBody?.store, false);
     assert.deepEqual(captured.requestBody?.response_format, {
       type: "image",
       mime_type: "image/png",
