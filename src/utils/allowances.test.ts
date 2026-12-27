@@ -20,6 +20,7 @@ import {
   getVisibleLimitPill,
   isClientImageIntent,
   isClientVideoIntent,
+  isVideoGenerationIntent,
   isMediaNegationOrExplainOnly,
 } from "./imageLimit.ts";
 import {
@@ -238,6 +239,14 @@ describe("10-hour allowance pools", () => {
 });
 
 describe("Media intent negation and ordered text explanation", () => {
+  it("routes direct video-generation requests separately from editing and explanation", () => {
+    assert.equal(isVideoGenerationIntent("Create a video of a rocket launching over the ocean"), true);
+    assert.equal(isVideoGenerationIntent("video bna kar do"), true);
+    assert.equal(isVideoGenerationIntent("ویڈیو بنا دو"), true);
+    assert.equal(isVideoGenerationIntent("Edit this video and blur the background"), false);
+    assert.equal(isVideoGenerationIntent("Explain in order how to make a video"), false);
+  });
+
   it("keeps 'Explain in order how to make a poster, do not make an image' as text only", () => {
     const prompt = "Explain in order how to make a poster, do not make an image";
     assert.equal(isMediaNegationOrExplainOnly(prompt), true);
