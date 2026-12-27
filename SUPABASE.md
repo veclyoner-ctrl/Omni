@@ -1,4 +1,4 @@
-# Supabase Architecture & 15-Hour Allowance Pools Guide
+# Supabase Architecture & 10-Hour Allowance Pools Guide
 
 ## Honest Audit Status
 - **One live authoritative Supabase project is connected:** `Omni` (region `ap-northeast-1`, currently `ACTIVE_HEALTHY`).
@@ -26,13 +26,13 @@ Omni uses one authoritative Supabase project for profile records, allowance pool
 - **Remaining quota boundary:** guest chat has no verified account identity and remains local-only. Omni Video Studio runs entirely in the browser, so its video allowance remains a client-side product limit, not a server-enforced billing/security boundary. Cloudflare Pages also has an `/api/chat` Pages Function; authenticated chat and inline image reservations are enforced there as well.
 - **Credit balance limitation:** the Express credit balance is stored in `data/omni_store.json`; Cloudflare Pages returns a stateless default. The Supabase `omni_profiles.credits` column is not currently the source of truth for the app's displayed/deducted credits. API responses now label that source honestly.
 
-## New-User Allowance Pools & 15-Hour Rolling Refill
+## New-User Allowance Pools & 10-Hour Rolling Refill
 The intended independent pools are:
-- **Images / Posters**: `10/10`
+- **Images / Posters**: `30/30`
 - **Video editing**: `4/4`
 - **Chat messages**: `200/200`
 
-The database RPC provisions these pools and supports a 15-hour refill cycle. Runtime reservations are implemented for authenticated Express chat, Express inline chat image generation, Express `/api/image`, and Cloudflare Pages `/api/image`; provider failures trigger a guarded refund. Authenticated client allowance values are display caches reconciled from server responses, not the enforcement source. The remaining gaps are guest chat (no verified account identity) and the browser-only Video Studio (no server-side render/export service). These paths must not be described as server-enforced quota boundaries.
+The database RPC provisions these pools and supports a 10-hour refill cycle. Runtime reservations are implemented for authenticated Express chat, Express inline chat image generation, Express `/api/image`, and Cloudflare Pages `/api/image`; provider failures trigger a guarded refund. Authenticated client allowance values are display caches reconciled from server responses, not the enforcement source. The remaining gaps are guest chat (no verified account identity) and the browser-only Video Studio (no server-side render/export service). These paths must not be described as server-enforced quota boundaries.
 
 ## Environment Variables
 Listed as empty placeholders in `.env.example`:
