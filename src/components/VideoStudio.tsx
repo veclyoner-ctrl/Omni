@@ -606,10 +606,9 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
           <label className={labelClass}>
             Duration
             <select value={generationDuration} onChange={(e) => setGenerationDuration(e.target.value)} className={inputClass} disabled={generationBusy}>
-              <option value="6s">6 seconds</option>
-              <option value="8s">8 seconds</option>
-              <option value="10s">10 seconds</option>
-              <option value="15s">15 seconds</option>
+              {Array.from({ length: 13 }, (_, index) => index + 3).map((seconds) => (
+                <option key={seconds} value={`${seconds}s`}>{seconds} seconds</option>
+              ))}
             </select>
           </label>
           <label className={labelClass}>
@@ -622,8 +621,8 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
           <label className={labelClass}>
             Resolution
             <select value={generationResolution} onChange={(e) => setGenerationResolution(e.target.value)} className={inputClass} disabled={generationBusy}>
-              <option value="720p">720p</option>
-              <option value="1080p">1080p</option>
+              <option value="360p">360p · Draft</option>
+              <option value="720p">720p · High quality</option>
             </select>
           </label>
         </div>
@@ -648,7 +647,7 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, onAu
           )}
         </div>
         <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-          Requires Gemini API Paid Tier 1. Google API billing applies (720p is currently listed at about $0.07/second; 1080p may cost more); each generation also uses one Omni video allowance.
+          Requires Gemini API Paid Tier 1. Google API billing applies (720p is currently listed at about $0.07/second; check Google pricing for other settings). Each generation uses one Omni video allowance.
         </p>
       </section>
 
