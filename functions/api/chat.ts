@@ -1423,7 +1423,7 @@ const { request, env } = context;
 
     // Authenticated plain-text chat also uses the shared server-side chat allowance.
     // Guests retain the existing guest-chat behavior; invalid optional tokens do not block chat.
-    if (!verifiedChatUserId && !hasPersonalAttachment && !imageCreate && !imageEdit && !videoAction && /^Bearer\\s+\\S+/i.test(request.headers.get("Authorization") || "")) {
+    if (!verifiedChatUserId && !hasPersonalAttachment && !imageCreate && !imageEdit && !videoAction && /^Bearer\s+\S+/i.test(request.headers.get("Authorization") || "")) {
       const { user } = await verifyGoogleIdToken(request, env);
       verifiedChatUserId = user?.sub || null;
     }
