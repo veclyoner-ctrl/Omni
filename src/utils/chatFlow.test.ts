@@ -357,3 +357,71 @@ test("authenticated Cloudflare Pages chat reserves one server-side chat allowanc
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("authenticated Pages chat refunds its reservation when every Gemini attempt fails", async () => {
+  const originalFetch = globalThis.fetch;
+  const rpcCalls: Array<{ name: string; body: Record<string, unknown> }> = [];
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    iss: "https://accounts.google.com",
+    aud: "omni-test-client",
+    email_verified: true,
+    exp: String(Math.floor(Date.now() / 1000) + 3600),
+    sub: "google-subject-refund",
+    email: "user@example.test",
+  }), { status: 200 })) as typeof fetch;
+
+  try {
+    const env = {
+      GEMINI_API_KEY: "test-gemini-key",
+      GOOGLE_CLIENT_ID: "omni-test-client",
+      SUPABASE_URL: "https://supabase.test",
+      SUPABASE_SERVICE_ROLE_KEY: "test-service-role",
+    };
+    const upstreamFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/rest/v1/rpc/")) {
+        const name = url.split("/").pop() || "";
+        const body = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
+        rpcCalls.push({ name, body });
+        if (name === "refund_omni_allowance") return new Response("true", { status: 200 });
+        return new Response(JSON.stringify([{
+          allowed: true,
+          images_remaining: 30,
+          images_limit: 30,
+          video_remaining: 4,
+          video_limit: 4,
+          chat_remaining: 199,
+          chat_limit: 200,
+          next_refill_at: new Date(Date.now() + 10 * 60 * 60 * 1000).toISOString(),
+        }]), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: { status: "UNAVAILABLE" } }), { status: 503 });
+    };
+    const request = new Request("https://omni.test/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer valid-test-id-token",
+      },
+      body: JSON.stringify({ prompt: "Explain the difference between weather and climate." }),
+    });
+    const response = await onRequestPost({ request, env }, {
+      fetchFn: upstreamFetch,
+      sleepFn: async () => {},
+      attemptTimeoutMs: 1000,
+    });
+    await response.text();
+
+    const debit = rpcCalls.find((call) => call.name === "consume_omni_allowance");
+    const refund = rpcCalls.find((call) => call.name === "refund_omni_allowance");
+    assert.ok(debit);
+    assert.ok(refund);
+    assert.equal(debit.body.p_pool, "chat");
+    assert.equal(refund.body.p_pool, "chat");
+    assert.equal(refund.body.p_user_id, "google-subject-refund");
+    assert.equal(refund.body.p_usage_idempotency_key, debit.body.p_idempotency_key);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
