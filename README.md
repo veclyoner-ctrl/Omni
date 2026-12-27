@@ -27,4 +27,5 @@ npx tsx --test src/utils/*.test.ts
 ```
 
 ## Supabase Status
-- **0 Supabase projects** are currently configured in this repository. See [`SUPABASE.md`](./SUPABASE.md) for the single-authoritative migration (`supabase/migrations/001_omni_auth_credits.sql`) and env var setup.
+- Omni uses one connected authoritative Supabase project for profiles and allowance pools. Credentials remain server-side and are never committed to Git.
+- Google profile identity is keyed by the verified provider `sub`, not email. See [`SUPABASE.md`](./SUPABASE.md) and the profile-linking migration ([`supabase/migrations/20261227000100_omni_google_identity_linking.sql`](./supabase/migrations/20261227000100_omni_google_identity_linking.sql)).
