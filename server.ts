@@ -1333,7 +1333,46 @@ async function startServer() {
         res.status(503).json({ error: "Omni workspace storage is temporarily unavailable." });
         return;
       }
-      res.json({ profile, ...workspace.data, workspaceSource: "supabase" });
+
+      let workspaceState = workspace.data;
+      if (!workspaceState.updated_at) {
+        const legacy = {
+          chats: (store.chats[key] ?? []).slice(0, 120),
+          projects: (store.projects[key] ?? []).slice(0, 60),
+          library: (store.library[key] ?? []).slice(0, 80),
+          settings: store.settings[key] ?? {},
+        };
+        const hasLegacyData =
+          legacy.chats.length > 0 ||
+          legacy.projects.length > 0 ||
+          legacy.library.length > 0 ||
+          Object.keys(legacy.settings).length > 0;
+        if (hasLegacyData) {
+          const writes = await Promise.all([
+            writeOmniWorkspacePart(process.env, user.sub, "chats", legacy.chats),
+            writeOmniWorkspacePart(process.env, user.sub, "projects", legacy.projects),
+            writeOmniWorkspacePart(process.env, user.sub, "library", legacy.library),
+            writeOmniWorkspacePart(process.env, user.sub, "settings", legacy.settings),
+          ]);
+          if (writes.some((result) => !result.ok)) {
+            res.status(503).json({ error: "Your existing workspace could not be migrated. Please try again shortly." });
+            return;
+          }
+          const refreshed = await readOmniWorkspaceState(process.env, user.sub);
+          if (!refreshed.ok) {
+            res.status(503).json({ error: "Your migrated workspace could not be loaded. Please try again shortly." });
+            return;
+          }
+          workspaceState = refreshed.data;
+        }
+      }
+
+      res.json({
+        profile,
+        ...workspaceState,
+        workspaceSource: "supabase",
+        workspaceEmpty: !workspaceState.updated_at,
+      });
       return;
     }
 
