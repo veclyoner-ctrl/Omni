@@ -980,11 +980,11 @@ export function buildImageLimitErrorReply(
   }
   if (lang === "roman-urdu") {
     return isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 15 hours) ke baad dobara koshish karein.`
+      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 10 hours) ke baad dobara koshish karein.`
       : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
   }
   return isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (15-hour refill cycle).`
+    ? `Your image limit is full for now — please try again around ${pillTime} (10-hour refill cycle).`
     : `Your image limit is full for now — please try again at ${pillTime}.`;
 }
 
@@ -1470,7 +1470,7 @@ const { request, env } = context;
       );
       if (!imageAllowanceResult.ok) {
         const message = imageAllowanceResult.reason === "exhausted"
-          ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
+          ? "Your image allowance is exhausted. It will refill on your next 10-hour cycle."
           : "Omni could not verify your image allowance right now. Please try again shortly.";
         if (imageAllowanceResult.reason === "exhausted") {
           return ndjsonResponse(

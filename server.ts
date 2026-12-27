@@ -97,8 +97,8 @@ interface StoredShare {
 }
 
 const NEW_USER_CREDITS = 10000;
-const REFILL_INTERVAL_MS = 15 * 60 * 60 * 1000;
-const ALLOWANCE_DEFAULTS = { images: 10, video: 4, chat: 200 } as const;
+const REFILL_INTERVAL_MS = 10 * 60 * 60 * 1000;
+const ALLOWANCE_DEFAULTS = { images: 30, video: 4, chat: 200 } as const;
 
 interface StoredAllowances {
   imagesRemaining: number;
@@ -212,12 +212,14 @@ function ensureUserAllowances(store: OmniStore, userKey: string, now = Date.now(
     return refreshed;
   }
   const normalized: StoredAllowances = {
-    imagesRemaining:
-      existing.imagesRemaining <= 0 &&
-      existing.videoRemaining === ALLOWANCE_DEFAULTS.video &&
-      existing.chatRemaining === ALLOWANCE_DEFAULTS.chat
-        ? ALLOWANCE_DEFAULTS.images
-        : Math.max(0, Math.min(ALLOWANCE_DEFAULTS.images, Math.floor(existing.imagesRemaining))),
+    imagesRemaining: Math.max(
+      0,
+      Math.min(
+        ALLOWANCE_DEFAULTS.images,
+        Math.floor(existing.imagesRemaining) +
+          Math.max(0, ALLOWANCE_DEFAULTS.images - (existing.imagesLimit || 10))
+      )
+    ),
     imagesLimit: ALLOWANCE_DEFAULTS.images,
     videoRemaining:
       typeof existing.videoRemaining === "number" && Number.isFinite(existing.videoRemaining)
@@ -1161,11 +1163,11 @@ function buildImageLimitErrorReply(
   }
   if (lang === "roman-urdu") {
     return isEstimated
-      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 15 hours) ke baad dobara koshish karein.`
+      ? `Abhi image limit full hai — meharbani karke taqreeban ${pillTime} (max 10 hours) ke baad dobara koshish karein.`
       : `Abhi image limit full hai — meharbani karke ${pillTime} ke baad dobara koshish karein.`;
   }
   return isEstimated
-    ? `Your image limit is full for now — please try again around ${pillTime} (15-hour refill cycle).`
+    ? `Your image limit is full for now — please try again around ${pillTime} (10-hour refill cycle).`
     : `Your image limit is full for now — please try again at ${pillTime}.`;
 }
 
@@ -1913,7 +1915,7 @@ async function startServer() {
       );
       if (!imageAllowanceResult.ok) {
         const message = imageAllowanceResult.reason === "exhausted"
-          ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
+          ? "Your image allowance is exhausted. It will refill on your next 10-hour cycle."
           : "Omni could not verify your image allowance right now. Please try again shortly.";
         if (imageAllowanceResult.reason === "exhausted") {
           sendEvent({ type: "quota_exceeded", pool: "images", allowance: imageAllowanceResult.allowance });
@@ -2053,7 +2055,7 @@ async function startServer() {
       );
       if (!chatAllowanceResult.ok) {
         const message = chatAllowanceResult.reason === "exhausted"
-          ? "Your chat allowance is exhausted. It will refill on your next 15-hour cycle."
+          ? "Your chat allowance is exhausted. It will refill on your next 10-hour cycle."
           : "Omni could not verify your chat allowance right now. Please try again shortly.";
         if (chatAllowanceResult.reason === "exhausted") {
           sendEvent({ type: "quota_exceeded", pool: "chat", allowance: chatAllowanceResult.allowance });
@@ -2735,7 +2737,7 @@ async function startServer() {
       const exhausted = result.reason === "exhausted";
       res.status(exhausted ? 429 : 503).json({
         error: exhausted
-          ? "Your video export allowance is exhausted. It refills on your 15-hour cycle."
+          ? "Your video export allowance is exhausted. It refills on your 10-hour cycle."
           : "Video allowance verification is temporarily unavailable.",
         quotaExceeded: exhausted,
         allowance: exhausted ? result.allowance : undefined,
@@ -2844,7 +2846,7 @@ async function startServer() {
     if (!imageAllowanceResult.ok) {
       res.status(imageAllowanceResult.reason === "exhausted" ? 429 : 503).json({
         error: imageAllowanceResult.reason === "exhausted"
-          ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
+          ? "Your image allowance is exhausted. It will refill on your next 10-hour cycle."
           : "Omni could not verify your image allowance right now. Please try again shortly.",
         quotaExceeded: imageAllowanceResult.reason === "exhausted",
         allowance: imageAllowanceResult.reason === "exhausted" ? imageAllowanceResult.allowance : undefined,

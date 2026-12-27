@@ -4,11 +4,11 @@ Omni is an AI workspace with streaming chat, multilingual support (English, Roma
 
 ## Key Features
 - **Omni Brain (`src/utils/omniBrain.ts`)**: **100** distinct, searchable tools across 19 categories. Selecting a tool activates it in the composer and routes its system context and credit cost through `/api/chat`, or opens the relevant workflow (`Video Studio`, `Images`, `TTS`, or `Smart Tools`).
-- **Allowance Pools & 15-Hour Rolling Refill (`src/utils/allowances.ts`)**:
-  - **Images / Posters**: `10/10` (generation + editing + posters combined)
+- **Allowance Pools & 10-Hour Rolling Refill (`src/utils/allowances.ts`)**:
+  - **Images / Posters**: `30/30` (generation + editing + posters combined)
   - **Video editing**: `4/4`
   - **Chat messages**: `200/200` (Brain text tools count as chat unless generating media)
-  - Refills automatically to full every **15 hours** from the user's refill timestamp (not midnight). When exhausted, Omni shows **no limit/refusal text in chat** — only a small black ticking `HH:MM:SS` countdown pill above the message box that clears automatically upon refill.
+  - Refills automatically to full every **10 hours** from the user's refill timestamp (not midnight). When exhausted, Omni shows **no limit/refusal text in chat** — only a small black ticking `HH:MM:SS` countdown pill above the message box that clears automatically upon refill.
 - **Smart Intent Understanding**: Explicit negations and ordered explanation requests (e.g. `"Explain in order how to make a poster, do not make an image"`, `"Tartib se samjhao poster kaise banate hain, image nahi banao"`, `"sirf samjhao"`) always return structured text only and never trigger image/video generation.
 - **Fast Reply & Professional Ordered Markdown**: Instant optimistic status indicator with small emoji, local deterministic greetings/how-are-you/thanks/maker-identity answers, multi-model Gemini fallback chain, colored accessible headings/step badges in light and dark mode, persisted local timestamps (`h:mm AM/PM`), and one-tap immediate speaker playback preserving the existing cloud TTS voice with instant browser speech fallback.
 - **Clean Install / Uninstall Control**: The PWA Install/Uninstall control lives inside the profile popover menu and **Settings → Account** — never floating over chat messages or the composer.

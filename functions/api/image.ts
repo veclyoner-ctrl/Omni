@@ -274,7 +274,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     return jsonResponse(
       {
         error: allowanceResult.reason === "exhausted"
-          ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
+          ? "Your image allowance is exhausted. It will refill on your next 10-hour cycle."
           : "Omni could not verify your image allowance right now. Please try again shortly.",
         quotaExceeded: allowanceResult.reason === "exhausted",
         allowance: allowanceResult.reason === "exhausted" ? allowanceResult.allowance : undefined,

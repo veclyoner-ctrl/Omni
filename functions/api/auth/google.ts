@@ -52,9 +52,9 @@ function jsonResponse(body: Record<string, unknown>, status: number, request: Re
   });
 }
 
-const REFILL_INTERVAL_MS = 15 * 60 * 60 * 1000;
+const REFILL_INTERVAL_MS = 10 * 60 * 60 * 1000;
 const NEW_USER_ALLOWANCE_DEFAULTS = {
-  imagesLimit: 10,
+  imagesLimit: 30,
   videoLimit: 4,
   chatLimit: 200,
 };

@@ -1,14 +1,14 @@
 export type AllowancePool = "images" | "video" | "chat";
 
 export const ALLOWANCE_LIMITS = {
-  images: 10,
+  images: 30,
   video: 4,
   chat: 200,
 } as const;
 
-export const REFILL_INTERVAL_HOURS = 15;
+export const REFILL_INTERVAL_HOURS = 10;
 export const REFILL_INTERVAL_MS = REFILL_INTERVAL_HOURS * 60 * 60 * 1000;
-export const ALLOWANCE_SCHEMA_VERSION = 2;
+export const ALLOWANCE_SCHEMA_VERSION = 3;
 
 export interface UserAllowances {
   imagesRemaining: number;
@@ -55,7 +55,7 @@ function isFiniteNumber(v: unknown): v is number {
 }
 
 /**
- * Safely normalizes, clamps (<= 15h countdown), and repairs corrupt/partial/buggy
+ * Safely normalizes, clamps (<= 10h countdown), and repairs corrupt/partial/buggy
  * new-user allowance records without double-granting genuinely exhausted users.
  */
 export function repairAndNormalizeAllowances(
@@ -83,7 +83,13 @@ export function repairAndNormalizeAllowances(
     return { state: createInitialAllowances(now, source), repaired: true };
   }
 
-  let imagesRemaining = Math.max(0, Math.min(imagesLimit, Math.floor(raw.imagesRemaining)));
+  const previousImagesLimit = isFiniteNumber(raw.imagesLimit)
+    ? Math.max(0, Math.floor(raw.imagesLimit))
+    : 10;
+  let imagesRemaining = Math.max(
+    0,
+    Math.min(imagesLimit, Math.floor(raw.imagesRemaining) + Math.max(0, imagesLimit - previousImagesLimit))
+  );
   let videoRemaining = isFiniteNumber(raw.videoRemaining)
     ? Math.max(0, Math.min(videoLimit, Math.floor(raw.videoRemaining)))
     : videoLimit;
@@ -108,12 +114,12 @@ export function repairAndNormalizeAllowances(
   // 2) Legacy record (version !== 2) with imagesRemaining === 0 and untouched video/chat pools
   const explicitNeverUsed = imagesUsed === 0;
   const legacyUntouchedBug =
-    raw.version !== ALLOWANCE_SCHEMA_VERSION &&
+    raw.version !== 2 &&
     imagesUsed === undefined &&
     videoRemaining === videoLimit &&
     chatRemaining === chatLimit;
 
-  if (imagesRemaining <= 0 && (explicitNeverUsed || legacyUntouchedBug)) {
+  if (Math.floor(raw.imagesRemaining) <= 0 && (explicitNeverUsed || legacyUntouchedBug)) {
     imagesRemaining = imagesLimit;
     imagesUsed = 0;
     baseLast = now;
@@ -121,7 +127,7 @@ export function repairAndNormalizeAllowances(
     repaired = true;
   }
 
-  // Never allow a refill countdown longer than 15 hours from now (e.g. old 24h bug timestamps)
+  // Never allow a refill countdown longer than 10 hours from now (e.g. old 24h bug timestamps)
   if (baseNext - now > REFILL_INTERVAL_MS) {
     baseNext = now + REFILL_INTERVAL_MS;
     baseLast = now;
@@ -152,8 +158,8 @@ export function repairAndNormalizeAllowances(
 }
 
 /**
- * Normalizes and refills all allowance pools if 15 hours have elapsed since
- * the user's refill timestamp. Advances nextRefillAt in 15-hour steps even
+ * Normalizes and refills all allowance pools if 10 hours have elapsed since
+ * the user's refill timestamp. Advances nextRefillAt in 10-hour steps even
  * when multiple refill periods have elapsed, without double-granting.
  */
 export function applyRefillIfDue(

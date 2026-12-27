@@ -29,11 +29,11 @@ import {
   onRequestPost as chatOnRequestPost,
 } from "../../functions/api/chat.ts";
 
-describe("15-hour allowance pools", () => {
-  it("grants exact full new-user allowances: 10 images, 4 video, 200 chat and no countdown", () => {
+describe("10-hour allowance pools", () => {
+  it("grants exact full new-user allowances: 30 images, 4 video, 200 chat and no countdown", () => {
     const start = 1_700_000_000_000;
     const initial = createInitialAllowances(start, "supabase");
-    assert.equal(initial.imagesRemaining, 10);
+    assert.equal(initial.imagesRemaining, 30);
     assert.equal(initial.imagesLimit, ALLOWANCE_LIMITS.images);
     assert.equal(initial.videoRemaining, 4);
     assert.equal(initial.videoLimit, ALLOWANCE_LIMITS.video);
@@ -45,11 +45,11 @@ describe("15-hour allowance pools", () => {
     assert.equal(getActiveLimitPillForPool(initial, "images", start), null);
     assert.equal(
       formatAllowanceSummary(initial),
-      "Images 10/10 · Video 4/4 · Chat 200/200"
+      "Images 30/30 · Video 4/4 · Chat 200/200"
     );
   });
 
-  it("repairs buggy zero-credit never-used and corrupt/partial records to 10/10 without double-granting", () => {
+  it("repairs buggy zero-credit never-used and corrupt/partial records to 30/30 without double-granting", () => {
     const now = 1_700_000_000_000;
 
     // Legacy untouched record with 0 image credits (buggy new-user state)
@@ -68,7 +68,7 @@ describe("15-hour allowance pools", () => {
       "local-store"
     );
     assert.equal(legacyZero.repaired, true);
-    assert.equal(legacyZero.state.imagesRemaining, 10);
+    assert.equal(legacyZero.state.imagesRemaining, 30);
     assert.equal(legacyZero.state.imagesUsed, 0);
     assert.ok(legacyZero.state.nextRefillAt - now <= REFILL_INTERVAL_MS);
     assert.equal(getActiveLimitPillForPool(legacyZero.state, "images", now), null);
@@ -87,27 +87,61 @@ describe("15-hour allowance pools", () => {
       "local-store"
     );
     assert.equal(explicitBug.repaired, true);
-    assert.equal(explicitBug.state.imagesRemaining, 10);
+    assert.equal(explicitBug.state.imagesRemaining, 30);
 
     // Corrupt / missing record
     const corrupt = repairAndNormalizeAllowances(null, now, "guest-local");
     assert.equal(corrupt.repaired, true);
-    assert.equal(corrupt.state.imagesRemaining, 10);
+    assert.equal(corrupt.state.imagesRemaining, 30);
     assert.equal(corrupt.state.videoRemaining, 4);
     assert.equal(corrupt.state.chatRemaining, 200);
   });
 
-  it("preserves genuinely exhausted user with <=15h countdown and no 24h message", () => {
+  it("upgrades existing 10-image records to 30 without erasing already-used quota", () => {
+    const now = 1_700_000_000_000;
+    const partiallyUsed = repairAndNormalizeAllowances({
+      imagesRemaining: 7,
+      imagesLimit: 10,
+      videoRemaining: 4,
+      videoLimit: 4,
+      chatRemaining: 200,
+      chatLimit: 200,
+      lastRefillAt: now,
+      nextRefillAt: now + REFILL_INTERVAL_MS,
+      imagesUsed: 3,
+      version: 2,
+    }, now, "local-store");
+    assert.equal(partiallyUsed.state.imagesRemaining, 27);
+    assert.equal(partiallyUsed.state.imagesUsed, 3);
+    assert.equal(partiallyUsed.state.imagesLimit, 30);
+
+    const exhausted = repairAndNormalizeAllowances({
+      imagesRemaining: 0,
+      imagesLimit: 10,
+      videoRemaining: 4,
+      videoLimit: 4,
+      chatRemaining: 200,
+      chatLimit: 200,
+      lastRefillAt: now,
+      nextRefillAt: now + REFILL_INTERVAL_MS,
+      imagesUsed: 10,
+      version: 2,
+    }, now, "local-store");
+    assert.equal(exhausted.state.imagesRemaining, 20);
+    assert.equal(exhausted.state.imagesUsed, 10);
+  });
+
+  it("preserves genuinely exhausted user with <=10h countdown and no 24h message", () => {
     const start = 1_700_000_000_000;
     let state = createInitialAllowances(start, "supabase");
 
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 30; i++) {
       const res = consumeAllowance(state, "images", 1, start + i * 1000);
       assert.equal(res.ok, true);
       state = res.state;
     }
     assert.equal(state.imagesRemaining, 0);
-    assert.equal(state.imagesUsed, 10);
+    assert.equal(state.imagesUsed, 30);
 
     // Re-normalizing / reloading MUST NOT refill a genuinely exhausted user
     const reloaded = repairAndNormalizeAllowances(state, start + 10_000, "supabase");
@@ -118,9 +152,9 @@ describe("15-hour allowance pools", () => {
     assert.ok(pill);
     assert.ok(pill.limitedUntil - (start + 10_000) <= REFILL_INTERVAL_MS);
 
-    // Capping countdown never exceeds 15:00:00
-    assert.equal(formatAllowanceCountdown(24 * 60 * 60 * 1000), "15:00:00");
-    assert.equal(formatCountdown(24 * 60 * 60 * 1000).hhmmss, "15:00:00");
+    // Capping countdown never exceeds 10:00:00
+    assert.equal(formatAllowanceCountdown(24 * 60 * 60 * 1000), "10:00:00");
+    assert.equal(formatCountdown(24 * 60 * 60 * 1000).hhmmss, "10:00:00");
     assert.equal(MAX_IMAGE_COOLDOWN_MS, REFILL_INTERVAL_MS);
 
     // No 24-hour text in replies
@@ -137,10 +171,10 @@ describe("15-hour allowance pools", () => {
     const start = 1_700_000_000_000;
     const initial = createInitialAllowances(start, "supabase");
     const consumed = consumeAllowance(initial, "images", 1, start);
-    assert.equal(consumed.state.imagesRemaining, 9);
+    assert.equal(consumed.state.imagesRemaining, 29);
     assert.equal(consumed.state.imagesUsed, 1);
     const refunded = refundAllowance(consumed.state, "images", 1, start + 1000);
-    assert.equal(refunded.imagesRemaining, 10);
+    assert.equal(refunded.imagesRemaining, 30);
     assert.equal(refunded.imagesUsed, 0);
   });
 
@@ -154,7 +188,7 @@ describe("15-hour allowance pools", () => {
       state = res.state;
     }
     assert.equal(state.videoRemaining, 0);
-    assert.equal(state.imagesRemaining, 10);
+    assert.equal(state.imagesRemaining, 30);
     assert.equal(state.chatRemaining, 200);
 
     const blocked = consumeAllowance(state, "video", 1, start + 5000);
@@ -167,16 +201,16 @@ describe("15-hour allowance pools", () => {
     assert.equal(pill.limitedUntil, start + REFILL_INTERVAL_MS);
   });
 
-  it("refills strictly every 15 hours and advances across multiple missed periods without double-granting", () => {
+  it("refills strictly every 10 hours and advances across multiple missed periods without double-granting", () => {
     const start = 1_700_000_000_000;
     let state = createInitialAllowances(start, "supabase");
     state = consumeAllowance(state, "images", 7, start).state;
     state = consumeAllowance(state, "chat", 50, start).state;
 
-    // 14h59m elapsed -> must NOT refill yet
+    // 9h59m elapsed -> must NOT refill yet
     const almost = applyRefillIfDue(state, start + REFILL_INTERVAL_MS - 60_000);
     assert.equal(almost.refilled, false);
-    assert.equal(almost.state.imagesRemaining, 3);
+    assert.equal(almost.state.imagesRemaining, 23);
     assert.equal(almost.state.chatRemaining, 150);
 
     // 3.4 periods elapsed -> refill ONCE to FULL and advance nextRefillAt to period 4
@@ -184,7 +218,7 @@ describe("15-hour allowance pools", () => {
     const refilled = applyRefillIfDue(state, later);
     assert.equal(refilled.refilled, true);
     assert.equal(refilled.periodsPassed, 3);
-    assert.equal(refilled.state.imagesRemaining, 10);
+    assert.equal(refilled.state.imagesRemaining, 30);
     assert.equal(refilled.state.imagesUsed, 0);
     assert.equal(refilled.state.videoRemaining, 4);
     assert.equal(refilled.state.chatRemaining, 200);
@@ -199,7 +233,7 @@ describe("15-hour allowance pools", () => {
   it("formats HH:MM:SS countdown cleanly for the silent black pill", () => {
     assert.equal(formatAllowanceCountdown(0), "00:00:00");
     assert.equal(formatAllowanceCountdown(65_000), "00:01:05");
-    assert.equal(formatAllowanceCountdown(14 * 3600_000 + 59 * 60_000 + 32_000), "14:59:32");
+    assert.equal(formatAllowanceCountdown(9 * 3600_000 + 59 * 60_000 + 32_000), "09:59:32");
   });
 });
 
@@ -377,8 +411,8 @@ describe("Cloudflare Pages chat image allowance accounting", () => {
         reserveCalls++;
         return new Response(JSON.stringify([{
           allowed: true,
-          images_remaining: 9,
-          images_limit: 10,
+          images_remaining: 29,
+          images_limit: 30,
           next_refill_at: "2026-12-27T21:00:00.000Z",
         }]), { status: 200 });
       }
@@ -417,7 +451,7 @@ describe("Cloudflare Pages chat image allowance accounting", () => {
       assert.equal(refundCalls, 0);
       assert.ok(imageEvent?.dataUrl?.startsWith("data:image/png;base64,"));
       assert.equal(doneEvent?.allowance?.pool, "images");
-      assert.equal(doneEvent?.allowance?.remaining, 9);
+      assert.equal(doneEvent?.allowance?.remaining, 29);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -434,8 +468,8 @@ describe("Cloudflare Pages chat image allowance accounting", () => {
       if (url.endsWith("/rpc/consume_omni_allowance")) {
         return new Response(JSON.stringify([{
           allowed: true,
-          images_remaining: 9,
-          images_limit: 10,
+          images_remaining: 29,
+          images_limit: 30,
           next_refill_at: "2026-12-27T21:00:00.000Z",
         }]), { status: 200 });
       }
@@ -483,7 +517,7 @@ describe("Cloudflare Pages chat image allowance accounting", () => {
         return new Response(JSON.stringify([{
           allowed: false,
           images_remaining: 0,
-          images_limit: 10,
+          images_limit: 30,
           next_refill_at: "2026-12-27T21:00:00.000Z",
         }]), { status: 200 });
       }
@@ -580,7 +614,7 @@ describe("Timer pill scoping & independent chat allowance", () => {
   it("allows text chat pool consumption normally even when image and video allowances are exhausted", () => {
     const start = 1_700_000_000_000;
     let state = createInitialAllowances(start, "local-store");
-    state = consumeAllowance(state, "images", 10, start).state;
+    state = consumeAllowance(state, "images", 30, start).state;
     state = consumeAllowance(state, "video", 4, start).state;
     assert.equal(state.imagesRemaining, 0);
     assert.equal(state.videoRemaining, 0);
