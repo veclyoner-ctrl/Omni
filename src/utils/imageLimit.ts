@@ -462,7 +462,7 @@ export function isVideoIntent(text: string, hasVideoAttachment = false): boolean
 
 export function isVideoGenerationIntent(text: string): boolean {
   const trimmed = (text || "").trim();
-  if (!trimmed || isMediaNegationOrExplainOnly(trimmed)) return false;
+  if (!trimmed || isMediaNegationOrExplainOnly(trimmed) || isImageCreateIntent(trimmed)) return false;
   const n = normalizeMediaText(trimmed);
   if (hasTextMathCodeOrChallengeSignal(trimmed)) return false;
   const hasVideoNoun = /\b(video|videos|reel|reels|clip|clips|movie|animation)\b/i.test(n) ||
