@@ -4,9 +4,9 @@ import { generateGeminiImage } from "../../functions/api/_shared/geminiImage.ts"
 
 describe("Gemini image Interactions API", () => {
   it("sends text and reference images using the documented interaction input and reads output_image", async () => {
-    let requestBody: Record<string, unknown> | null = null;
+    const captured: { requestBody?: Record<string, unknown> } = {};
     const fetchFn: typeof fetch = async (_input, init) => {
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      captured.requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return new Response(JSON.stringify({
         output_image: { data: "aGVsbG8=", mime_type: "image/png" },
       }), { status: 200 });
@@ -20,13 +20,13 @@ describe("Gemini image Interactions API", () => {
     if (!result.ok) return;
     assert.equal(result.dataUrl, "data:image/png;base64,aGVsbG8=");
     assert.equal(result.model, "gemini-nano-banana-3");
-    assert.equal(requestBody?.model, "gemini-nano-banana-3");
-    assert.deepEqual(requestBody?.response_format, {
+    assert.equal(captured.requestBody?.model, "gemini-nano-banana-3");
+    assert.deepEqual(captured.requestBody?.response_format, {
       type: "image",
       mime_type: "image/png",
       aspect_ratio: "3:4",
     });
-    assert.deepEqual(requestBody?.input, [
+    assert.deepEqual(captured.requestBody?.input, [
       { type: "image", mime_type: "image/jpeg", data: "aW1hZ2U=" },
       { type: "text", text: "Create a poster" },
     ]);
