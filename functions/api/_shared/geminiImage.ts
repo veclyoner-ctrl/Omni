@@ -58,7 +58,9 @@ function toInteractionInput(parts: unknown[]): Array<Record<string, unknown>> {
       });
     }
   }
-  return content.length ? [{ type: "user_input", content }] : [];
+  // Gemini Developer API expects content blocks directly in `input`; the
+  // `user_input` wrapper belongs to a different Interactions API surface.
+  return content;
 }
 
 export async function generateGeminiImage(
@@ -68,8 +70,7 @@ export async function generateGeminiImage(
   fetchFn: typeof fetch = fetch,
 ): Promise<GeminiImageOutcome> {
   const input = toInteractionInput(parts);
-  const userContent = input[0]?.content as Array<Record<string, unknown>> | undefined;
-  if (!userContent?.some((part) => part.type === "text")) {
+  if (!input.some((part) => part.type === "text")) {
     return { ok: false, status: 400, errorStatus: "MISSING_IMAGE_PROMPT", rawText: "", retryAfterHeader: null, quotaHit: false };
   }
 
@@ -77,6 +78,7 @@ export async function generateGeminiImage(
   let lastErrorStatus = "NO_IMAGE_OUTPUT";
   let lastRawText = "";
   let lastRetryAfterHeader: string | null = null;
+  let quotaFailure: { status: number; errorStatus: string; rawText: string; retryAfterHeader: string | null } | null = null;
 
   for (const model of PUBLIC_IMAGE_MODELS) {
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -114,15 +116,17 @@ export async function generateGeminiImage(
         } catch {
           lastErrorStatus = `HTTP_${response.status}`;
         }
-        // A rate limit applies to the key/project, not just this model: do not waste time
-        // cycling through every model or display a misleading long wait.
-        const quotaError = /resource_exhausted|rate.?limit|quota|too many requests|limit exceeded/i.test(
+        // Gemini quotas can be model-specific. Try the next configured image
+        // model once before reporting a provider-wide temporary limit.
+        const quotaError = response.status === 429 || /resource_exhausted|rate.?limit|quota|too many requests|limit exceeded/i.test(
           `${lastErrorStatus} ${lastRawText}`
         );
-        if (response.status === 429 || quotaError) {
-          return {
-            ok: false, status: lastStatus, errorStatus: lastErrorStatus,
-            rawText: lastRawText, retryAfterHeader: lastRetryAfterHeader, quotaHit: true,
+        if (quotaError) {
+          quotaFailure = {
+            status: lastStatus,
+            errorStatus: lastErrorStatus,
+            rawText: lastRawText,
+            retryAfterHeader: lastRetryAfterHeader,
           };
         }
         continue;
@@ -153,6 +157,17 @@ export async function generateGeminiImage(
         quotaHit: false,
       };
     }
+  }
+
+  if (quotaFailure) {
+    return {
+      ok: false,
+      status: quotaFailure.status,
+      errorStatus: quotaFailure.errorStatus,
+      rawText: quotaFailure.rawText,
+      retryAfterHeader: quotaFailure.retryAfterHeader,
+      quotaHit: true,
+    };
   }
 
   return {
