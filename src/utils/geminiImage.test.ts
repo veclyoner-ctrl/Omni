@@ -21,6 +21,7 @@ describe("Gemini image Interactions API", () => {
     assert.equal(result.dataUrl, "data:image/png;base64,aGVsbG8=");
     assert.equal(result.model, "gemini-nano-banana-3");
     assert.equal(captured.requestBody?.model, "gemini-nano-banana-3");
+    assert.equal(captured.requestBody?.store, false);
     assert.deepEqual(captured.requestBody?.response_format, {
       type: "image",
       mime_type: "image/png",
@@ -47,7 +48,7 @@ describe("Gemini image Interactions API", () => {
     const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.model, "gemini-3.1-flash-image");
+    assert.equal(result.model, "gemini-3.1-flash-lite-image");
     assert.equal(result.mimeType, "image/webp");
     assert.equal(models.length, 2);
   });

@@ -130,12 +130,14 @@ test("health endpoint returns HTTP 200 shape with public model list", async () =
   const data = (await resp.json()) as {
     ok: boolean;
     service: string;
-    checks: { chat: string; models: string[]; googleAuth: string };
+    checks: { chat: string; imageGeneration: string; imageModels: string[]; models: string[]; googleAuth: string };
   };
   assert.equal(data.ok, true);
   assert.equal(data.service, "omni");
   const expectedChatState = (process.env.GEMINI_API_KEY || "").trim() ? "configured" : "not-configured";
   assert.equal(data.checks.chat, expectedChatState);
+  assert.equal(data.checks.imageGeneration, expectedChatState);
+  assert.ok(Array.isArray(data.checks.imageModels) && data.checks.imageModels.includes("gemini-nano-banana-3"));
   assert.ok(Array.isArray(data.checks.models) && data.checks.models.length >= 3);
   assert.ok(data.checks.models.includes("gemini-flash-lite-latest"));
 });
