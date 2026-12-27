@@ -2575,6 +2575,8 @@ export default function App() {
                 idToken={idToken || ""}
                 onAllowanceUpdated={syncAllowanceFromServer}
                 initialTab={smartToolsTab}
+                initialVideoPrompt={pendingVideoPrompt}
+                onVideoPromptHandled={() => setPendingVideoPrompt(null)}
                 onOpenImages={() => handleNavigate("images")}
                 onSelectBrainTool={(tool) => {
                   setActiveTool(tool);
