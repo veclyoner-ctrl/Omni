@@ -1346,19 +1346,23 @@ async function startServer() {
 
     // Migrate legacy email-keyed data only when its stored profile proves the same
     // Google subject. Never merge accounts on email equality alone.
+    const hasCanonicalProfile = Boolean(store.profiles[userKey]);
     const legacyProfile = store.profiles[cleanEmail];
     const existing =
       store.profiles[userKey] ??
       (legacyProfile?.id === userKey ? legacyProfile : undefined);
-    if (!store.profiles[userKey] && existing && cleanEmail !== userKey) {
+    const previousEmailKey = existing?.email ?? cleanEmail;
+    if (existing && previousEmailKey !== userKey) {
       for (const bucket of ["projects", "chats", "library", "settings", "allowances"] as const) {
         const records = store[bucket] as Record<string, unknown>;
-        if (records[userKey] === undefined && records[cleanEmail] !== undefined) {
-          records[userKey] = records[cleanEmail];
+        if (records[userKey] === undefined && records[previousEmailKey] !== undefined) {
+          records[userKey] = records[previousEmailKey];
         }
-        delete records[cleanEmail];
+        delete records[previousEmailKey];
       }
-      delete store.profiles[cleanEmail];
+      if (!hasCanonicalProfile && legacyProfile?.id === userKey) {
+        delete store.profiles[cleanEmail];
+      }
     }
 
     const grantKey = `signup:${verified.sub}`;
