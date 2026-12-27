@@ -19,7 +19,7 @@ function json(request: Request, body: Record<string, unknown>, status: number): 
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...cors(request) } });
 }
 async function verifiedUserId(request: Request, env: Env): Promise<string | null> {
-  const token = request.headers.get("Authorization")?.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() || "";
+  const token = request.headers.get("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
   const clientId = (env.GOOGLE_CLIENT_ID || env.VITE_GOOGLE_CLIENT_ID || "").trim();
   if (!token || !clientId) return null;
   try {
