@@ -1,7 +1,11 @@
+import { reserveOmniAllowance, refundOmniAllowance } from "./_shared/allowances.ts";
+
 interface Env {
   GEMINI_API_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
 }
 
 interface EventContext {
@@ -147,17 +151,17 @@ function buildImageLimitMsg(promptText: string, limitedUntil: number, isEstimate
     : `Your image limit is full for now — please try again at ${pillTime}.`;
 }
 
-async function verifyGoogleIdToken(request: Request, env: Env): Promise<boolean> {
+async function verifyGoogleIdToken(request: Request, env: Env): Promise<string | null> {
   const expectedClientId = (env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID || "").trim();
   const authHeader = request.headers.get("Authorization") || "";
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const match = authHeader.match(/^Bearer\\s+(.+)$/i);
   const token = match?.[1]?.trim() || "";
-  if (!token || !expectedClientId) return false;
+  if (!token || !expectedClientId) return null;
   try {
     const resp = await fetch(
       `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
     );
-    if (!resp.ok) return false;
+    if (!resp.ok) return null;
     const info = (await resp.json()) as {
       iss?: string;
       aud?: string;
@@ -170,9 +174,10 @@ async function verifyGoogleIdToken(request: Request, env: Env): Promise<boolean>
     const audValid = info.aud === expectedClientId;
     const emailVerified = info.email_verified === true || info.email_verified === "true";
     const expMs = Number(info.exp) * 1000;
-    return issValid && audValid && emailVerified && Number.isFinite(expMs) && expMs > Date.now() && Boolean(info.sub && info.email);
+    const valid = issValid && audValid && emailVerified && Number.isFinite(expMs) && expMs > Date.now();
+    return valid && info.sub && info.email ? info.sub : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -183,8 +188,8 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
 export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
 
-  const isAuthed = await verifyGoogleIdToken(request, env);
-  if (!isAuthed) {
+  const userId = await verifyGoogleIdToken(request, env);
+  if (!userId) {
     return jsonResponse(
       { error: "Please log in with Google first, and I will create that right away.", loginRequired: true, creditDeducted: 0 },
       401,
@@ -236,6 +241,22 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     }
   }
   parts.push({ text: finalPrompt });
+
+  const allowanceResult = await reserveOmniAllowance(env, userId, "images", "pages_image_generation");
+  if (!allowanceResult.ok) {
+    return jsonResponse(
+      {
+        error: allowanceResult.reason === "exhausted"
+          ? "Your image allowance is exhausted. It will refill on your next 15-hour cycle."
+          : "Omni could not verify your image allowance right now. Please try again shortly.",
+        quotaExceeded: allowanceResult.reason === "exhausted",
+        creditDeducted: 0,
+      },
+      allowanceResult.reason === "exhausted" ? 429 : 503,
+      request
+    );
+  }
+  const reservation = allowanceResult.reservation;
 
   let lastStatus = 0;
   let lastErrorStatus = "NO_IMAGE_OUTPUT";
@@ -296,6 +317,12 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
             edited: Boolean(body.sourceImageDataUrl),
             creditDeducted: 0,
             model,
+            allowance: {
+              pool: "images",
+              remaining: reservation.remaining,
+              limit: reservation.limit,
+              nextRefillAt: reservation.nextRefillAt,
+            },
           },
           200,
           request
@@ -309,6 +336,8 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       console.error("[omni/image] fetch error", { model, status: 0, errorStatus: lastErrorStatus });
     }
   }
+
+  await refundOmniAllowance(env, reservation);
 
   if (quotaHit) {
     const { retryAfterMs, isEstimated } = parseImageRetryInfo(lastRetryAfterHeader, lastRawErr);
