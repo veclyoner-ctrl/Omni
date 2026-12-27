@@ -460,6 +460,18 @@ export function isVideoIntent(text: string, hasVideoAttachment = false): boolean
   );
 }
 
+export function isVideoGenerationIntent(text: string): boolean {
+  const trimmed = (text || "").trim();
+  if (!trimmed || isMediaNegationOrExplainOnly(trimmed)) return false;
+  const n = normalizeMediaText(trimmed);
+  if (hasTextMathCodeOrChallengeSignal(trimmed)) return false;
+  const hasVideoNoun = /\\b(video|videos|reel|reels|clip|clips|movie|animation)\\b/i.test(n) ||
+    /(ویڈیو|ریل|کلپ)/.test(trimmed);
+  const hasCreateVerb = /\\b(create|generate|make|render|produce|banao|bnao|bana\\s*do|bana\\s*kar\\s*do|banado|bnado|banwao|banwa\\s*do)\\b/i.test(n) ||
+    /(بناؤ|بنا دو|بنا دیں|بنا کر دو|بنا کر دیں|تیار کرو|جنریٹ)/.test(trimmed);
+  return hasVideoNoun && hasCreateVerb;
+}
+
 export function isClientVideoIntent(text: string, hasVideoAttachment = false): boolean {
   return isVideoIntent(text, hasVideoAttachment);
 }
