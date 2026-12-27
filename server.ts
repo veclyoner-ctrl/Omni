@@ -2775,6 +2775,60 @@ async function startServer() {
     }
   });
 
+  // --- Video Studio quota endpoints (Google ID token verified) ---
+  app.post("/api/video/reserve", async (req, res) => {
+    const { user: verifiedUser } = await verifyRequestAuth(req);
+    if (!verifiedUser) {
+      res.status(401).json({ error: "Please sign in with Google to export a video.", loginRequired: true });
+      return;
+    }
+    const result = await reserveOmniAllowance(process.env, verifiedUser.sub, "video", "video_studio_export");
+    if (!result.ok) {
+      const exhausted = result.reason === "exhausted";
+      res.status(exhausted ? 429 : 503).json({
+        error: exhausted
+          ? "Your video export allowance is exhausted. It refills on your 15-hour cycle."
+          : "Video allowance verification is temporarily unavailable.",
+        quotaExceeded: exhausted,
+        allowance: exhausted ? result.allowance : undefined,
+      });
+      return;
+    }
+    res.status(200).json({
+      reservationKey: result.reservation.idempotencyKey,
+      allowance: {
+        pool: "video",
+        remaining: result.reservation.remaining,
+        limit: result.reservation.limit,
+        nextRefillAt: result.reservation.nextRefillAt,
+      },
+    });
+  });
+
+  app.post("/api/video/refund", async (req, res) => {
+    const { user: verifiedUser } = await verifyRequestAuth(req);
+    if (!verifiedUser) {
+      res.status(401).json({ error: "Please sign in with Google again." });
+      return;
+    }
+    const reservationKey = typeof req.body?.reservationKey === "string"
+      ? req.body.reservationKey.trim()
+      : "";
+    if (!/^omni:video:[0-9a-f-]{36}$/i.test(reservationKey)) {
+      res.status(400).json({ error: "Invalid video reservation." });
+      return;
+    }
+    const refunded = await refundOmniAllowance(process.env, {
+      userId: verifiedUser.sub,
+      pool: "video",
+      idempotencyKey: reservationKey,
+      remaining: 0,
+      limit: 0,
+      nextRefillAt: null,
+    });
+    res.status(refunded ? 200 : 503).json({ refunded });
+  });
+
   // --- Image Generation & Editing Route (Google ID token verified) ---
   app.post("/api/image", async (req, res) => {
     const { user: verifiedUser } = await verifyRequestAuth(req);
