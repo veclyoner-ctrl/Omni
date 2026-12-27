@@ -48,6 +48,21 @@ export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: stri
   const [exportProgress, setExportProgress] = useState(0);
   const [exportedUrl, setExportedUrl] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState("");
+  const [generationPrompt, setGenerationPrompt] = useState("");
+  const [generationDuration, setGenerationDuration] = useState("8s");
+  const [generationAspectRatio, setGenerationAspectRatio] = useState("16:9");
+  const [generationResolution, setGenerationResolution] = useState("720p");
+  const [generationBusy, setGenerationBusy] = useState(false);
+  const [videoJobToken, setVideoJobToken] = useState<string | null>(() => {
+    try { return localStorage.getItem("omni_video_generation_job_v1"); } catch { return null; }
+  });
+
+  useEffect(() => {
+    try {
+      if (videoJobToken) localStorage.setItem("omni_video_generation_job_v1", videoJobToken);
+      else localStorage.removeItem("omni_video_generation_job_v1");
+    } catch { /* storage may be unavailable */ }
+  }, [videoJobToken]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -266,6 +281,128 @@ export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: stri
     }
   };
 
+  const installGeneratedVideo = async (dataUrl: string) => {
+    const response = await fetch(dataUrl);
+    const blob = await response.blob();
+    if (!blob.size || !blob.type.startsWith("video/")) throw new Error("Gemini returned an invalid video file.");
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    if (exportedUrl) {
+      URL.revokeObjectURL(exportedUrl);
+      setExportedUrl(null);
+    }
+    setVideoUrl(URL.createObjectURL(blob));
+    setVideoName("Omni AI generated video.mp4");
+    setStatusNote("AI video generated successfully. You can now preview, edit, or export it.");
+    setIsPlaying(false);
+  };
+
+  const pollVideoJob = async (jobToken: string) => {
+    if (!authToken) {
+      setStatusNote("Please sign in with Google again to check this video.");
+      return;
+    }
+    setGenerationBusy(true);
+    setStatusNote("Gemini is generating your video. This can take a few minutes...");
+    try {
+      for (let attempt = 0; attempt < 24; attempt++) {
+        if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 10_000));
+        const response = await fetch("/api/video/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+          body: JSON.stringify({ action: "poll", jobToken }),
+        });
+        const data = await response.json().catch(() => ({})) as {
+          status?: string;
+          dataUrl?: string;
+          error?: string;
+          failed?: boolean;
+          retryable?: boolean;
+        };
+        if (data.status === "completed" && typeof data.dataUrl === "string") {
+          await installGeneratedVideo(data.dataUrl);
+          setVideoJobToken(null);
+          return;
+        }
+        if (data.failed || (!response.ok && !data.retryable)) {
+          setVideoJobToken(null);
+          setStatusNote(data.error || "Gemini could not complete this video.");
+          return;
+        }
+        if (!response.ok && !data.retryable) {
+          setStatusNote(data.error || "Could not check video generation status.");
+          return;
+        }
+        setStatusNote("Gemini is still generating your video. Please wait...");
+      }
+      setStatusNote("Your video is still processing. Tap “Check status” to continue without starting a second generation.");
+    } catch {
+      setStatusNote("Could not check video generation status. Your job is saved; tap “Check status” to retry.");
+    } finally {
+      setGenerationBusy(false);
+    }
+  };
+
+  const handleGenerateVideo = async () => {
+    if (!authToken) {
+      setStatusNote("Please sign in with Google to generate a video.");
+      return;
+    }
+    if (!generationPrompt.trim()) {
+      setStatusNote("Describe the video you want to create first.");
+      return;
+    }
+    setGenerationBusy(true);
+    setStatusNote("Checking your video generation allowance...");
+    try {
+      const response = await fetch("/api/video/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({
+          action: "start",
+          prompt: generationPrompt.trim(),
+          duration: generationDuration,
+          aspectRatio: generationAspectRatio,
+          resolution: generationResolution,
+        }),
+      });
+      const data = await response.json().catch(() => ({})) as {
+        status?: string;
+        dataUrl?: string;
+        jobToken?: string;
+        error?: string;
+        allowance?: { remaining?: number; limit?: number; nextRefillAt?: number | null };
+      };
+      if (typeof data.allowance?.remaining === "number" && typeof data.allowance?.limit === "number") {
+        onAllowanceUpdated?.({
+          pool: "video",
+          remaining: data.allowance.remaining,
+          limit: data.allowance.limit,
+          nextRefillAt: typeof data.allowance.nextRefillAt === "number" ? data.allowance.nextRefillAt : null,
+        });
+      }
+      if (!response.ok) {
+        setStatusNote(data.error || "Gemini video generation could not be started.");
+        return;
+      }
+      if (data.status === "completed" && typeof data.dataUrl === "string") {
+        await installGeneratedVideo(data.dataUrl);
+        setGenerationPrompt("");
+        return;
+      }
+      if (typeof data.jobToken !== "string") {
+        setStatusNote(data.error || "Gemini did not return a video generation job.");
+        return;
+      }
+      setVideoJobToken(data.jobToken);
+      await pollVideoJob(data.jobToken);
+      if (!videoJobToken) setGenerationPrompt("");
+    } catch {
+      setStatusNote("Video generation hit a temporary network issue. Please retry only if no job was created.");
+    } finally {
+      setGenerationBusy(false);
+    }
+  };
+
   const handleExport = async () => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
@@ -433,6 +570,73 @@ export function VideoStudio({ authToken, onAllowanceUpdated }: { authToken: stri
           }}
         />
       </div>
+
+      <section className="rounded-2xl border border-blue-200/70 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/20 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Generate a video with AI</h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Text prompt → MP4 · Gemini Omni 1.2 Flash</p>
+          </div>
+          <Film className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
+        </div>
+        <textarea
+          value={generationPrompt}
+          onChange={(e) => setGenerationPrompt(e.target.value)}
+          rows={3}
+          maxLength={2000}
+          placeholder="Describe the video you want, e.g. a cinematic aerial shot of a futuristic city at sunset..."
+          className={inputClass + " resize-y"}
+          disabled={generationBusy}
+        />
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <label className={labelClass}>
+            Duration
+            <select value={generationDuration} onChange={(e) => setGenerationDuration(e.target.value)} className={inputClass} disabled={generationBusy}>
+              <option value="6s">6 seconds</option>
+              <option value="8s">8 seconds</option>
+              <option value="10s">10 seconds</option>
+              <option value="15s">15 seconds</option>
+            </select>
+          </label>
+          <label className={labelClass}>
+            Format
+            <select value={generationAspectRatio} onChange={(e) => setGenerationAspectRatio(e.target.value)} className={inputClass} disabled={generationBusy}>
+              <option value="16:9">Landscape 16:9</option>
+              <option value="9:16">Portrait 9:16</option>
+            </select>
+          </label>
+          <label className={labelClass}>
+            Resolution
+            <select value={generationResolution} onChange={(e) => setGenerationResolution(e.target.value)} className={inputClass} disabled={generationBusy}>
+              <option value="720p">720p</option>
+              <option value="1080p">1080p</option>
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void handleGenerateVideo()}
+            disabled={generationBusy || !generationPrompt.trim()}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {generationBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Film className="w-4 h-4" />}
+            {generationBusy ? "Generating..." : "Generate video"}
+          </button>
+          {videoJobToken && !generationBusy && (
+            <button
+              type="button"
+              onClick={() => void pollVideoJob(videoJobToken)}
+              className="px-4 py-2 rounded-xl text-sm font-medium border border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40"
+            >
+              Check status
+            </button>
+          )}
+        </div>
+        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+          AI video generation needs Gemini API Paid Tier 1 access and may use paid Google API credits. Each generation uses one Omni video allowance.
+        </p>
+      </section>
 
       {!videoUrl ? (
         <button
