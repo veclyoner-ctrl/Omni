@@ -407,7 +407,11 @@ export function VideoStudio({ authToken, onAllowanceUpdated, initialPrompt, auto
 
   useEffect(() => {
     const prompt = initialPrompt?.trim() || "";
-    if (!autoGenerate || !prompt || autoGenerateHandledRef.current === prompt) return;
+    if (!prompt) {
+      autoGenerateHandledRef.current = null;
+      return;
+    }
+    if (!autoGenerate || autoGenerateHandledRef.current === prompt) return;
     autoGenerateHandledRef.current = prompt;
     setGenerationPrompt(prompt);
     onAutoGenerateHandled?.();
