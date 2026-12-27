@@ -1,15 +1,33 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   PLUGIN_CONNECT_URLS,
+  PLUGIN_OPEN_URLS,
+  PLUGIN_REGISTRY,
   CONNECTOR_OFFICIAL_URLS,
   PLUGIN_LOGIN_OPENED_TEXT,
+  OMNI_PLUGINS_STATE_KEY,
+  beginPluginConnect,
+  buildConnectAllQueue,
+  buildSelectedPluginsPromptAddon,
+  cancelPluginPending,
+  confirmPluginConnected,
+  createEmptyPluginState,
+  disconnectPluginState,
   getPluginConnectUrl,
+  getPluginOpenUrl,
   isValidOfficialPluginUrl,
+  loadPluginConnectionState,
   openPluginConnectPage,
+  savePluginConnectionState,
+  togglePluginSelectedForChat,
+  type StorageLike,
 } from "./plugins.ts";
+import { buildSystemInstruction } from "./systemPrompt.ts";
 
-const EXPECTED_PLUGIN_IDS = [
+const REQUIRED_PLUGIN_IDS = [
+  // Existing 15 preserved
   "supabase",
   "github",
   "google-ai-studio",
@@ -25,17 +43,89 @@ const EXPECTED_PLUGIN_IDS = [
   "youtube",
   "whatsapp",
   "stripe",
+  // Added requested plugins
+  "google-docs",
+  "google-sheets",
+  "google-slides",
+  "google-meet",
+  "google-maps",
+  "google-photos",
+  "google-contacts",
+  "gitlab",
+  "bitbucket",
+  "slack",
+  "discord",
+  "telegram",
+  "trello",
+  "asana",
+  "jira",
+  "linear",
+  "dropbox",
+  "onedrive",
+  "box",
+  "zoom",
+  "microsoft-teams",
+  "outlook",
+  "spotify",
+  "x",
+  "facebook",
+  "instagram",
+  "linkedin",
+  "reddit",
+  "pinterest",
+  "shopify",
+  "paypal",
+  "wordpress",
+  "figma",
+  "canva",
+  "airtable",
+  "zapier",
+  "ifttt",
+  "hubspot",
+  "salesforce",
+  "mailchimp",
+  "twitch",
+  "soundcloud",
+  "wikipedia",
+  "weather",
+  "news",
+  "translate",
 ];
 
-describe("Plugin official connect URLs and honest non-demo behavior", () => {
-  it("defines a valid official https URL for every plugin in the catalog", () => {
-    for (const id of EXPECTED_PLUGIN_IDS) {
-      const url = getPluginConnectUrl(id);
-      assert.ok(url, `Missing official URL for plugin: ${id}`);
-      assert.equal(isValidOfficialPluginUrl(url), true, `Invalid URL for ${id}: ${url}`);
-      assert.ok(url.startsWith("https://"), `URL must be HTTPS for ${id}: ${url}`);
+function createMemoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, val) => {
+      map.set(key, val);
+    },
+  };
+}
+
+describe("Plugin catalog, official connect/open URLs, and honest state", () => {
+  it("contains every existing and requested plugin with zero duplicates", () => {
+    const registryIds = PLUGIN_REGISTRY.map((p) => p.id);
+    assert.equal(new Set(registryIds).size, registryIds.length, "Duplicate plugin IDs found");
+
+    for (const id of REQUIRED_PLUGIN_IDS) {
+      assert.ok(registryIds.includes(id), `Missing required plugin: ${id}`);
     }
-    assert.equal(Object.keys(PLUGIN_CONNECT_URLS).length, EXPECTED_PLUGIN_IDS.length);
+    assert.equal(PLUGIN_REGISTRY.length, REQUIRED_PLUGIN_IDS.length);
+  });
+
+  it("defines valid official https connect and open URLs for every plugin", () => {
+    for (const plugin of PLUGIN_REGISTRY) {
+      const connectUrl = getPluginConnectUrl(plugin.id);
+      const openUrl = getPluginOpenUrl(plugin.id);
+      assert.ok(connectUrl, `Missing connectUrl for plugin: ${plugin.id}`);
+      assert.ok(openUrl, `Missing openUrl for plugin: ${plugin.id}`);
+      assert.equal(isValidOfficialPluginUrl(connectUrl), true, `Invalid connectUrl for ${plugin.id}: ${connectUrl}`);
+      assert.equal(isValidOfficialPluginUrl(openUrl), true, `Invalid openUrl for ${plugin.id}: ${openUrl}`);
+      assert.equal(connectUrl, plugin.connectUrl);
+      assert.equal(openUrl, plugin.openUrl);
+    }
+    assert.equal(Object.keys(PLUGIN_CONNECT_URLS).length, PLUGIN_REGISTRY.length);
+    assert.equal(Object.keys(PLUGIN_OPEN_URLS).length, PLUGIN_REGISTRY.length);
   });
 
   it("defines valid official https URLs for all built-in Settings connectors", () => {
@@ -47,13 +137,14 @@ describe("Plugin official connect URLs and honest non-demo behavior", () => {
   it("rejects placeholder, fake, local, and non-https URLs", () => {
     assert.equal(isValidOfficialPluginUrl("http://github.com/login"), false);
     assert.equal(isValidOfficialPluginUrl("https://example.com/oauth"), false);
+    assert.equal(isValidOfficialPluginUrl("https://sub.example.org/oauth"), false);
     assert.equal(isValidOfficialPluginUrl("https://localhost:3000/callback"), false);
     assert.equal(isValidOfficialPluginUrl("https://placeholder.example.org"), false);
     assert.equal(isValidOfficialPluginUrl("javascript:alert(1)"), false);
   });
 
-  it("opens the official URL synchronously with noopener,noreferrer and NEVER marks Connected", () => {
-    for (const id of EXPECTED_PLUGIN_IDS) {
+  it("opens official URL with noopener,noreferrer and NEVER marks Connected on click", () => {
+    for (const id of REQUIRED_PLUGIN_IDS) {
       const calls: Array<{ url: string; target: string; features: string }> = [];
       const result = openPluginConnectPage(id, (url, target, features) => {
         calls.push({ url, target, features });
@@ -81,5 +172,91 @@ describe("Plugin official connect URLs and honest non-demo behavior", () => {
     assert.equal(unknown.ok, false);
     assert.equal(unknown.connected, false);
     assert.equal(unknown.url, null);
+  });
+});
+
+describe("Honest connect/confirm/disconnect state, persistence, queue, and chat context", () => {
+  it("transitions Not connected -> Connecting… -> Connected -> Toggled -> Disconnected and persists", () => {
+    const storage = createMemoryStorage();
+    let state = createEmptyPluginState();
+
+    // Opening connect sets pending ONLY (never connected)
+    state = beginPluginConnect(state, "github");
+    assert.deepEqual(state.pendingIds, ["github"]);
+    assert.deepEqual(state.connectedIds, []);
+    assert.deepEqual(state.selectedForChatIds, []);
+
+    // Cancelling clears pending without connecting
+    state = cancelPluginPending(state, "github");
+    assert.deepEqual(state.pendingIds, []);
+    assert.deepEqual(state.connectedIds, []);
+
+    // Confirming moves into connectedIds and enables chat chip
+    state = beginPluginConnect(state, "github");
+    state = confirmPluginConnected(state, "github");
+    assert.deepEqual(state.pendingIds, []);
+    assert.deepEqual(state.connectedIds, ["github"]);
+    assert.deepEqual(state.selectedForChatIds, ["github"]);
+
+    // Persist and reload cleanly
+    savePluginConnectionState(state, storage);
+    assert.ok(storage.getItem(OMNI_PLUGINS_STATE_KEY));
+    const reloaded = loadPluginConnectionState(storage);
+    assert.deepEqual(reloaded.connectedIds, ["github"]);
+    assert.deepEqual(reloaded.selectedForChatIds, ["github"]);
+
+    // Toggle selected chat context on/off
+    const toggledOff = togglePluginSelectedForChat(reloaded, "github");
+    assert.deepEqual(toggledOff.selectedForChatIds, []);
+    const toggledOn = togglePluginSelectedForChat(toggledOff, "github");
+    assert.deepEqual(toggledOn.selectedForChatIds, ["github"]);
+
+    // Cannot select an unconnected plugin for chat
+    const ignoredUnconnected = togglePluginSelectedForChat(toggledOn, "slack");
+    assert.deepEqual(ignoredUnconnected.selectedForChatIds, ["github"]);
+
+    // Disconnect removes from connected, pending, and chat selection
+    const disconnected = disconnectPluginState(toggledOn, "github");
+    assert.deepEqual(disconnected.connectedIds, []);
+    assert.deepEqual(disconnected.pendingIds, []);
+    assert.deepEqual(disconnected.selectedForChatIds, []);
+  });
+
+  it("builds a Connect-all queue excluding already connected plugins", () => {
+    const queue = buildConnectAllQueue(["github", "notion", "unknown-id"]);
+    assert.ok(!queue.includes("github"));
+    assert.ok(!queue.includes("notion"));
+    assert.ok(queue.includes("slack"));
+    assert.equal(queue.length, PLUGIN_REGISTRY.length - 2);
+  });
+
+  it("builds honest chat context add-on for selected connected plugins and injects into systemPrompt", () => {
+    assert.equal(buildSelectedPluginsPromptAddon([]), "");
+    assert.equal(buildSelectedPluginsPromptAddon(["nonexistent"]), "");
+
+    const addon = buildSelectedPluginsPromptAddon(["github", "slack", "google-sheets"]);
+    assert.ok(addon.includes("GitHub (Developer)"));
+    assert.ok(addon.includes("Slack (Messaging)"));
+    assert.ok(addon.includes("Google Sheets (Google)"));
+    assert.ok(/do not have live oauth/i.test(addon));
+
+    const sys = buildSystemInstruction("Ali", "", "Draft a release update", {
+      pluginContext: addon,
+    });
+    assert.ok(sys.includes("GitHub (Developer)"));
+    assert.ok(sys.includes("Slack (Messaging)"));
+  });
+
+  it("wires selectedPlugins and pluginContext across App, ComposerBar, Cloudflare chat, and Express server", () => {
+    const appSrc = readFileSync("src/App.tsx", "utf8");
+    const composerSrc = readFileSync("src/components/ComposerBar.tsx", "utf8");
+    const cfChatSrc = readFileSync("functions/api/chat.ts", "utf8");
+    const serverSrc = readFileSync("server.ts", "utf8");
+
+    assert.ok(appSrc.includes("selectedPlugins: pluginState.selectedForChatIds"));
+    assert.ok(appSrc.includes("pluginContext: buildSelectedPluginsPromptAddon("));
+    assert.ok(composerSrc.includes("connectedPlugins.map"));
+    assert.ok(cfChatSrc.includes("buildSelectedPluginsPromptAddon(body.selectedPlugins)"));
+    assert.ok(serverSrc.includes("buildSelectedPluginsPromptAddon(selectedPlugins)"));
   });
 });

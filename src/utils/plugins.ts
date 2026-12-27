@@ -1,32 +1,916 @@
 /**
- * Official external login/connect URLs for every plugin in Omni's catalog.
+ * Canonical plugin registry, real official external connect/open URLs,
+ * honest user-confirmed connection state persistence, Connect-all queue,
+ * and chat system-prompt context builder for Omni.
  *
- * Honesty rule: Omni currently has NO third-party OAuth callback / token exchange
- * configured for these services. Opening an official login URL in a new tab
- * NEVER marks a plugin "Connected". A plugin may only show "Connected" after a
- * real verified OAuth/callback connection.
+ * Honesty & Security rules:
+ * - Zero secrets, zero API keys, zero fake OAuth tokens in frontend code.
+ * - Opening an official URL in a new tab NEVER marks a plugin Connected on its own.
+ * - State moves: Not connected -> Connecting… (link opened) -> Connected (user confirms).
+ * - Omni never claims to have live OAuth API access unless real tokens exist.
  */
+
+export type PluginCategory =
+  | "Google"
+  | "Productivity"
+  | "Developer"
+  | "Messaging"
+  | "Storage"
+  | "Social"
+  | "Media"
+  | "Design"
+  | "Business"
+  | "Payments"
+  | "AI"
+  | "Database"
+  | "Utilities";
+
+export const PLUGIN_CATEGORIES: readonly PluginCategory[] = [
+  "Google",
+  "Productivity",
+  "Developer",
+  "Messaging",
+  "Storage",
+  "Social",
+  "Media",
+  "Design",
+  "Business",
+  "Payments",
+  "AI",
+  "Database",
+  "Utilities",
+] as const;
+
+export interface PluginDefinition {
+  id: string;
+  name: string;
+  initials: string;
+  category: PluginCategory;
+  description: string;
+  color: string;
+  bgClass: string;
+  connectUrl: string;
+  openUrl: string;
+}
+
 export const PLUGIN_CONNECT_URLS: Record<string, string> = {
+  // Existing catalog (preserved)
   supabase: "https://supabase.com/dashboard/sign-in",
-  github: "https://github.com/login",
+  github: "https://github.com/settings/applications",
+  "google-ai-studio": "https://aistudio.google.com/app/apikey",
+  gemini: "https://gemini.google.com/app",
+  chatgpt: "https://chatgpt.com/#settings/DataControls",
+  claude: "https://claude.ai/settings/integrations",
+  drive: "https://myaccount.google.com/connections?continue=https%3A%2F%2Fdrive.google.com%2F",
+  gmail: "https://myaccount.google.com/connections?continue=https%3A%2F%2Fmail.google.com%2F",
+  calendar: "https://myaccount.google.com/connections?continue=https%3A%2F%2Fcalendar.google.com%2F",
+  firebase: "https://console.firebase.google.com/",
+  vercel: "https://vercel.com/account/integrations",
+  notion: "https://www.notion.so/my-integrations",
+  youtube: "https://myaccount.google.com/connections?continue=https%3A%2F%2Fwww.youtube.com%2F",
+  whatsapp: "https://web.whatsapp.com/",
+  stripe: "https://dashboard.stripe.com/settings/apps",
+
+  // Google Suite
+  "google-docs": "https://myaccount.google.com/connections?continue=https%3A%2F%2Fdocs.google.com%2F",
+  "google-sheets": "https://myaccount.google.com/connections?continue=https%3A%2F%2Fsheets.google.com%2F",
+  "google-slides": "https://myaccount.google.com/connections?continue=https%3A%2F%2Fslides.google.com%2F",
+  "google-meet": "https://myaccount.google.com/connections?continue=https%3A%2F%2Fmeet.google.com%2F",
+  "google-maps": "https://myaccount.google.com/connections?continue=https%3A%2F%2Fmaps.google.com%2F",
+  "google-photos": "https://myaccount.google.com/connections?continue=https%3A%2F%2Fphotos.google.com%2F",
+  "google-contacts": "https://myaccount.google.com/connections?continue=https%3A%2F%2Fcontacts.google.com%2F",
+
+  // Developer
+  gitlab: "https://gitlab.com/-/user_settings/applications",
+  bitbucket: "https://bitbucket.org/account/settings/app-authorizations/",
+
+  // Messaging & Meetings
+  slack: "https://slack.com/apps/manage",
+  discord: "https://discord.com/developers/applications",
+  telegram: "https://web.telegram.org/",
+  zoom: "https://marketplace.zoom.us/user/installed",
+  "microsoft-teams": "https://teams.microsoft.com/",
+  outlook: "https://account.live.com/consent/Manage",
+
+  // Productivity & Automation
+  trello: "https://id.atlassian.com/manage-profile/apps",
+  asana: "https://app.asana.com/0/my-apps",
+  jira: "https://id.atlassian.com/manage-profile/apps",
+  linear: "https://linear.app/settings/account/security",
+  airtable: "https://airtable.com/account",
+  zapier: "https://zapier.com/app/connections",
+  ifttt: "https://ifttt.com/my_services",
+
+  // Cloud Storage
+  dropbox: "https://www.dropbox.com/account/connected_apps",
+  onedrive: "https://account.live.com/consent/Manage",
+  box: "https://app.box.com/account/security",
+
+  // Social
+  x: "https://x.com/settings/connected_apps",
+  facebook: "https://www.facebook.com/settings?tab=applications",
+  instagram: "https://www.instagram.com/accounts/manage_access/",
+  linkedin: "https://www.linkedin.com/mypreferences/d/categories/account",
+  reddit: "https://www.reddit.com/prefs/apps",
+  pinterest: "https://www.pinterest.com/settings/security/",
+
+  // Media
+  spotify: "https://www.spotify.com/account/apps/",
+  twitch: "https://www.twitch.tv/settings/connections",
+  soundcloud: "https://soundcloud.com/settings/connections",
+
+  // Design
+  figma: "https://www.figma.com/settings",
+  canva: "https://www.canva.com/settings/your-account",
+
+  // Business / CRM / Commerce / CMS
+  shopify: "https://admin.shopify.com/store",
+  wordpress: "https://wordpress.com/me/security/connected-applications",
+  hubspot: "https://app.hubspot.com/settings/integrations",
+  salesforce: "https://login.salesforce.com/",
+  mailchimp: "https://login.mailchimp.com/",
+
+  // Payments
+  paypal: "https://www.paypal.com/myaccount/privacy/managePermissions",
+
+  // Knowledge & Utilities
+  wikipedia: "https://en.wikipedia.org/wiki/Special:UserLogin",
+  weather: "https://weather.com/",
+  news: "https://news.google.com/",
+  translate: "https://translate.google.com/",
+};
+
+export const PLUGIN_OPEN_URLS: Record<string, string> = {
+  supabase: "https://supabase.com/dashboard",
+  github: "https://github.com/",
   "google-ai-studio": "https://aistudio.google.com/",
   gemini: "https://gemini.google.com/",
-  chatgpt: "https://chatgpt.com/auth/login",
-  claude: "https://claude.ai/login",
-  drive:
-    "https://accounts.google.com/ServiceLogin?service=wise&continue=https%3A%2F%2Fdrive.google.com%2F",
-  gmail:
-    "https://accounts.google.com/ServiceLogin?service=mail&continue=https%3A%2F%2Fmail.google.com%2F",
-  calendar:
-    "https://accounts.google.com/ServiceLogin?service=cl&continue=https%3A%2F%2Fcalendar.google.com%2F",
+  chatgpt: "https://chatgpt.com/",
+  claude: "https://claude.ai/",
+  drive: "https://drive.google.com/",
+  gmail: "https://mail.google.com/",
+  calendar: "https://calendar.google.com/",
   firebase: "https://console.firebase.google.com/",
-  vercel: "https://vercel.com/login",
-  notion: "https://www.notion.so/login",
-  youtube:
-    "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F",
+  vercel: "https://vercel.com/dashboard",
+  notion: "https://www.notion.so/",
+  youtube: "https://www.youtube.com/",
   whatsapp: "https://web.whatsapp.com/",
-  stripe: "https://dashboard.stripe.com/login",
+  stripe: "https://dashboard.stripe.com/",
+
+  "google-docs": "https://docs.google.com/",
+  "google-sheets": "https://sheets.google.com/",
+  "google-slides": "https://slides.google.com/",
+  "google-meet": "https://meet.google.com/",
+  "google-maps": "https://maps.google.com/",
+  "google-photos": "https://photos.google.com/",
+  "google-contacts": "https://contacts.google.com/",
+
+  gitlab: "https://gitlab.com/",
+  bitbucket: "https://bitbucket.org/",
+
+  slack: "https://app.slack.com/",
+  discord: "https://discord.com/app",
+  telegram: "https://web.telegram.org/",
+  zoom: "https://zoom.us/",
+  "microsoft-teams": "https://teams.microsoft.com/",
+  outlook: "https://outlook.live.com/",
+
+  trello: "https://trello.com/",
+  asana: "https://app.asana.com/",
+  jira: "https://www.atlassian.com/software/jira",
+  linear: "https://linear.app/",
+  airtable: "https://airtable.com/",
+  zapier: "https://zapier.com/app/dashboard",
+  ifttt: "https://ifttt.com/",
+
+  dropbox: "https://www.dropbox.com/home",
+  onedrive: "https://onedrive.live.com/",
+  box: "https://app.box.com/",
+
+  x: "https://x.com/",
+  facebook: "https://www.facebook.com/",
+  instagram: "https://www.instagram.com/",
+  linkedin: "https://www.linkedin.com/",
+  reddit: "https://www.reddit.com/",
+  pinterest: "https://www.pinterest.com/",
+
+  spotify: "https://open.spotify.com/",
+  twitch: "https://www.twitch.tv/",
+  soundcloud: "https://soundcloud.com/",
+
+  figma: "https://www.figma.com/",
+  canva: "https://www.canva.com/",
+
+  shopify: "https://www.shopify.com/",
+  wordpress: "https://wordpress.com/",
+  hubspot: "https://app.hubspot.com/",
+  salesforce: "https://www.salesforce.com/",
+  mailchimp: "https://mailchimp.com/",
+
+  paypal: "https://www.paypal.com/myaccount/home",
+
+  wikipedia: "https://en.wikipedia.org/",
+  weather: "https://weather.com/",
+  news: "https://news.google.com/",
+  translate: "https://translate.google.com/",
 };
+
+export const PLUGIN_REGISTRY: PluginDefinition[] = [
+  // Google Workspace & Services
+  {
+    id: "drive",
+    name: "Google Drive",
+    initials: "GD",
+    category: "Google",
+    description: "Organize files, folders, and shared documents.",
+    color: "#0F9D58",
+    bgClass: "bg-green-50 text-green-700 dark:bg-green-950/60 dark:text-green-400",
+    connectUrl: PLUGIN_CONNECT_URLS.drive,
+    openUrl: PLUGIN_OPEN_URLS.drive,
+  },
+  {
+    id: "gmail",
+    name: "Gmail",
+    initials: "GM",
+    category: "Google",
+    description: "Summarize threads and draft quick email replies.",
+    color: "#EA4335",
+    bgClass: "bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400",
+    connectUrl: PLUGIN_CONNECT_URLS.gmail,
+    openUrl: PLUGIN_OPEN_URLS.gmail,
+  },
+  {
+    id: "calendar",
+    name: "Google Calendar",
+    initials: "GC",
+    category: "Google",
+    description: "Plan schedules, agendas, and event reminders.",
+    color: "#2563EB",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.calendar,
+    openUrl: PLUGIN_OPEN_URLS.calendar,
+  },
+  {
+    id: "google-docs",
+    name: "Google Docs",
+    initials: "DC",
+    category: "Google",
+    description: "Draft reports, proposals, and study notes.",
+    color: "#2563EB",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS["google-docs"],
+    openUrl: PLUGIN_OPEN_URLS["google-docs"],
+  },
+  {
+    id: "google-sheets",
+    name: "Google Sheets",
+    initials: "GS",
+    category: "Google",
+    description: "Build formulas, trackers, and clean tables.",
+    color: "#16A34A",
+    bgClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400",
+    connectUrl: PLUGIN_CONNECT_URLS["google-sheets"],
+    openUrl: PLUGIN_OPEN_URLS["google-sheets"],
+  },
+  {
+    id: "google-slides",
+    name: "Google Slides",
+    initials: "SL",
+    category: "Google",
+    description: "Outline decks, speaker notes, and slide copy.",
+    color: "#D97706",
+    bgClass: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400",
+    connectUrl: PLUGIN_CONNECT_URLS["google-slides"],
+    openUrl: PLUGIN_OPEN_URLS["google-slides"],
+  },
+  {
+    id: "google-meet",
+    name: "Google Meet",
+    initials: "MT",
+    category: "Google",
+    description: "Prepare meeting agendas and follow-up summaries.",
+    color: "#059669",
+    bgClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400",
+    connectUrl: PLUGIN_CONNECT_URLS["google-meet"],
+    openUrl: PLUGIN_OPEN_URLS["google-meet"],
+  },
+  {
+    id: "google-maps",
+    name: "Google Maps",
+    initials: "MP",
+    category: "Google",
+    description: "Find places, routes, and clickable map links.",
+    color: "#1D4ED8",
+    bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS["google-maps"],
+    openUrl: PLUGIN_OPEN_URLS["google-maps"],
+  },
+  {
+    id: "google-photos",
+    name: "Google Photos",
+    initials: "GP",
+    category: "Google",
+    description: "Plan albums, captions, and photo edits.",
+    color: "#DB2777",
+    bgClass: "bg-pink-50 text-pink-700 dark:bg-pink-950/60 dark:text-pink-400",
+    connectUrl: PLUGIN_CONNECT_URLS["google-photos"],
+    openUrl: PLUGIN_OPEN_URLS["google-photos"],
+  },
+  {
+    id: "google-contacts",
+    name: "Google Contacts",
+    initials: "CN",
+    category: "Google",
+    description: "Format contact lists and outreach templates.",
+    color: "#1D4ED8",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS["google-contacts"],
+    openUrl: PLUGIN_OPEN_URLS["google-contacts"],
+  },
+  {
+    id: "youtube",
+    name: "YouTube",
+    initials: "YT",
+    category: "Media",
+    description: "Draft video scripts, chapters, and titles.",
+    color: "#FF0000",
+    bgClass: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400",
+    connectUrl: PLUGIN_CONNECT_URLS.youtube,
+    openUrl: PLUGIN_OPEN_URLS.youtube,
+  },
+
+  // Developer & Database
+  {
+    id: "github",
+    name: "GitHub",
+    initials: "GH",
+    category: "Developer",
+    description: "Review repos, issues, commits, and pull requests.",
+    color: "#181717",
+    bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
+    connectUrl: PLUGIN_CONNECT_URLS.github,
+    openUrl: PLUGIN_OPEN_URLS.github,
+  },
+  {
+    id: "gitlab",
+    name: "GitLab",
+    initials: "GL",
+    category: "Developer",
+    description: "Help with merge requests, pipelines, and issues.",
+    color: "#E24329",
+    bgClass: "bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-400",
+    connectUrl: PLUGIN_CONNECT_URLS.gitlab,
+    openUrl: PLUGIN_OPEN_URLS.gitlab,
+  },
+  {
+    id: "bitbucket",
+    name: "Bitbucket",
+    initials: "BB",
+    category: "Developer",
+    description: "Plan branches, PR checklists, and CI configs.",
+    color: "#0052CC",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.bitbucket,
+    openUrl: PLUGIN_OPEN_URLS.bitbucket,
+  },
+  {
+    id: "supabase",
+    name: "Supabase",
+    initials: "SB",
+    category: "Database",
+    description: "Draft SQL schemas, RLS policies, and queries.",
+    color: "#10B981",
+    bgClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400",
+    connectUrl: PLUGIN_CONNECT_URLS.supabase,
+    openUrl: PLUGIN_OPEN_URLS.supabase,
+  },
+  {
+    id: "firebase",
+    name: "Firebase",
+    initials: "FB",
+    category: "Developer",
+    description: "Configure Firestore rules, hosting, and auth.",
+    color: "#D97706",
+    bgClass: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400",
+    connectUrl: PLUGIN_CONNECT_URLS.firebase,
+    openUrl: PLUGIN_OPEN_URLS.firebase,
+  },
+  {
+    id: "vercel",
+    name: "Vercel",
+    initials: "VC",
+    category: "Developer",
+    description: "Troubleshoot builds, env vars, and deployments.",
+    color: "#000000",
+    bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
+    connectUrl: PLUGIN_CONNECT_URLS.vercel,
+    openUrl: PLUGIN_OPEN_URLS.vercel,
+  },
+
+  // AI Models & Workspaces (existing preserved)
+  {
+    id: "google-ai-studio",
+    name: "Google AI Studio",
+    initials: "AS",
+    category: "AI",
+    description: "Organize prompts, schemas, and project settings.",
+    color: "#4285F4",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS["google-ai-studio"],
+    openUrl: PLUGIN_OPEN_URLS["google-ai-studio"],
+  },
+  {
+    id: "gemini",
+    name: "Gemini",
+    initials: "GE",
+    category: "AI",
+    description: "Optional external AI workflow companion.",
+    color: "#3B82F6",
+    bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS.gemini,
+    openUrl: PLUGIN_OPEN_URLS.gemini,
+  },
+  {
+    id: "chatgpt",
+    name: "ChatGPT",
+    initials: "CG",
+    category: "AI",
+    description: "Import exported chats and prompt templates.",
+    color: "#10A37F",
+    bgClass: "bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-400",
+    connectUrl: PLUGIN_CONNECT_URLS.chatgpt,
+    openUrl: PLUGIN_OPEN_URLS.chatgpt,
+  },
+  {
+    id: "claude",
+    name: "Claude",
+    initials: "CL",
+    category: "AI",
+    description: "Reference notes and structured documents.",
+    color: "#D97706",
+    bgClass: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400",
+    connectUrl: PLUGIN_CONNECT_URLS.claude,
+    openUrl: PLUGIN_OPEN_URLS.claude,
+  },
+
+  // Messaging & Meetings
+  {
+    id: "slack",
+    name: "Slack",
+    initials: "SK",
+    category: "Messaging",
+    description: "Draft channel updates, standups, and replies.",
+    color: "#4A154B",
+    bgClass: "bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300",
+    connectUrl: PLUGIN_CONNECT_URLS.slack,
+    openUrl: PLUGIN_OPEN_URLS.slack,
+  },
+  {
+    id: "discord",
+    name: "Discord",
+    initials: "DC",
+    category: "Messaging",
+    description: "Write server rules, announcements, and bot specs.",
+    color: "#5865F2",
+    bgClass: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
+    connectUrl: PLUGIN_CONNECT_URLS.discord,
+    openUrl: PLUGIN_OPEN_URLS.discord,
+  },
+  {
+    id: "telegram",
+    name: "Telegram",
+    initials: "TG",
+    category: "Messaging",
+    description: "Prepare channel posts, polls, and bot commands.",
+    color: "#0088CC",
+    bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS.telegram,
+    openUrl: PLUGIN_OPEN_URLS.telegram,
+  },
+  {
+    id: "whatsapp",
+    name: "WhatsApp",
+    initials: "WA",
+    category: "Messaging",
+    description: "Draft chat replies and broadcast messages.",
+    color: "#16A34A",
+    bgClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400",
+    connectUrl: PLUGIN_CONNECT_URLS.whatsapp,
+    openUrl: PLUGIN_OPEN_URLS.whatsapp,
+  },
+  {
+    id: "zoom",
+    name: "Zoom",
+    initials: "ZM",
+    category: "Messaging",
+    description: "Create call agendas and recap notes.",
+    color: "#2D8CFF",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.zoom,
+    openUrl: PLUGIN_OPEN_URLS.zoom,
+  },
+  {
+    id: "microsoft-teams",
+    name: "Microsoft Teams",
+    initials: "TM",
+    category: "Messaging",
+    description: "Compose team posts and meeting recaps.",
+    color: "#4B53BC",
+    bgClass: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
+    connectUrl: PLUGIN_CONNECT_URLS["microsoft-teams"],
+    openUrl: PLUGIN_OPEN_URLS["microsoft-teams"],
+  },
+  {
+    id: "outlook",
+    name: "Outlook",
+    initials: "OL",
+    category: "Messaging",
+    description: "Draft professional emails and calendar invites.",
+    color: "#0078D4",
+    bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS.outlook,
+    openUrl: PLUGIN_OPEN_URLS.outlook,
+  },
+
+  // Productivity & Automation
+  {
+    id: "notion",
+    name: "Notion",
+    initials: "NT",
+    category: "Productivity",
+    description: "Structure wiki pages, databases, and tasks.",
+    color: "#111827",
+    bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
+    connectUrl: PLUGIN_CONNECT_URLS.notion,
+    openUrl: PLUGIN_OPEN_URLS.notion,
+  },
+  {
+    id: "trello",
+    name: "Trello",
+    initials: "TR",
+    category: "Productivity",
+    description: "Build board lists, cards, and checklists.",
+    color: "#0079BF",
+    bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS.trello,
+    openUrl: PLUGIN_OPEN_URLS.trello,
+  },
+  {
+    id: "asana",
+    name: "Asana",
+    initials: "AS",
+    category: "Productivity",
+    description: "Turn goals into subtasks and sprint plans.",
+    color: "#F06A6A",
+    bgClass: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400",
+    connectUrl: PLUGIN_CONNECT_URLS.asana,
+    openUrl: PLUGIN_OPEN_URLS.asana,
+  },
+  {
+    id: "jira",
+    name: "Jira",
+    initials: "JR",
+    category: "Productivity",
+    description: "Write bug tickets, epics, and acceptance criteria.",
+    color: "#0052CC",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.jira,
+    openUrl: PLUGIN_OPEN_URLS.jira,
+  },
+  {
+    id: "linear",
+    name: "Linear",
+    initials: "LN",
+    category: "Productivity",
+    description: "Draft crisp issues, cycles, and release notes.",
+    color: "#5E6AD2",
+    bgClass: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
+    connectUrl: PLUGIN_CONNECT_URLS.linear,
+    openUrl: PLUGIN_OPEN_URLS.linear,
+  },
+  {
+    id: "airtable",
+    name: "Airtable",
+    initials: "AT",
+    category: "Productivity",
+    description: "Design base schemas, views, and formulas.",
+    color: "#18BFFF",
+    bgClass: "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-400",
+    connectUrl: PLUGIN_CONNECT_URLS.airtable,
+    openUrl: PLUGIN_OPEN_URLS.airtable,
+  },
+  {
+    id: "zapier",
+    name: "Zapier",
+    initials: "ZP",
+    category: "Productivity",
+    description: "Plan multi-step triggers and Zap workflows.",
+    color: "#FF4A00",
+    bgClass: "bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-400",
+    connectUrl: PLUGIN_CONNECT_URLS.zapier,
+    openUrl: PLUGIN_OPEN_URLS.zapier,
+  },
+  {
+    id: "ifttt",
+    name: "IFTTT",
+    initials: "IF",
+    category: "Productivity",
+    description: "Design simple if-this-then-that applets.",
+    color: "#111827",
+    bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
+    connectUrl: PLUGIN_CONNECT_URLS.ifttt,
+    openUrl: PLUGIN_OPEN_URLS.ifttt,
+  },
+
+  // Cloud Storage
+  {
+    id: "dropbox",
+    name: "Dropbox",
+    initials: "DB",
+    category: "Storage",
+    description: "Organize shared folders and backup workflows.",
+    color: "#0061FF",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.dropbox,
+    openUrl: PLUGIN_OPEN_URLS.dropbox,
+  },
+  {
+    id: "onedrive",
+    name: "OneDrive",
+    initials: "OD",
+    category: "Storage",
+    description: "Structure Microsoft cloud folders and docs.",
+    color: "#0078D4",
+    bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS.onedrive,
+    openUrl: PLUGIN_OPEN_URLS.onedrive,
+  },
+  {
+    id: "box",
+    name: "Box",
+    initials: "BX",
+    category: "Storage",
+    description: "Manage team workspaces and file permissions.",
+    color: "#0061D5",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.box,
+    openUrl: PLUGIN_OPEN_URLS.box,
+  },
+
+  // Social
+  {
+    id: "x",
+    name: "X (Twitter)",
+    initials: "X",
+    category: "Social",
+    description: "Draft short posts, threads, and replies.",
+    color: "#111827",
+    bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
+    connectUrl: PLUGIN_CONNECT_URLS.x,
+    openUrl: PLUGIN_OPEN_URLS.x,
+  },
+  {
+    id: "facebook",
+    name: "Facebook",
+    initials: "FB",
+    category: "Social",
+    description: "Write page posts, ad copy, and group updates.",
+    color: "#1877F2",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.facebook,
+    openUrl: PLUGIN_OPEN_URLS.facebook,
+  },
+  {
+    id: "instagram",
+    name: "Instagram",
+    initials: "IG",
+    category: "Social",
+    description: "Craft captions, Reels hooks, and hashtag sets.",
+    color: "#E4405F",
+    bgClass: "bg-pink-50 text-pink-700 dark:bg-pink-950/60 dark:text-pink-400",
+    connectUrl: PLUGIN_CONNECT_URLS.instagram,
+    openUrl: PLUGIN_OPEN_URLS.instagram,
+  },
+  {
+    id: "linkedin",
+    name: "LinkedIn",
+    initials: "IN",
+    category: "Social",
+    description: "Draft career posts, summaries, and messages.",
+    color: "#0A66C2",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.linkedin,
+    openUrl: PLUGIN_OPEN_URLS.linkedin,
+  },
+  {
+    id: "reddit",
+    name: "Reddit",
+    initials: "RD",
+    category: "Social",
+    description: "Draft helpful posts and community replies.",
+    color: "#FF4500",
+    bgClass: "bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-400",
+    connectUrl: PLUGIN_CONNECT_URLS.reddit,
+    openUrl: PLUGIN_OPEN_URLS.reddit,
+  },
+  {
+    id: "pinterest",
+    name: "Pinterest",
+    initials: "PT",
+    category: "Social",
+    description: "Plan pin titles, boards, and visual ideas.",
+    color: "#E60023",
+    bgClass: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400",
+    connectUrl: PLUGIN_CONNECT_URLS.pinterest,
+    openUrl: PLUGIN_OPEN_URLS.pinterest,
+  },
+
+  // Media
+  {
+    id: "spotify",
+    name: "Spotify",
+    initials: "SP",
+    category: "Media",
+    description: "Curate playlist ideas, moods, and episode notes.",
+    color: "#1DB954",
+    bgClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400",
+    connectUrl: PLUGIN_CONNECT_URLS.spotify,
+    openUrl: PLUGIN_OPEN_URLS.spotify,
+  },
+  {
+    id: "twitch",
+    name: "Twitch",
+    initials: "TW",
+    category: "Media",
+    description: "Draft stream titles, schedules, and panels.",
+    color: "#9146FF",
+    bgClass: "bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300",
+    connectUrl: PLUGIN_CONNECT_URLS.twitch,
+    openUrl: PLUGIN_OPEN_URLS.twitch,
+  },
+  {
+    id: "soundcloud",
+    name: "SoundCloud",
+    initials: "SC",
+    category: "Media",
+    description: "Write track descriptions, tags, and promos.",
+    color: "#FF5500",
+    bgClass: "bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-400",
+    connectUrl: PLUGIN_CONNECT_URLS.soundcloud,
+    openUrl: PLUGIN_OPEN_URLS.soundcloud,
+  },
+
+  // Design
+  {
+    id: "figma",
+    name: "Figma",
+    initials: "FG",
+    category: "Design",
+    description: "Plan design tokens, copy, and handoff specs.",
+    color: "#0ACF83",
+    bgClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400",
+    connectUrl: PLUGIN_CONNECT_URLS.figma,
+    openUrl: PLUGIN_OPEN_URLS.figma,
+  },
+  {
+    id: "canva",
+    name: "Canva",
+    initials: "CV",
+    category: "Design",
+    description: "Write poster copy, layouts, and brand kits.",
+    color: "#00C4CC",
+    bgClass: "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-400",
+    connectUrl: PLUGIN_CONNECT_URLS.canva,
+    openUrl: PLUGIN_OPEN_URLS.canva,
+  },
+
+  // Business / CRM / Commerce / CMS
+  {
+    id: "shopify",
+    name: "Shopify",
+    initials: "SH",
+    category: "Business",
+    description: "Write product listings, policies, and promos.",
+    color: "#5E8E3E",
+    bgClass: "bg-lime-50 text-lime-700 dark:bg-lime-950/60 dark:text-lime-400",
+    connectUrl: PLUGIN_CONNECT_URLS.shopify,
+    openUrl: PLUGIN_OPEN_URLS.shopify,
+  },
+  {
+    id: "wordpress",
+    name: "WordPress",
+    initials: "WP",
+    category: "Business",
+    description: "Draft SEO blog posts, pages, and outlines.",
+    color: "#21759B",
+    bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS.wordpress,
+    openUrl: PLUGIN_OPEN_URLS.wordpress,
+  },
+  {
+    id: "hubspot",
+    name: "HubSpot",
+    initials: "HS",
+    category: "Business",
+    description: "Draft CRM notes, follow-ups, and sequences.",
+    color: "#FF7A59",
+    bgClass: "bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-400",
+    connectUrl: PLUGIN_CONNECT_URLS.hubspot,
+    openUrl: PLUGIN_OPEN_URLS.hubspot,
+  },
+  {
+    id: "salesforce",
+    name: "Salesforce",
+    initials: "SF",
+    category: "Business",
+    description: "Plan pipeline stages, reports, and email copy.",
+    color: "#00A1E0",
+    bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS.salesforce,
+    openUrl: PLUGIN_OPEN_URLS.salesforce,
+  },
+  {
+    id: "mailchimp",
+    name: "Mailchimp",
+    initials: "MC",
+    category: "Business",
+    description: "Write newsletters, subject lines, and campaigns.",
+    color: "#B45309",
+    bgClass: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400",
+    connectUrl: PLUGIN_CONNECT_URLS.mailchimp,
+    openUrl: PLUGIN_OPEN_URLS.mailchimp,
+  },
+
+  // Payments
+  {
+    id: "stripe",
+    name: "Stripe",
+    initials: "ST",
+    category: "Payments",
+    description: "Format invoices, checkout copy, and summaries.",
+    color: "#635BFF",
+    bgClass: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
+    connectUrl: PLUGIN_CONNECT_URLS.stripe,
+    openUrl: PLUGIN_OPEN_URLS.stripe,
+  },
+  {
+    id: "paypal",
+    name: "PayPal",
+    initials: "PP",
+    category: "Payments",
+    description: "Prepare payment requests and invoice messages.",
+    color: "#003087",
+    bgClass: "bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
+    connectUrl: PLUGIN_CONNECT_URLS.paypal,
+    openUrl: PLUGIN_OPEN_URLS.paypal,
+  },
+
+  // Knowledge & Utilities
+  {
+    id: "wikipedia",
+    name: "Wikipedia",
+    initials: "WK",
+    category: "Utilities",
+    description: "Cross-check encyclopedic concepts and topics.",
+    color: "#111827",
+    bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
+    connectUrl: PLUGIN_CONNECT_URLS.wikipedia,
+    openUrl: PLUGIN_OPEN_URLS.wikipedia,
+  },
+  {
+    id: "weather",
+    name: "Weather",
+    initials: "WX",
+    category: "Utilities",
+    description: "Check forecasts and plan trips around weather.",
+    color: "#0284C7",
+    bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400",
+    connectUrl: PLUGIN_CONNECT_URLS.weather,
+    openUrl: PLUGIN_OPEN_URLS.weather,
+  },
+  {
+    id: "news",
+    name: "News",
+    initials: "NW",
+    category: "Utilities",
+    description: "Explore headlines and summarize current events.",
+    color: "#B91C1C",
+    bgClass: "bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400",
+    connectUrl: PLUGIN_CONNECT_URLS.news,
+    openUrl: PLUGIN_OPEN_URLS.news,
+  },
+  {
+    id: "translate",
+    name: "Translate",
+    initials: "TL",
+    category: "Utilities",
+    description: "Translate between English, Urdu, and more.",
+    color: "#1A73E8",
+    bgClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400",
+    connectUrl: PLUGIN_CONNECT_URLS.translate,
+    openUrl: PLUGIN_OPEN_URLS.translate,
+  },
+];
 
 export const CONNECTOR_OFFICIAL_URLS: Record<string, string> = {
   email:
@@ -42,8 +926,23 @@ export const CONNECTOR_OFFICIAL_URLS: Record<string, string> = {
 export const PLUGIN_LOGIN_OPENED_TEXT =
   "Login opened — finish signing in there, then return. Not connected yet.";
 
+export const OMNI_PLUGINS_STATE_KEY = "omni_plugins_state_v1";
+
+const PLUGIN_MAP = new Map<string, PluginDefinition>(
+  PLUGIN_REGISTRY.map((p) => [p.id, p])
+);
+
+export function getPluginById(pluginId: string): PluginDefinition | undefined {
+  return PLUGIN_MAP.get(pluginId);
+}
+
 export function getPluginConnectUrl(pluginId: string): string | null {
   const raw = PLUGIN_CONNECT_URLS[pluginId];
+  return raw && isValidOfficialPluginUrl(raw) ? raw : null;
+}
+
+export function getPluginOpenUrl(pluginId: string): string | null {
+  const raw = PLUGIN_OPEN_URLS[pluginId];
   return raw && isValidOfficialPluginUrl(raw) ? raw : null;
 }
 
@@ -64,7 +963,9 @@ export function isValidOfficialPluginUrl(rawUrl: string): boolean {
     host === "example.com" ||
     host.endsWith(".example.com") ||
     host === "example.org" ||
+    host.endsWith(".example.org") ||
     host === "example.net" ||
+    host.endsWith(".example.net") ||
     host.includes("placeholder") ||
     host.includes("your-domain")
   ) {
@@ -84,8 +985,7 @@ export interface PluginConnectResult {
 
 /**
  * Synchronously opens the official login/connect page in a new tab using
- * `noopener,noreferrer`. NEVER marks the plugin as connected because Omni
- * cannot verify third-party sign-in without an OAuth callback/token check.
+ * `noopener,noreferrer`. NEVER marks the plugin as connected on click.
  */
 export function openPluginConnectPage(
   pluginId: string,
@@ -127,4 +1027,187 @@ export function openPluginConnectPage(
     connected: false,
     statusText: PLUGIN_LOGIN_OPENED_TEXT,
   };
+}
+
+export interface PluginConnectionState {
+  /** Plugin IDs confirmed as Connected by the user. */
+  connectedIds: string[];
+  /** Plugin IDs where the user opened Connect and has not confirmed or cancelled yet. */
+  pendingIds: string[];
+  /** Subset of connectedIds currently selected as active chat context. */
+  selectedForChatIds: string[];
+  updatedAt: number;
+}
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export function createEmptyPluginState(): PluginConnectionState {
+  return {
+    connectedIds: [],
+    pendingIds: [],
+    selectedForChatIds: [],
+    updatedAt: 0,
+  };
+}
+
+export function sanitizePluginIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (!id || seen.has(id) || !PLUGIN_MAP.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= PLUGIN_REGISTRY.length) break;
+  }
+  return out;
+}
+
+export function normalizePluginConnectionState(raw: unknown): PluginConnectionState {
+  if (!raw || typeof raw !== "object") return createEmptyPluginState();
+  const obj = raw as Partial<PluginConnectionState>;
+  const connectedIds = sanitizePluginIds(obj.connectedIds);
+  const connectedSet = new Set(connectedIds);
+  const pendingIds = sanitizePluginIds(obj.pendingIds).filter((id) => !connectedSet.has(id));
+  const selectedForChatIds = sanitizePluginIds(obj.selectedForChatIds).filter((id) =>
+    connectedSet.has(id)
+  );
+  const updatedAt = typeof obj.updatedAt === "number" && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0;
+  return { connectedIds, pendingIds, selectedForChatIds, updatedAt };
+}
+
+export function loadPluginConnectionState(storage?: StorageLike | null): PluginConnectionState {
+  const store =
+    storage ??
+    (typeof window !== "undefined" && typeof window.localStorage !== "undefined"
+      ? window.localStorage
+      : null);
+  if (!store) return createEmptyPluginState();
+  try {
+    const raw = store.getItem(OMNI_PLUGINS_STATE_KEY);
+    if (!raw) return createEmptyPluginState();
+    return normalizePluginConnectionState(JSON.parse(raw));
+  } catch {
+    return createEmptyPluginState();
+  }
+}
+
+export function savePluginConnectionState(
+  state: PluginConnectionState,
+  storage?: StorageLike | null
+): void {
+  const store =
+    storage ??
+    (typeof window !== "undefined" && typeof window.localStorage !== "undefined"
+      ? window.localStorage
+      : null);
+  if (!store) return;
+  try {
+    store.setItem(
+      OMNI_PLUGINS_STATE_KEY,
+      JSON.stringify(normalizePluginConnectionState(state))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function beginPluginConnect(
+  state: PluginConnectionState,
+  pluginId: string
+): PluginConnectionState {
+  if (!PLUGIN_MAP.has(pluginId)) return state;
+  if (state.connectedIds.includes(pluginId)) return state;
+  if (state.pendingIds.includes(pluginId)) return state;
+  return {
+    ...state,
+    pendingIds: [...state.pendingIds, pluginId],
+    updatedAt: Date.now(),
+  };
+}
+
+export function cancelPluginPending(
+  state: PluginConnectionState,
+  pluginId: string
+): PluginConnectionState {
+  if (!state.pendingIds.includes(pluginId)) return state;
+  return {
+    ...state,
+    pendingIds: state.pendingIds.filter((id) => id !== pluginId),
+    updatedAt: Date.now(),
+  };
+}
+
+export function confirmPluginConnected(
+  state: PluginConnectionState,
+  pluginId: string
+): PluginConnectionState {
+  if (!PLUGIN_MAP.has(pluginId)) return state;
+  const connectedIds = state.connectedIds.includes(pluginId)
+    ? state.connectedIds
+    : [...state.connectedIds, pluginId];
+  const pendingIds = state.pendingIds.filter((id) => id !== pluginId);
+  const selectedForChatIds = state.selectedForChatIds.includes(pluginId)
+    ? state.selectedForChatIds
+    : [...state.selectedForChatIds, pluginId];
+  return {
+    connectedIds,
+    pendingIds,
+    selectedForChatIds,
+    updatedAt: Date.now(),
+  };
+}
+
+export function disconnectPluginState(
+  state: PluginConnectionState,
+  pluginId: string
+): PluginConnectionState {
+  return {
+    connectedIds: state.connectedIds.filter((id) => id !== pluginId),
+    pendingIds: state.pendingIds.filter((id) => id !== pluginId),
+    selectedForChatIds: state.selectedForChatIds.filter((id) => id !== pluginId),
+    updatedAt: Date.now(),
+  };
+}
+
+export function togglePluginSelectedForChat(
+  state: PluginConnectionState,
+  pluginId: string
+): PluginConnectionState {
+  if (!state.connectedIds.includes(pluginId)) return state;
+  const selectedForChatIds = state.selectedForChatIds.includes(pluginId)
+    ? state.selectedForChatIds.filter((id) => id !== pluginId)
+    : [...state.selectedForChatIds, pluginId];
+  return {
+    ...state,
+    selectedForChatIds,
+    updatedAt: Date.now(),
+  };
+}
+
+export function buildConnectAllQueue(
+  connectedIds: readonly string[],
+  catalogIds?: readonly string[]
+): string[] {
+  const connected = new Set(connectedIds);
+  const ids = catalogIds ?? PLUGIN_REGISTRY.map((p) => p.id);
+  return ids.filter((id) => PLUGIN_MAP.has(id) && !connected.has(id));
+}
+
+export function buildSelectedPluginsPromptAddon(selectedIds?: readonly string[] | null): string {
+  const validIds = sanitizePluginIds(selectedIds);
+  if (validIds.length === 0) return "";
+  const list = validIds
+    .slice(0, 20)
+    .map((id) => {
+      const meta = PLUGIN_MAP.get(id);
+      return meta ? `${meta.name} (${meta.category})` : id;
+    })
+    .join(", ");
+  return `Selected connected plugins for this message (user-confirmed in Plugins hub): ${list}. Tailor workflows, drafts, links, formulas, scripts, and step-by-step instructions to these selected apps whenever relevant. Honesty rule: you do NOT have live OAuth API read/write tokens for these external accounts inside this chat, so never fabricate reading their inbox/files/calendar/database or claim an action was sent automatically — provide ready-to-use drafts, links, or exact steps they can paste/run right there.`;
 }

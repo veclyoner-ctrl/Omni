@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   PanelLeftOpen,
   SquarePen,
@@ -91,6 +91,19 @@ import {
   saveWorkflows,
 } from "./utils/workflows";
 import { loadCustomTools, saveCustomTools } from "./utils/connectors";
+import {
+  beginPluginConnect,
+  buildSelectedPluginsPromptAddon,
+  cancelPluginPending,
+  confirmPluginConnected,
+  disconnectPluginState,
+  getPluginById,
+  loadPluginConnectionState,
+  savePluginConnectionState,
+  togglePluginSelectedForChat,
+  type PluginConnectionState,
+  type PluginDefinition,
+} from "./utils/plugins";
 import { evaluateSafeMath } from "./utils/dataAnalysis";
 import {
   clearImageLimit,
@@ -279,6 +292,23 @@ export default function App() {
   const [memories, setMemories] = useState<MemoryItem[]>(() => loadMemories());
   const [workflows, setWorkflows] = useState<WorkflowTemplate[]>(() => loadWorkflows());
   const [customTools, setCustomTools] = useState<CustomApiTool[]>(() => loadCustomTools());
+  const [pluginState, setPluginState] = useState<PluginConnectionState>(() =>
+    loadPluginConnectionState()
+  );
+  const updatePluginState = (updater: (prev: PluginConnectionState) => PluginConnectionState) => {
+    setPluginState((prev) => {
+      const next = updater(prev);
+      savePluginConnectionState(next);
+      return next;
+    });
+  };
+  const connectedPluginObjects = useMemo(
+    () =>
+      pluginState.connectedIds
+        .map((id) => getPluginById(id))
+        .filter((p): p is PluginDefinition => Boolean(p)),
+    [pluginState.connectedIds]
+  );
   const [pendingCharts, setPendingCharts] = useState<DataChartSpec[]>([]);
   const [activeReminderAlert, setActiveReminderAlert] = useState<{
     item: ReminderItem;
@@ -1662,6 +1692,8 @@ export default function App() {
           activeToolId: resolvedTool?.id,
           toolContext: buildToolPromptAddon(resolvedTool),
           toolCreditCost: resolvedTool?.creditCost,
+          selectedPlugins: pluginState.selectedForChatIds,
+          pluginContext: buildSelectedPluginsPromptAddon(pluginState.selectedForChatIds),
           location,
         },
         callbacks: {
@@ -2585,6 +2617,12 @@ export default function App() {
                   explicitMediaLimitJustHit={explicitMediaLimitJustHit}
                   activeTool={activeTool}
                   onClearActiveTool={() => setActiveTool(null)}
+                  connectedPlugins={connectedPluginObjects}
+                  selectedPluginIds={pluginState.selectedForChatIds}
+                  onTogglePluginForChat={(id) =>
+                    updatePluginState((prev) => togglePluginSelectedForChat(prev, id))
+                  }
+                  onOpenPlugins={() => handleNavigate("plugins")}
                 />
               </div>
             </>
@@ -2626,7 +2664,29 @@ export default function App() {
           {activeView === "plugins" &&
             (user ? (
               <PluginsView
-                verifiedPlugins={[]}
+                connectedPlugins={pluginState.connectedIds}
+                pendingPlugins={pluginState.pendingIds}
+                selectedForChat={pluginState.selectedForChatIds}
+                onStartConnect={(id) =>
+                  updatePluginState((prev) => beginPluginConnect(prev, id))
+                }
+                onConfirmConnect={(id) => {
+                  updatePluginState((prev) => confirmPluginConnected(prev, id));
+                  const name = getPluginById(id)?.name || id;
+                  showToast(`${name} marked Connected`);
+                }}
+                onCancelPending={(id) =>
+                  updatePluginState((prev) => cancelPluginPending(prev, id))
+                }
+                onDisconnectPlugin={(id) => {
+                  updatePluginState((prev) => disconnectPluginState(prev, id));
+                  const name = getPluginById(id)?.name || id;
+                  showToast(`${name} disconnected`);
+                }}
+                onToggleChatPlugin={(id) =>
+                  updatePluginState((prev) => togglePluginSelectedForChat(prev, id))
+                }
+                onOpenChat={() => handleNavigate("chat")}
                 onOpenBrainTools={() => {
                   setSmartToolsTab("brain");
                   setActiveView("tools");

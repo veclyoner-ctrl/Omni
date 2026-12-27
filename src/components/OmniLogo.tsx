@@ -1,10 +1,13 @@
 import React, { useId } from "react";
-import { PLUGIN_CONNECT_URLS } from "../utils/plugins";
+import {
+  PLUGIN_REGISTRY,
+  getPluginById,
+  type PluginDefinition,
+} from "../utils/plugins";
 import {
   Database,
   Github,
   Sparkles,
-  Bot,
   MessageSquare,
   BrainCircuit,
   HardDrive,
@@ -16,6 +19,27 @@ import {
   PlayCircle,
   MessageCircle,
   CreditCard,
+  GitBranch,
+  Sheet,
+  Presentation,
+  Video,
+  MapPin,
+  Image as ImageIcon,
+  Users,
+  Hash,
+  Send,
+  Cloud,
+  Music,
+  Globe,
+  CloudSun,
+  Newspaper,
+  Languages,
+  Palette,
+  ShoppingBag,
+  Zap,
+  LayoutGrid,
+  CheckSquare,
+  Radio,
 } from "lucide-react";
 
 export function OmniLogo({ className = "w-7 h-7" }: { className?: string }) {
@@ -93,153 +117,9 @@ export function GoogleGIcon({ className = "w-5 h-5" }: { className?: string }) {
   );
 }
 
-export interface PluginMeta {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  color: string;
-  bgClass: string;
-  connectUrl: string;
-}
+export type PluginMeta = PluginDefinition;
 
-export const PLUGIN_CATALOG: PluginMeta[] = [
-  {
-    id: "supabase",
-    name: "Supabase",
-    category: "Database",
-    description: "Sync tables, auth users, and storage buckets.",
-    color: "#3ECF8E",
-    bgClass: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
-    connectUrl: PLUGIN_CONNECT_URLS.supabase,
-  },
-  {
-    id: "github",
-    name: "GitHub",
-    category: "Developer",
-    description: "Browse repos, issues, and review pull requests.",
-    color: "#181717",
-    bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
-    connectUrl: PLUGIN_CONNECT_URLS.github,
-  },
-  {
-    id: "google-ai-studio",
-    name: "Google AI Studio",
-    category: "Workspace",
-    description: "Connect prompts, schemas, and project assets.",
-    color: "#4285F4",
-    bgClass: "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400",
-    connectUrl: PLUGIN_CONNECT_URLS["google-ai-studio"],
-  },
-  {
-    id: "gemini",
-    name: "Gemini",
-    category: "AI",
-    description: "Optional external model workflow connector.",
-    color: "#3B82F6",
-    bgClass: "bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400",
-    connectUrl: PLUGIN_CONNECT_URLS.gemini,
-  },
-  {
-    id: "chatgpt",
-    name: "ChatGPT",
-    category: "AI",
-    description: "Import exported chats and prompt templates.",
-    color: "#10A37F",
-    bgClass: "bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-400",
-    connectUrl: PLUGIN_CONNECT_URLS.chatgpt,
-  },
-  {
-    id: "claude",
-    name: "Claude",
-    category: "AI",
-    description: "Import saved notes and structured documents.",
-    color: "#D97706",
-    bgClass: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
-    connectUrl: PLUGIN_CONNECT_URLS.claude,
-  },
-  {
-    id: "drive",
-    name: "Drive",
-    category: "Google",
-    description: "Read docs, spreadsheets, and shared folders.",
-    color: "#0F9D58",
-    bgClass: "bg-green-50 text-green-600 dark:bg-green-950/60 dark:text-green-400",
-    connectUrl: PLUGIN_CONNECT_URLS.drive,
-  },
-  {
-    id: "gmail",
-    name: "Gmail",
-    category: "Google",
-    description: "Summarize threads and draft quick replies.",
-    color: "#EA4335",
-    bgClass: "bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400",
-    connectUrl: PLUGIN_CONNECT_URLS.gmail,
-  },
-  {
-    id: "calendar",
-    name: "Calendar",
-    category: "Google",
-    description: "Check daily events and schedule reminders.",
-    color: "#2563EB",
-    bgClass: "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400",
-    connectUrl: PLUGIN_CONNECT_URLS.calendar,
-  },
-  {
-    id: "firebase",
-    name: "Firebase",
-    category: "Developer",
-    description: "Inspect Firestore rules, hosting, and auth.",
-    color: "#F59E0B",
-    bgClass: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
-    connectUrl: PLUGIN_CONNECT_URLS.firebase,
-  },
-  {
-    id: "vercel",
-    name: "Vercel",
-    category: "Developer",
-    description: "Track deployments and preview links.",
-    color: "#000000",
-    bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
-    connectUrl: PLUGIN_CONNECT_URLS.vercel,
-  },
-  {
-    id: "notion",
-    name: "Notion",
-    category: "Productivity",
-    description: "Search wiki pages and update task boards.",
-    color: "#111827",
-    bgClass: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100",
-    connectUrl: PLUGIN_CONNECT_URLS.notion,
-  },
-  {
-    id: "youtube",
-    name: "YouTube",
-    category: "Media",
-    description: "Draft scripts, chapters, and video titles.",
-    color: "#FF0000",
-    bgClass: "bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400",
-    connectUrl: PLUGIN_CONNECT_URLS.youtube,
-  },
-  {
-    id: "whatsapp",
-    name: "WhatsApp",
-    category: "Messaging",
-    description: "Generate instant chat links and broadcast copy.",
-    color: "#25D366",
-    bgClass: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
-    connectUrl: PLUGIN_CONNECT_URLS.whatsapp,
-  },
-  {
-    id: "stripe",
-    name: "Stripe",
-    category: "Payments",
-    description: "Format invoices, links, and revenue summaries.",
-    color: "#635BFF",
-    bgClass: "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400",
-    connectUrl: PLUGIN_CONNECT_URLS.stripe,
-  },
-];
+export const PLUGIN_CATALOG: PluginMeta[] = PLUGIN_REGISTRY;
 
 export function PluginIcon({ id, className = "w-5 h-5" }: { id: string; className?: string }) {
   switch (id) {
@@ -247,8 +127,10 @@ export function PluginIcon({ id, className = "w-5 h-5" }: { id: string; classNam
       return <Database className={className} />;
     case "github":
       return <Github className={className} />;
+    case "gitlab":
+    case "bitbucket":
+      return <GitBranch className={className} />;
     case "google-ai-studio":
-      return <Sparkles className={className} />;
     case "gemini":
       return <Sparkles className={className} />;
     case "chatgpt":
@@ -258,22 +140,89 @@ export function PluginIcon({ id, className = "w-5 h-5" }: { id: string; classNam
     case "drive":
       return <HardDrive className={className} />;
     case "gmail":
+    case "outlook":
+    case "mailchimp":
       return <Mail className={className} />;
     case "calendar":
       return <Calendar className={className} />;
+    case "google-docs":
+    case "notion":
+      return <FileText className={className} />;
+    case "google-sheets":
+    case "airtable":
+      return <Sheet className={className} />;
+    case "google-slides":
+      return <Presentation className={className} />;
+    case "google-meet":
+    case "zoom":
+    case "microsoft-teams":
+      return <Video className={className} />;
+    case "google-maps":
+      return <MapPin className={className} />;
+    case "google-photos":
+    case "instagram":
+    case "pinterest":
+      return <ImageIcon className={className} />;
+    case "google-contacts":
+    case "hubspot":
+    case "salesforce":
+    case "linkedin":
+      return <Users className={className} />;
     case "firebase":
       return <Flame className={className} />;
     case "vercel":
       return <Triangle className={`${className} fill-current`} />;
-    case "notion":
-      return <FileText className={className} />;
     case "youtube":
       return <PlayCircle className={className} />;
     case "whatsapp":
       return <MessageCircle className={className} />;
+    case "telegram":
+      return <Send className={className} />;
+    case "slack":
+    case "discord":
+      return <Hash className={className} />;
     case "stripe":
+    case "paypal":
       return <CreditCard className={className} />;
-    default:
-      return <Bot className={className} />;
+    case "dropbox":
+    case "onedrive":
+    case "box":
+      return <Cloud className={className} />;
+    case "spotify":
+    case "soundcloud":
+      return <Music className={className} />;
+    case "twitch":
+      return <Radio className={className} />;
+    case "figma":
+    case "canva":
+      return <Palette className={className} />;
+    case "shopify":
+      return <ShoppingBag className={className} />;
+    case "zapier":
+    case "ifttt":
+      return <Zap className={className} />;
+    case "trello":
+      return <LayoutGrid className={className} />;
+    case "asana":
+    case "jira":
+    case "linear":
+      return <CheckSquare className={className} />;
+    case "wordpress":
+    case "wikipedia":
+      return <Globe className={className} />;
+    case "weather":
+      return <CloudSun className={className} />;
+    case "news":
+      return <Newspaper className={className} />;
+    case "translate":
+      return <Languages className={className} />;
+    default: {
+      const meta = getPluginById(id);
+      return (
+        <span className="text-xs font-bold tracking-tight leading-none select-none">
+          {meta?.initials || id.slice(0, 2).toUpperCase()}
+        </span>
+      );
+    }
   }
 }

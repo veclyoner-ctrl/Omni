@@ -40,6 +40,7 @@ import {
   sanitizeModelText,
   stripContinuationOverlap,
 } from "./src/utils/systemPrompt.ts";
+import { buildSelectedPluginsPromptAddon } from "./src/utils/plugins.ts";
 import {
   computeChatMaxOutputTokens,
   detectAnswerTruncation,
@@ -1747,6 +1748,8 @@ async function startServer() {
       activeToolId = "",
       toolContext = "",
       toolCreditCost = undefined,
+      selectedPlugins = [],
+      pluginContext: rawPluginContext = "",
       isVoiceNote = false,
     } = req.body ?? {};
 
@@ -1987,6 +1990,12 @@ async function startServer() {
     const childMode = isChildModeActive(cleanPrompt, Boolean(childModeFlag));
     const useMaps = attachments.length === 0 && isMapsQuery(cleanPrompt);
     const useSearch = !useMaps && attachments.length === 0 && needsLiveSearch(cleanPrompt);
+    const resolvedPluginContext =
+      Array.isArray(selectedPlugins) && selectedPlugins.length > 0
+        ? buildSelectedPluginsPromptAddon(selectedPlugins)
+        : typeof rawPluginContext === "string"
+        ? rawPluginContext.trim().slice(0, 2400)
+        : "";
     const systemInstruction = ensureEpistemicPolicyIncluded(
       buildSystemInstruction(userName, "", cleanPrompt, {
         languagePreference: typeof languagePreference === "string" ? languagePreference : "auto",
@@ -1996,6 +2005,7 @@ async function startServer() {
         memoryContext: typeof memoryContext === "string" ? memoryContext : "",
         intent: brainIntent,
         toolContext: typeof toolContext === "string" ? toolContext : "",
+        pluginContext: resolvedPluginContext,
         liveSearchEnabled: useMaps || useSearch,
         isVoiceNote: Boolean(isVoiceNote),
       })

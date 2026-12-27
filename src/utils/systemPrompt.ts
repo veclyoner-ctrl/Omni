@@ -35,6 +35,7 @@ export interface SystemInstructionOptions {
   memoryContext?: string;
   intent?: BrainIntent;
   toolContext?: string;
+  pluginContext?: string;
   liveSearchEnabled?: boolean;
   isVoiceNote?: boolean;
 }
@@ -572,6 +573,9 @@ export function buildSystemInstruction(
   }
   if (options?.toolContext && options.toolContext.trim()) {
     base.push(options.toolContext.trim().slice(0, 2400));
+  }
+  if (options?.pluginContext && options.pluginContext.trim()) {
+    base.push(options.pluginContext.trim().slice(0, 2400));
   }
   if (options?.memoryContext && options.memoryContext.trim()) {
     base.push(

@@ -33,6 +33,7 @@ import {
   isVagueImageRequest,
   isVideoIntent,
 } from "../../src/utils/imageLimit.ts";
+import { buildSelectedPluginsPromptAddon } from "../../src/utils/plugins.ts";
 
 export {
   type BrainIntent,
@@ -98,6 +99,8 @@ interface IncomingChatBody {
   activeToolId?: string;
   toolContext?: string;
   toolCreditCost?: number;
+  selectedPlugins?: string[];
+  pluginContext?: string;
   isVoiceNote?: boolean;
 }
 
@@ -1534,6 +1537,12 @@ const { request, env } = context;
 
     const memoryContext =
       typeof body.memoryContext === "string" ? body.memoryContext : "";
+    const pluginContext =
+      Array.isArray(body.selectedPlugins) && body.selectedPlugins.length > 0
+        ? buildSelectedPluginsPromptAddon(body.selectedPlugins)
+        : typeof body.pluginContext === "string"
+        ? body.pluginContext.trim().slice(0, 2400)
+        : "";
     const systemText = ensureEpistemicPolicyIncluded(
       buildSystemInstruction(userName, extraInstruction, cleanPrompt, {
         languagePreference,
@@ -1542,6 +1551,7 @@ const { request, env } = context;
         isPlaceQuery,
         memoryContext,
         intent: brainIntent,
+        pluginContext,
         liveSearchEnabled: shouldTryGrounding,
       })
     );
