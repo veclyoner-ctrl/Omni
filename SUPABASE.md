@@ -62,3 +62,9 @@ The connected Supabase project has nine migration versions in its remote registr
 The 30-image migration was previously named with version `20261227124500` in the repository while Supabase recorded `20261227124656`. The repository filename is now aligned to the already-applied remote version. This is a filename/history reconciliation only; no SQL was re-applied and no user allowance rows were changed.
 
 The baseline schema is documented in `supabase/migrations/001_omni_auth_credits.sql`; it is not one of the nine versions currently returned by the remote migration registry. The identity migration was already applied to the connected project and must not be manually re-applied.
+
+## Security Review (2026-12-27)
+
+- Supabase's security advisor reports **Leaked Password Protection Disabled**. This is a project-level Auth setting (HaveIBeenPwned password screening), not a SQL migration. It still needs to be enabled in Supabase Dashboard → Authentication → Password Security. The connected Supabase tools available to this session do not expose an Auth-settings update operation, so this setting has not been changed.
+- The advisor also reports RLS enabled without policies on `public.omni_workspace_state`. This is intentional: the table has direct privileges only for `service_role` and `postgres`; neither `anon` nor `authenticated` has direct table grants. Do not add a permissive policy. Workspace reads/writes are performed by server-side service-role RPCs.
+- Other Omni tables grant authenticated users SELECT with owner-only policies based on `auth.uid() = user_id`. The app's current Google ID-token flow does not create a Supabase Auth session, so those direct policies do not authorize the browser; the app's server routes use service-role RPCs instead.
