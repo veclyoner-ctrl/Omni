@@ -32,7 +32,7 @@ The intended independent pools are:
 - **Video editing**: `4/4`
 - **Chat messages**: `200/200`
 
-The database RPC provisions these pools and supports a 15-hour refill cycle. The runtime integration for per-request consumption is still outstanding, as described above. When that integration is complete, the client should reconcile its display from the server-returned allowance state rather than treating localStorage as authoritative.
+The database RPC provisions these pools and supports a 15-hour refill cycle. Runtime reservations are implemented for authenticated Express chat, Express inline chat image generation, Express `/api/image`, and Cloudflare Pages `/api/image`; provider failures trigger a guarded refund. Authenticated client allowance values are display caches reconciled from server responses, not the enforcement source. The remaining gaps are guest chat (no verified account identity), the browser-only Video Studio (no server-side render/export service), and Cloudflare Pages `/api/chat` (not implemented). These paths must not be described as server-enforced quota boundaries.
 
 ## Environment Variables
 Listed as empty placeholders in `.env.example`:

@@ -154,7 +154,7 @@ function buildImageLimitMsg(promptText: string, limitedUntil: number, isEstimate
 async function verifyGoogleIdToken(request: Request, env: Env): Promise<string | null> {
   const expectedClientId = (env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID || "").trim();
   const authHeader = request.headers.get("Authorization") || "";
-  const match = authHeader.match(/^Bearer\\s+(.+)$/i);
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
   const token = match?.[1]?.trim() || "";
   if (!token || !expectedClientId) return null;
   try {
