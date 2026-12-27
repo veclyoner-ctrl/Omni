@@ -23,7 +23,7 @@ function parseHexToRgb(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-export function VideoStudio() {
+export function VideoStudio({ authToken }: { authToken: string | null }) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoName, setVideoName] = useState("");
   const [duration, setDuration] = useState(0);
@@ -282,9 +282,32 @@ export function VideoStudio() {
 
     setExporting(true);
     setExportProgress(0);
-    setStatusNote("Rendering edited video in your browser...");
+    setStatusNote("Checking your video export allowance...");
 
+    let reservationKey: string | null = null;
+    let failureMessage = "Export hit a temporary browser issue. Try a shorter clip and click Export again.";
     try {
+      if (!authToken) {
+        setStatusNote("Please sign in with Google before exporting a video.");
+        return;
+      }
+      const reserveResponse = await fetch("/api/video/reserve", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const reserveData = await reserveResponse.json().catch(() => ({})) as {
+        reservationKey?: string;
+        error?: string;
+        allowance?: { remaining?: number; limit?: number };
+      };
+      if (!reserveResponse.ok || typeof reserveData.reservationKey !== "string") {
+        failureMessage = reserveData.error || "Could not verify your video export allowance.";
+        setStatusNote(failureMessage);
+        return;
+      }
+      reservationKey = reserveData.reservationKey;
+      setStatusNote("Rendering edited video in your browser...");
+
       const stream = canvas.captureStream(24);
       const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
         ? "video/webm;codecs=vp9"
@@ -334,8 +357,21 @@ export function VideoStudio() {
       setExportedUrl(outUrl);
       setExportProgress(100);
       setStatusNote(`Ready to download (${(blob.size / 1024 / 1024).toFixed(2)} MB WebM).`);
+      reservationKey = null;
     } catch {
-      setStatusNote("Export hit a temporary browser issue. Try a shorter clip and click Export again.");
+      if (reservationKey) {
+        try {
+          const refundResponse = await fetch("/api/video/refund", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken || ""}` },
+            body: JSON.stringify({ reservationKey }),
+          });
+          if (!refundResponse.ok) failureMessage += " The reserved video credit could not be refunded automatically; please contact support.";
+        } catch {
+          failureMessage += " The reserved video credit could not be refunded automatically; please contact support.";
+        }
+      }
+      setStatusNote(failureMessage);
     } finally {
       setExporting(false);
     }
