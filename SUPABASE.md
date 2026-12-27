@@ -7,14 +7,16 @@
 - Both sign-in paths use the verified Google OIDC `sub` as the canonical Omni profile key. Email is profile metadata, not the identity key.
 - When `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are configured, sign-in synchronizes the profile and initial allowance pools through `ensure_new_user_allowances`. If either setting is partially configured or the RPC fails, sign-in fails closed with HTTP 503.
 - If neither Supabase setting is configured, Express uses `data/omni_store.json` and Cloudflare Pages uses guest-local allowance defaults.
-- **Workspace persistence differs by runtime:** Express has local-file workspace routes keyed by Google subject. Cloudflare Pages currently has no `/api/state` Pages Function, so browser workspace state remains in localStorage there. Cross-device workspace sync is not implemented by the current Pages deployment.
+- **Authenticated workspace persistence:** `public.omni_workspace_state` stores chats, projects, library items, and settings as separate JSONB fields keyed by the verified Google subject. Express `GET /api/state` and its four `PUT /api/state/*` routes use the Supabase RPCs when both Supabase server settings are configured; first read migrates existing per-user Express local-store data when no cloud row exists. Cloudflare Pages now has `GET /api/state` and `PUT /api/state/{chats|projects|library|settings}` Functions using the same service-role-only RPCs.
+- **Workspace fallback boundary:** Express keeps its local-file fallback only when neither Supabase setting is configured; partial Supabase configuration fails closed. Cloudflare Pages requires both settings for authenticated workspace sync. Guest state and browser-local data remain local; existing Pages browser-local data is uploaded as the user next saves that workspace section. Workspace JSON values are limited to 8 MiB per section.
 
 ## Why One Authoritative Project
-Omni uses one authoritative Supabase project for profile records and initial allowance provisioning. A second Supabase project does not double allowances or safely merge balances.
+Omni uses one authoritative Supabase project for profile records, allowance pools, and authenticated workspace state. A second Supabase project does not double allowances or safely merge balances.
 
 ## Canonical User / Profile Identity
 - Canonical identity: the verified Google OIDC `sub` claim. Do not key accounts by email, because email can change and is not the provider's stable subject identifier.
 - `public.omni_profiles.user_id` remains the canonical Omni account key and matches the Google `sub`.
+- Migration `supabase/migrations/20261227060826_omni_workspace_state_persistence.sql` adds the workspace table and service-role-only read/write RPCs.
 - Migration `supabase/migrations/20261227054056_omni_google_identity_linking.sql` adds `identity_provider`, generated `provider_subject`, `email_verified`, and `last_seen_at`, plus a unique provider/subject index and an activity timestamp trigger. Existing profile IDs and related allowance/ledger rows are preserved.
 - Express workspace data is keyed by the verified subject. Legacy email-keyed data is moved only when the existing stored profile's ID proves it belongs to the same Google subject; email equality alone never merges accounts.
 - The current Google ID token is **not** a Supabase Auth access token. The current application does not create a Supabase Auth session; server-side profile and initial-allowance provisioning uses the service-role RPC. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser.
