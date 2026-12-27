@@ -1,10 +1,9 @@
 import { reserveOmniAllowance, refundOmniAllowance } from "./_shared/allowances.ts";
+import { verifyOmniGoogleRequest, type OmniGoogleAuthEnv } from "./_shared/google.ts";
 import { generateGeminiImage } from "./_shared/geminiImage.ts";
 
-interface Env {
+interface Env extends OmniGoogleAuthEnv {
   GEMINI_API_KEY?: string;
-  GOOGLE_CLIENT_ID?: string;
-  VITE_GOOGLE_CLIENT_ID?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
 }
@@ -169,36 +168,6 @@ function buildImageLimitMsg(promptText: string, limitedUntil: number, isEstimate
     ? `Gemini image service is temporarily busy — please try again around ${pillTime}.`
     : `Gemini image service is temporarily unavailable — please try again at ${pillTime}.`;
 }
-async function verifyGoogleIdToken(request: Request, env: Env): Promise<string | null> {
-  const expectedClientId = (env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID || "").trim();
-  const authHeader = request.headers.get("Authorization") || "";
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  const token = match?.[1]?.trim() || "";
-  if (!token || !expectedClientId) return null;
-  try {
-    const resp = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
-    );
-    if (!resp.ok) return null;
-    const info = (await resp.json()) as {
-      iss?: string;
-      aud?: string;
-      email_verified?: string | boolean;
-      exp?: string | number;
-      sub?: string;
-      email?: string;
-    };
-    const issValid = info.iss === "https://accounts.google.com" || info.iss === "accounts.google.com";
-    const audValid = info.aud === expectedClientId;
-    const emailVerified = info.email_verified === true || info.email_verified === "true";
-    const expMs = Number(info.exp) * 1000;
-    const valid = issValid && audValid && emailVerified && Number.isFinite(expMs) && expMs > Date.now();
-    return valid && info.sub && info.email ? info.sub : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function onRequestOptions(context: EventContext): Promise<Response> {
   return new Response(null, { status: 204, headers: getCorsHeaders(context.request) });
 }
@@ -206,7 +175,8 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
 export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
 
-  const userId = await verifyGoogleIdToken(request, env);
+  const verifiedUser = await verifyOmniGoogleRequest(request, env);
+  const userId = verifiedUser?.sub || null;
   if (!userId) {
     return jsonResponse(
       { error: "Please log in with Google first, and I will create that right away.", loginRequired: true, creditDeducted: 0 },
