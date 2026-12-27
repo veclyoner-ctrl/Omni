@@ -1,6 +1,7 @@
 export const PUBLIC_IMAGE_MODELS = [
   "gemini-nano-banana-3",
   "gemini-3.1-flash-image",
+  "gemini-3.1-flash-lite-image",
 ] as const;
 
 export interface GeminiImageResult {
