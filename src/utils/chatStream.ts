@@ -15,6 +15,10 @@ export interface ChatStreamCallbacks {
     edited?: boolean;
   }) => void;
   onLoginRequired?: (ev: { message?: string; action?: string }) => void;
+  onQuotaExceeded?: (ev: {
+    pool: "images" | "video" | "chat";
+    allowance?: StreamAllowanceSnapshot;
+  }) => void;
   onImageLimit?: (ev: {
     limitedUntil?: number;
     isEstimated?: boolean;
@@ -281,6 +285,31 @@ export async function streamChatWithRetry(
                     ? ev.text
                     : undefined,
                 action: typeof ev.action === "string" ? ev.action : undefined,
+              });
+            } else if (
+              type === "quota_exceeded" &&
+              ["images", "video", "chat"].includes(String(ev.pool))
+            ) {
+              attemptSawTerminal = true;
+              sawTerminalEvent = true;
+              const rawAllowance = ev.allowance as Record<string, unknown> | undefined;
+              const allowance =
+                rawAllowance &&
+                typeof rawAllowance.remaining === "number" &&
+                typeof rawAllowance.limit === "number"
+                  ? {
+                      pool: rawAllowance.pool as StreamAllowanceSnapshot["pool"],
+                      remaining: rawAllowance.remaining,
+                      limit: rawAllowance.limit,
+                      nextRefillAt:
+                        typeof rawAllowance.nextRefillAt === "number"
+                          ? rawAllowance.nextRefillAt
+                          : null,
+                    }
+                  : undefined;
+              callbacks.onQuotaExceeded?.({
+                pool: ev.pool as "images" | "video" | "chat",
+                allowance,
               });
             } else if (type === "image_limit") {
               attemptSawTerminal = true;
