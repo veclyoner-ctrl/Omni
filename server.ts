@@ -1802,6 +1802,13 @@ async function startServer() {
 
     // 5. Real Gemini image generation & editing (authenticated requests only)
     if (imageCreate || imageEdit) {
+      if (!verifiedUser) {
+        const message = getLoginRequiredReply(cleanPrompt, imageEdit ? "edit" : "image");
+        sendEvent({ type: "login_required", action: imageEdit ? "edit" : "image", message, text: message });
+        sendEvent({ type: "done", text: message, showNextStepLine: false, creditDeducted: 0 });
+        res.end();
+        return;
+      }
       const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
       if (!geminiKey) {
         sendEvent({
