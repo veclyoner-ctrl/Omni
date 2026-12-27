@@ -8,6 +8,7 @@ import {
   type ImageLimitState,
 } from "../utils/imageLimit";
 import type { ActiveLimitPill } from "../utils/allowances";
+import type { StreamAllowanceSnapshot } from "../utils/chatStream";
 import { GoogleGIcon } from "./OmniLogo";
 
 interface ImagesViewProps {
@@ -17,6 +18,7 @@ interface ImagesViewProps {
   onSaveToLibrary: (item: LibraryItem) => void;
   onCreditsUpdated: (credits: number) => void;
   onImageLimitHit?: (state: ImageLimitState) => void;
+  onAllowanceUpdated?: (snapshot: StreamAllowanceSnapshot) => void;
   imageLimit?: ImageLimitState | null;
   activeLimitPill?: ActiveLimitPill | null;
   onImageLimitExpired?: () => void;
@@ -55,6 +57,7 @@ export function ImagesView({
   onSaveToLibrary,
   onCreditsUpdated,
   onImageLimitHit,
+  onAllowanceUpdated,
   imageLimit = null,
   activeLimitPill = null,
   onImageLimitExpired,
@@ -174,6 +177,14 @@ export function ImagesView({
         return;
       }
       if (resp.status === 429 || data?.imageLimited) {
+        if (data?.allowance && typeof data.allowance === "object") {
+          onAllowanceUpdated?.(data.allowance as StreamAllowanceSnapshot);
+        }
+        if (data?.quotaExceeded) {
+          setNotice(String(data?.error || "Your image allowance is exhausted. It will refill on your next 15-hour cycle."));
+          setCanRetry(false);
+          return;
+        }
         const maxUntil = Date.now() + 15 * 60 * 60 * 1000;
         const limitedUntil =
           typeof data?.limitedUntil === "number" && Number.isFinite(data.limitedUntil)
@@ -194,6 +205,9 @@ export function ImagesView({
         setNotice(String(data.error || "Image generation hit a temporary provider issue. Your prompt is kept — tap Retry."));
         setCanRetry(true);
       } else {
+        if (data?.allowance && typeof data.allowance === "object") {
+          onAllowanceUpdated?.(data.allowance as StreamAllowanceSnapshot);
+        }
         setCanRetry(false);
         setResult({
           dataUrl: data.dataUrl,
