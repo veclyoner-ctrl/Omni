@@ -1621,6 +1621,18 @@ export default function App() {
             pendingRequestRef.current = { text, attachments: sentAtts };
             await triggerInlineImage(chatId, assistantId, imgPrompt, activeToken);
           },
+          onQuotaExceeded: (ev) => {
+            cancelScheduledDelta();
+            if (ev.allowance) syncAllowanceFromServer(ev.allowance);
+            const limitedUntil =
+              ev.allowance?.nextRefillAt && ev.allowance.nextRefillAt > Date.now()
+                ? ev.allowance.nextRefillAt
+                : Date.now() + 15 * 60 * 60 * 1000;
+            setActiveLimitPill({ pool: ev.pool, limitedUntil });
+            if (ev.pool === "images") setExplicitMediaLimitJustHit(true);
+            removeAssistantPlaceholder(chatId, assistantId);
+            sendLockRef.current = false;
+          },
           onDone: (ev) => {
             cancelScheduledDelta();
             syncAllowanceFromServer(ev.allowance);
