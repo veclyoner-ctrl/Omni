@@ -467,7 +467,7 @@ export function isVideoGenerationIntent(text: string): boolean {
   if (hasTextMathCodeOrChallengeSignal(trimmed)) return false;
   const hasVideoNoun = /\b(video|videos|reel|reels|clip|clips|movie|animation)\b/i.test(n) ||
     /(ویڈیو|ریل|کلپ)/.test(trimmed);
-  const hasCreateVerb = /\b(create|generate|make|render|produce|banao|bnao|bana\s*do|bana\s*kar\s*do|banado|bnado|banwao|banwa\s*do)\b/i.test(n) ||
+  const hasCreateVerb = /\b(create|generate|make|render|produce|banao|bnao|bna\s*do|bna\s*kar\s*do|bana\s*do|bana\s*kar\s*do|banado|bnado|banwao|banwa\s*do)\b/i.test(n) ||
     /(بناؤ|بنا دو|بنا دیں|بنا کر دو|بنا کر دیں|تیار کرو|جنریٹ)/.test(trimmed);
   return hasVideoNoun && hasCreateVerb;
 }
