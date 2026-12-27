@@ -58,7 +58,7 @@ describe("Gemini image Interactions API", () => {
     const fetchFn: typeof fetch = async (_input, init) => {
       const body = JSON.parse(String(init?.body)) as { model: string };
       models.push(body.model);
-      if (models.length === 1) {
+      if (models.length < 3) {
         return new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), {
           status: 429,
           headers: { "Retry-After": "60" },
@@ -71,8 +71,12 @@ describe("Gemini image Interactions API", () => {
     const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn);
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.model, "gemini-3.1-flash-image");
-    assert.deepEqual(models, ["gemini-nano-banana-3", "gemini-3.1-flash-image"]);
+    assert.equal(result.model, "gemini-3.1-flash-lite-image");
+    assert.deepEqual(models, [
+      "gemini-nano-banana-3",
+      "gemini-3.1-flash-image",
+      "gemini-3.1-flash-lite-image",
+    ]);
   });
 
   it("reports quota only after every configured image model is exhausted", async () => {
@@ -89,7 +93,7 @@ describe("Gemini image Interactions API", () => {
     if (result.ok) return;
     assert.equal(result.quotaHit, true);
     assert.equal(result.status, 429);
-    assert.equal(calls, 2);
+    assert.equal(calls, 3);
   });
   it("stops on a provider timeout instead of cycling through fallback models", async () => {
     let calls = 0;
