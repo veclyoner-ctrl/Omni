@@ -119,7 +119,7 @@ export function repairAndNormalizeAllowances(
     videoRemaining === videoLimit &&
     chatRemaining === chatLimit;
 
-  if (imagesRemaining <= 0 && (explicitNeverUsed || legacyUntouchedBug)) {
+  if (Math.floor(raw.imagesRemaining) <= 0 && (explicitNeverUsed || legacyUntouchedBug)) {
     imagesRemaining = imagesLimit;
     imagesUsed = 0;
     baseLast = now;
