@@ -58,7 +58,7 @@ function toInteractionInput(parts: unknown[]): Array<Record<string, unknown>> {
       });
     }
   }
-  return content.length ? [{ type: "user_input", content }] : [];
+  return content;
 }
 
 export async function generateGeminiImage(
@@ -68,7 +68,7 @@ export async function generateGeminiImage(
   fetchFn: typeof fetch = fetch,
 ): Promise<GeminiImageOutcome> {
   const input = toInteractionInput(parts);
-  const userContent = input[0]?.content as Array<Record<string, unknown>> | undefined;
+  const userContent = input;
   if (!userContent?.some((part) => part.type === "text")) {
     return { ok: false, status: 400, errorStatus: "MISSING_IMAGE_PROMPT", rawText: "", retryAfterHeader: null, quotaHit: false };
   }
@@ -82,7 +82,7 @@ export async function generateGeminiImage(
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const controller = new AbortController();
-      timeout = setTimeout(() => controller.abort(), 45_000);
+      timeout = setTimeout(() => controller.abort(), 180_000);
       const response = await fetchFn("https://generativelanguage.googleapis.com/v1beta/interactions", {
           method: "POST",
           headers: {
