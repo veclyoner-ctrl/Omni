@@ -5,6 +5,7 @@ import {
 } from "./_shared/geminiImage.ts";
 
 interface Env {
+  AI?: { run?: (...args: unknown[]) => Promise<unknown> };
   GEMINI_API_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
@@ -57,6 +58,7 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
   const hasKey = Boolean(
     (env?.GEMINI_API_KEY || (typeof process !== "undefined" && process.env?.GEMINI_API_KEY) || "").trim()
   );
+  const hasWorkersAI = typeof env?.AI?.run === "function";
   const supaUrl = (env?.SUPABASE_URL || env?.VITE_SUPABASE_URL || "").trim();
   const supaKey = (env?.SUPABASE_SERVICE_ROLE_KEY || env?.SUPABASE_SECRET_KEY || "").trim();
   const supabaseStatus =
@@ -68,7 +70,8 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
     service: "omni",
     time: Date.now(),
     checks: {
-      chat: hasKey ? "configured" : "not-configured",
+      chat: hasKey || hasWorkersAI ? "configured" : "not-configured",
+      workersAiChat: hasWorkersAI ? "configured" : "not-configured",
       imageGeneration: hasKey ? "configured" : "not-configured",
       imageFallback: "configured",
       imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
