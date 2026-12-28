@@ -85,12 +85,12 @@ function detectSimpleLang(input: string): "urdu" | "roman-urdu" | "english" {
 export function buildImageLimitReply(_state: ImageLimitState, promptText: string): string {
   const lang = detectSimpleLang(promptText);
   if (lang === "urdu") {
-    return "ابھی یہ تصویر نہیں بن سکی۔ براہ کرم Retry دبائیں — میں فوراً دوبارہ کوشش کروں گا۔";
+    return "ابھی یہ تصویر مکمل نہیں ہو سکی — آپ کی تفصیل محفوظ ہے، آپ دوبارہ کوشش کر سکتے ہیں۔";
   }
   if (lang === "roman-urdu") {
-    return "Abhi yeh image nahi ban saki. Meharbani karke Retry dabayein — main foran dobara koshish karunga.";
+    return "Abhi yeh image mukammal nahi ho saki — aap ka prompt mehfooz hai, aap dobara retry kar sakte hain.";
   }
-  return "Could not create that image right now — please tap Retry.";
+  return "I couldn't finish that image just now — your prompt is saved so you can retry anytime.";
 }
 
 function normalizeMediaText(text: string): string {

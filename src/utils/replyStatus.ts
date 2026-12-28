@@ -101,6 +101,9 @@ export function getStatusDisplayFromText(statusText?: string): ReplyStatusDispla
   if (
     lower.includes("image") ||
     lower.includes("editing") ||
+    lower.includes("working") ||
+    lower.includes("optimizing") ||
+    lower.includes("finishing") ||
     lower.includes("trying") ||
     lower.includes("backup") ||
     lower.includes("poster")
@@ -184,6 +187,9 @@ export function transitionReplyStatus(
     raw.includes("image") ||
     raw.includes("creating") ||
     raw.includes("editing") ||
+    raw.includes("working") ||
+    raw.includes("optimizing") ||
+    raw.includes("finishing") ||
     raw.includes("trying") ||
     raw.includes("backup") ||
     raw.includes("poster")

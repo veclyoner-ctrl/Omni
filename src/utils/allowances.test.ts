@@ -436,7 +436,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
       assert.ok(!body.includes('"provider":"local-poster"'));
       assert.ok(!body.includes("image/svg+xml"));
       assert.ok(body.includes('"retryImagePrompt":"create a poster for a coffee shop"'));
-      assert.ok(body.includes("Retry"));
+      assert.ok(/retry/i.test(body));
     } finally {
       globalThis.fetch = originalFetch;
     }

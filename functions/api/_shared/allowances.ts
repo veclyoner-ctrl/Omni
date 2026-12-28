@@ -14,66 +14,20 @@ export interface OmniAllowanceReservation {
   nextRefillAt: number | null;
 }
 
-type AllowanceRpcRow = {
-  allowed?: boolean;
-  images_remaining?: number;
-  images_limit?: number;
-  video_remaining?: number;
-  video_limit?: number;
-  chat_remaining?: number;
-  chat_limit?: number;
-  next_refill_at?: string | null;
-};
-
-function getSupabaseConfig(env: OmniAllowanceEnv) {
-  const url = (env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const key = (env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-  return url && key ? { url, key } : null;
-}
-
-async function callRpc<T>(
-  config: { url: string; key: string },
-  name: string,
-  payload: Record<string, unknown>,
-  fetchFn: typeof fetch = fetch
-): Promise<T | null> {
-  try {
-    const response = await fetchFn(`${config.url}/rest/v1/rpc/${name}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: config.key,
-        Authorization: `Bearer ${config.key}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      console.error(`[omni/allowance] ${name} failed`, {
-        status: response.status,
-        detail: detail.slice(0, 240),
-      });
-      return null;
-    }
-    return (await response.json()) as T;
-  } catch (error) {
-    console.error(`[omni/allowance] ${name} request failed`, {
-      error: error instanceof Error ? error.name : "NETWORK_ERROR",
-    });
-    return null;
-  }
-}
-
 export const UNLIMITED_SERVER_ALLOWANCE = 999_999;
+
+const reservedKeys = new Set<string>();
+const refundedKeys = new Set<string>();
 
 export async function reserveOmniAllowance(
   _env: OmniAllowanceEnv,
   userId: string,
   pool: OmniAllowancePool,
   _reason: string,
-  _fetchFn: typeof fetch = fetch
+  _fetchFn: typeof fetch = fetch,
+  idempotencyKey?: string
 ): Promise<
-  | { ok: true; reservation: OmniAllowanceReservation }
+  | { ok: true; reservation: OmniAllowanceReservation; deduplicated?: boolean }
   | {
       ok: false;
       reason: "not_configured" | "unavailable";
@@ -89,12 +43,25 @@ export async function reserveOmniAllowance(
       };
     }
 > {
+  const cleanKey =
+    typeof idempotencyKey === "string" && idempotencyKey.trim()
+      ? `${userId}:${pool}:${idempotencyKey.trim().slice(0, 128)}`
+      : `omni:${pool}:${crypto.randomUUID()}`;
+
+  const deduplicated = reservedKeys.has(cleanKey);
+  reservedKeys.add(cleanKey);
+  if (reservedKeys.size > 500) {
+    const first = reservedKeys.values().next().value;
+    if (first) reservedKeys.delete(first);
+  }
+
   return {
     ok: true,
+    deduplicated,
     reservation: {
       userId,
       pool,
-      idempotencyKey: `omni:${pool}:${crypto.randomUUID()}`,
+      idempotencyKey: cleanKey,
       remaining: UNLIMITED_SERVER_ALLOWANCE,
       limit: UNLIMITED_SERVER_ALLOWANCE,
       nextRefillAt: null,
@@ -104,8 +71,18 @@ export async function reserveOmniAllowance(
 
 export async function refundOmniAllowance(
   _env: OmniAllowanceEnv,
-  _reservation: OmniAllowanceReservation,
+  reservation: OmniAllowanceReservation,
   _fetchFn: typeof fetch = fetch
 ): Promise<boolean> {
+  const key = reservation?.idempotencyKey;
+  if (!key) return false;
+  if (refundedKeys.has(key)) {
+    return false;
+  }
+  refundedKeys.add(key);
+  if (refundedKeys.size > 500) {
+    const first = refundedKeys.values().next().value;
+    if (first) refundedKeys.delete(first);
+  }
   return true;
 }

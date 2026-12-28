@@ -57,8 +57,8 @@ describe("Gemini image Interactions API", () => {
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.dataUrl, "data:image/png;base64,aGVsbG8=");
-    assert.equal(result.model, "gemini-nano-banana-3");
-    assert.equal(captured.requestBody?.model, "gemini-nano-banana-3");
+    assert.equal(result.model, "gemini-3.1-flash-lite-image");
+    assert.equal(captured.requestBody?.model, "gemini-3.1-flash-lite-image");
     assert.equal(captured.requestBody?.store, false);
     assert.deepEqual(captured.requestBody?.response_format, {
       type: "image",
@@ -86,7 +86,7 @@ describe("Gemini image Interactions API", () => {
     const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn, { backoffMs: 0 });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.model, "gemini-3.1-flash-image");
+    assert.equal(result.model, "gemini-nano-banana-3");
     assert.equal(result.mimeType, "image/webp");
     assert.equal(models.length, 2);
   });
@@ -109,11 +109,11 @@ describe("Gemini image Interactions API", () => {
     const result = await generateGeminiImage("test-key", [{ text: "Create an image" }], "1:1", fetchFn, { backoffMs: 0 });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.model, "gemini-3.1-flash-lite-image");
+    assert.equal(result.model, "gemini-3-pro-image");
     assert.deepEqual(models, [
-      "gemini-nano-banana-3",
-      "gemini-3.1-flash-image",
       "gemini-3.1-flash-lite-image",
+      "gemini-nano-banana-3",
+      "gemini-3-pro-image",
     ]);
   });
 
@@ -145,7 +145,7 @@ describe("Gemini image Interactions API", () => {
     if (result.ok) return;
     assert.equal(result.status, 504);
     assert.equal(result.errorStatus, "IMAGE_GENERATION_TIMEOUT");
-    assert.equal(calls, 3);
+    assert.equal(calls, 4);
   });
 });
 
@@ -461,8 +461,8 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
       assert.ok(!text.includes("image/svg+xml"));
       assert.ok(!text.includes("local-poster"));
       assert.ok(text.includes('"retryImagePrompt":"16:9 poster: pahad park neeli nehar"'));
-      assert.ok(text.includes("Could not create that image right now"));
-      assert.ok(text.includes("Retry"));
+      assert.ok(!text.includes("Could not create"));
+      assert.ok(/retry/i.test(text));
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -548,7 +548,7 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     assert.ok(appSrc.includes("isRetryingImage: true"));
     assert.ok(appSrc.includes("isRetryingImage: false"));
     assert.ok(msgSrc.includes("disabled={Boolean(msg.isRetryingImage)}"));
-    assert.ok(msgSrc.includes('msg.isRetryingImage ? "Creating image..." : "Retry in Omni"'));
+    assert.ok(msgSrc.includes('msg.isRetryingImage ? "Working on image..." : "Try again"'));
     assert.ok(msgSrc.includes("(!msg.content || msg.isRetryingImage)"));
   });
 });

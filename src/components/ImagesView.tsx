@@ -5,6 +5,12 @@ import type { ImageLimitState } from "../utils/imageLimit";
 import type { ActiveLimitPill } from "../utils/allowances";
 import type { StreamAllowanceSnapshot } from "../utils/chatStream";
 import { downloadImageDataUrl } from "../utils/imageDownload";
+import { requestImageWithAutoRetry } from "../utils/imageRequestClient";
+import {
+  isRasterImageFile,
+  MAX_RAW_PHOTO_READ_BYTES,
+  normalizeImageFile,
+} from "../utils/imageUpload";
 import { GoogleGIcon } from "./OmniLogo";
 
 interface ImagesViewProps {
@@ -65,12 +71,21 @@ export function ImagesView({
   const [editMode, setEditMode] = useState("background");
   const [sourceImage, setSourceImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [preparingUpload, setPreparingUpload] = useState(false);
   const [statusText, setStatusText] = useState("");
   const [notice, setNotice] = useState("");
   const [canRetry, setCanRetry] = useState(false);
   const [result, setResult] = useState<ResultImage | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
+  const inFlightRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!initialPreset) return;
@@ -83,30 +98,42 @@ export function ImagesView({
     onClearInitialPreset?.();
   }, [initialPreset, onClearInitialPreset]);
 
-  const handleUpload = (files: FileList | null) => {
+  const handleUpload = async (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
-    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
-    if (!allowedTypes.has(file.type.toLowerCase())) {
-      setNotice("Please upload a JPEG, PNG, or WebP image.");
+    if (!isRasterImageFile(file.name, file.type)) {
+      setNotice("Please choose a photo file (JPEG, PNG, WebP, GIF, BMP, or AVIF).");
       return;
     }
-    if (file.size > 8 * 1024 * 1024) {
-      setNotice("Image must be 8 MB or smaller.");
+    if (file.size > MAX_RAW_PHOTO_READ_BYTES) {
+      setNotice("That photo is over 25 MB. Please pick a smaller image.");
       return;
     }
     setNotice("");
-    const reader = new FileReader();
-    reader.onerror = () => setNotice("Could not read this image. Please try another file.");
-    reader.onload = () => {
-      if (typeof reader.result === "string") setSourceImage(reader.result);
-      else setNotice("Could not read this image. Please try another file.");
-    };
-    reader.readAsDataURL(file);
+    setCanRetry(false);
+    setPreparingUpload(true);
+    try {
+      const normalized = await normalizeImageFile(file);
+      setSourceImage(normalized.dataUrl);
+    } catch {
+      setNotice("Could not prepare this photo. Please try a JPEG, PNG, or WebP image.");
+    } finally {
+      setPreparingUpload(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const handleCancel = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    inFlightRef.current = false;
+    setLoading(false);
+    setStatusText("");
   };
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current || loading || preparingUpload) return;
     if (!user) {
       onRequireAuth("Sign in with Google to create or edit images.");
       return;
@@ -120,98 +147,71 @@ export function ImagesView({
       return;
     }
 
+    inFlightRef.current = true;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setNotice("");
     setCanRetry(false);
     setLoading(true);
-    setStatusText(mode === "edit" ? "Editing image..." : "Creating image...");
+    setStatusText(mode === "edit" ? "Editing your image..." : "Creating your image...");
 
     try {
-      let resp: Response | null = null;
-      let data: Record<string, unknown> = {};
-      const controller = new AbortController();
-      const requestTimeout = window.setTimeout(() => controller.abort(), 45_000);
-      try {
-        const headers: Record<string, string> = { "Content-Type": "application/json" };
-        if (idToken) headers.Authorization = `Bearer ${idToken}`;
-        resp = await fetch("/api/image", {
-          method: "POST",
-          credentials: "same-origin",
-          headers,
-          body: JSON.stringify({
-            prompt: prompt.trim(),
-            aspectRatio,
-            sourceImageDataUrl: mode === "edit" ? sourceImage : null,
-            editMode: mode === "edit" ? editMode : "",
-          }),
-          signal: controller.signal,
-        });
-        data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-      } catch (err) {
-        const aborted = (err as { name?: string })?.name === "AbortError";
-        setNotice(
-          aborted
-            ? "Image creation took too long — please tap Retry."
-            : "Connection interrupted — please tap Retry."
-        );
-        setCanRetry(true);
-        return;
-      } finally {
-        window.clearTimeout(requestTimeout);
-      }
-
-      if (!resp) {
-        setNotice("Could not create that image right now — please tap Retry.");
-        setCanRetry(true);
-        return;
-      }
-      if (resp.status === 401 || data?.loginRequired) {
-        if (user) {
+      const response = await requestImageWithAutoRetry({
+        prompt: prompt.trim(),
+        aspectRatio,
+        sourceImageDataUrl: mode === "edit" ? sourceImage : null,
+        editMode: mode === "edit" ? editMode : "",
+        isSignedIn: Boolean(user),
+        idToken,
+        signal: controller.signal,
+        onStatus: (nextStatus) => {
+          if (!controller.signal.aborted) {
+            setStatusText(nextStatus);
+          }
+        },
+        refreshSessionFn: () => {
           onRefreshToken?.();
-          setNotice("Refreshing your secure session — please tap Retry in a moment.");
-          setCanRetry(true);
+        },
+      });
+
+      if (!response.ok) {
+        if (response.aborted) {
           return;
         }
-        onRequireAuth(String(data?.error || data?.message || "Please sign in with Google to create or edit images."));
-        return;
-      }
-      if (
-        resp.status === 429 ||
-        data?.imageLimited ||
-        data?.providerQuotaLimited ||
-        data?.quotaExceeded ||
-        !resp.ok ||
-        typeof data.dataUrl !== "string" ||
-        !data.dataUrl
-      ) {
-        setNotice("Could not create that image right now — please tap Retry.");
+        if (response.loginRequired && !user) {
+          onRequireAuth(response.error || "Please sign in with Google to create or edit images.");
+          return;
+        }
+        setNotice(response.error);
         setCanRetry(true);
         return;
       }
+
       setCanRetry(false);
-      const generatedPrompt = String(data.prompt || prompt.trim());
-      const generatedAspect = String(data.aspectRatio || aspectRatio);
-      const generatedId = crypto.randomUUID();
+      setNotice("");
       setResult({
-        dataUrl: data.dataUrl,
-        prompt: generatedPrompt,
-        aspectRatio: generatedAspect,
+        dataUrl: response.dataUrl,
+        prompt: response.prompt,
+        aspectRatio: response.aspectRatio,
         saved: true,
       });
       onSaveToLibrary({
-        id: generatedId,
-        title: generatedPrompt.slice(0, 60) || "Omni image",
+        id: `img-${response.idempotencyKey}`,
+        title: response.prompt.slice(0, 60) || "Omni image",
         type: "image",
-        dataUrl: data.dataUrl,
-        prompt: generatedPrompt,
+        dataUrl: response.dataUrl,
+        prompt: response.prompt,
         createdAt: Date.now(),
       });
-      if (typeof data.credits === "number") {
-        onCreditsUpdated(data.credits);
+      if (typeof response.credits === "number") {
+        onCreditsUpdated(response.credits);
       }
-    } catch {
-      setNotice("Could not create that image right now — please tap Retry.");
-      setCanRetry(true);
     } finally {
+      inFlightRef.current = false;
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setLoading(false);
       setStatusText("");
     }
@@ -236,39 +236,40 @@ export function ImagesView({
   };
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-        <div className="flex items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
-              Images
-            </h1>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-              Create banners, posters, DPs, products, certificates, thumbnails, or edit any photo.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {!user && (
-              <button
-                type="button"
-                onClick={() => onRequireAuth("Sign in with Google to create or edit images.")}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
-                <span>Continue with Google</span>
-              </button>
-            )}
-          </div>
+    <div className="flex-1 overflow-y-auto px-4 py-8">
+      <div className="max-w-3xl mx-auto">
+        <div className="mb-8">
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Images
+          </h1>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+            Create clean designs or edit uploaded photos.
+          </p>
         </div>
 
-        {/* Mode switch */}
-        <div className="inline-flex items-center p-1 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 mb-6">
+        {!user && (
+          <div className="mb-6 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-zinc-700 dark:text-zinc-300">
+              Sign in with Google to generate and edit images.
+            </p>
+            <button
+              type="button"
+              onClick={() => onRequireAuth("Sign in with Google to create or edit images.")}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors cursor-pointer"
+            >
+              <GoogleGIcon className="w-3.5 h-3.5 bg-white rounded-full p-0.5 shrink-0" />
+              <span>Continue with Google</span>
+            </button>
+          </div>
+        )}
+
+        <div className="inline-flex rounded-xl border border-zinc-200 dark:border-zinc-800 p-1 mb-6">
           <button
             type="button"
             onClick={() => setMode("create")}
             className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
               mode === "create"
-                ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs"
+                ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
                 : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
             }`}
           >
@@ -279,11 +280,11 @@ export function ImagesView({
             onClick={() => setMode("edit")}
             className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
               mode === "edit"
-                ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs"
+                ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
                 : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
             }`}
           >
-            Edit photo
+            Edit Photo
           </button>
         </div>
 
@@ -291,7 +292,7 @@ export function ImagesView({
           {mode === "create" ? (
             <div>
               <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
-                Format
+                Presets
               </div>
               <div className="flex flex-wrap gap-2">
                 {PRESETS.map((p) => (
@@ -300,7 +301,7 @@ export function ImagesView({
                     type="button"
                     onClick={() => {
                       setAspectRatio(p.ratio);
-                      if (!prompt.trim()) setPrompt(`${p.hint} `);
+                      setPrompt((prev) => (prev.trim() ? prev : p.hint));
                     }}
                     className="px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                   >
@@ -314,9 +315,9 @@ export function ImagesView({
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/*"
                 className="hidden"
-                onChange={(e) => handleUpload(e.target.files)}
+                onChange={(e) => void handleUpload(e.target.files)}
               />
               {sourceImage ? (
                 <div className="relative inline-block">
@@ -327,9 +328,10 @@ export function ImagesView({
                   />
                   <button
                     type="button"
+                    disabled={loading}
                     onClick={() => setSourceImage(null)}
                     aria-label="Remove uploaded image"
-                    className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer"
+                    className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 disabled:opacity-50 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -337,6 +339,7 @@ export function ImagesView({
               ) : (
                 <button
                   type="button"
+                  disabled={preparingUpload}
                   onClick={() => {
                     if (!user) {
                       onRequireAuth("Sign in with Google to upload or edit photos.");
@@ -344,10 +347,12 @@ export function ImagesView({
                     }
                     fileRef.current?.click();
                   }}
-                  className="w-full py-10 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-700 flex flex-col items-center justify-center gap-2 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900/60 transition-colors cursor-pointer"
+                  className="w-full py-10 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-700 flex flex-col items-center justify-center gap-2 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900/60 disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <Upload className="w-5 h-5" />
-                  <span className="text-sm font-medium">Upload photo from gallery or device</span>
+                  <span className="text-sm font-medium">
+                    {preparingUpload ? "Preparing photo..." : "Upload photo from gallery or device"}
+                  </span>
                 </button>
               )}
 
@@ -414,27 +419,53 @@ export function ImagesView({
               ))}
             </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-5 py-2.5 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              {loading ? statusText || "Working..." : mode === "create" ? "Generate" : "Apply edit"}
-            </button>
+            <div className="flex items-center gap-2">
+              {loading && (
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  className="px-4 py-2.5 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={loading || preparingUpload}
+                className="px-5 py-2.5 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                {loading
+                  ? statusText || (mode === "edit" ? "Editing your image..." : "Creating your image...")
+                  : mode === "create"
+                  ? "Generate"
+                  : "Apply edit"}
+              </button>
+            </div>
           </div>
         </form>
 
-        {notice && (
+        {loading && statusText && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-4 flex items-center gap-2.5 text-sm text-zinc-600 dark:text-zinc-300 border border-zinc-200/70 dark:border-zinc-800 rounded-xl px-4 py-3 bg-zinc-50/70 dark:bg-zinc-900/50"
+          >
+            <span className="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse shrink-0" />
+            <span>{statusText}</span>
+          </div>
+        )}
+
+        {!loading && notice && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-3 bg-zinc-50 dark:bg-zinc-900">
             <span>{notice}</span>
-            {canRetry && !loading && (
+            {canRetry && (
               <button
                 type="button"
                 onClick={(e) => void handleGenerate(e as unknown as React.FormEvent)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 shrink-0 cursor-pointer"
               >
                 <RotateCw className="w-3.5 h-3.5" />
-                <span>Retry</span>
+                <span>Try again</span>
               </button>
             )}
           </div>
@@ -479,7 +510,7 @@ export function ImagesView({
               </button>
             </div>
             <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-              Images are not saved automatically. Tap Save to Library if you want to keep it.
+              Images are saved automatically to your local Library.
             </p>
           </div>
         )}

@@ -1,5 +1,10 @@
 import type { Attachment, DataChartSpec } from "../types";
 import { analyzeTable, parseCsvText, toCsvString } from "./dataAnalysis";
+import {
+  isRasterImageFile,
+  MAX_RAW_PHOTO_READ_BYTES,
+  normalizeImageFile,
+} from "./imageUpload";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB honest client parsing cap
 const MAX_EXTRACTED_CHARS = 12000;
@@ -105,7 +110,10 @@ export async function parseUploadedFile(file: File): Promise<ParsedFileResult> {
   const ext = nameLower.includes(".") ? nameLower.split(".").pop() || "" : "";
   const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `att_${Date.now()}`;
 
-  if (file.size > MAX_UPLOAD_BYTES) {
+  const isRasterImg = isRasterImageFile(file.name, file.type);
+  const effectiveMaxBytes = isRasterImg ? MAX_RAW_PHOTO_READ_BYTES : MAX_UPLOAD_BYTES;
+
+  if (file.size > effectiveMaxBytes) {
     return {
       attachment: {
         id,
@@ -114,25 +122,53 @@ export async function parseUploadedFile(file: File): Promise<ParsedFileResult> {
         mimeType: file.type || "application/octet-stream",
         dataUrl: "",
         size: file.size,
-        parseNote: `File is ${(file.size / 1024 / 1024).toFixed(1)} MB, which exceeds the 10 MB browser parsing limit. Please split or compress the file.`,
+        parseNote: `File is ${(file.size / 1024 / 1024).toFixed(1)} MB, which exceeds the ${isRasterImg ? 25 : 10} MB browser limit. Please choose a smaller file.`,
       },
-      error: `${file.name} is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max size is 10 MB.`,
+      error: `${file.name} is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max size is ${isRasterImg ? 25 : 10} MB.`,
     };
   }
 
-  // 1. Images
-  if (file.type.startsWith("image/")) {
-    const dataUrl = await readAsDataUrl(file);
-    return {
-      attachment: {
-        id,
-        type: "image",
-        name: file.name,
-        mimeType: file.type || "image/jpeg",
-        dataUrl,
-        size: file.size,
-      },
-    };
+  // 1. Images (auto-downscale large photos & convert unsupported raster formats cleanly)
+  if (isRasterImg) {
+    try {
+      const normalized = await normalizeImageFile(file);
+      return {
+        attachment: {
+          id,
+          type: "image",
+          name: file.name,
+          mimeType: normalized.mimeType,
+          dataUrl: normalized.dataUrl,
+          size: normalized.byteLength,
+        },
+      };
+    } catch {
+      if (file.size <= MAX_UPLOAD_BYTES && file.type.startsWith("image/")) {
+        const dataUrl = await readAsDataUrl(file);
+        return {
+          attachment: {
+            id,
+            type: "image",
+            name: file.name,
+            mimeType: file.type || "image/jpeg",
+            dataUrl,
+            size: file.size,
+          },
+        };
+      }
+      return {
+        attachment: {
+          id,
+          type: "file",
+          name: file.name,
+          mimeType: file.type || "application/octet-stream",
+          dataUrl: "",
+          size: file.size,
+          parseNote: `Could not decode image "${file.name}". Please try a JPEG, PNG, or WebP photo.`,
+        },
+        error: `Could not prepare ${file.name}. Please try a JPEG, PNG, or WebP photo.`,
+      };
+    }
   }
 
   // 2. Videos (metadata + preview frame)

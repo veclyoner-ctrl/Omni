@@ -25,6 +25,7 @@ import {
 } from "../../src/utils/answerCompleteness.ts";
 import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv, type OmniAllowanceReservation } from "./_shared/allowances.ts";
 import { generateOmniImage } from "./_shared/geminiImage.ts";
+import { buildFriendlyImageFailureMessage } from "./_shared/imageRoute.ts";
 import {
   inferImageAspectRatio,
   isImageCreateIntent,
@@ -1004,21 +1005,19 @@ export function parseImageRetryInfo(
 export function buildImageLimitErrorReply(
   latestPrompt: string,
   _limitedUntil?: number,
-  _isEstimated?: boolean
+  _isEstimated?: boolean,
+  isEdit = false
 ): string {
-  const lang = detectLanguage(latestPrompt);
-
-  if (lang === "urdu") {
-    return "ابھی یہ تصویر نہیں بن سکی۔ براہ کرم Retry دبائیں — میں فوراً دوبارہ کوشش کروں گا۔";
-  }
-  if (lang === "roman-urdu") {
-    return "Abhi yeh image nahi ban saki. Meharbani karke Retry dabayein — main foran dobara koshish karunga.";
-  }
-  return "Could not create that image right now — please tap Retry.";
+  return buildFriendlyImageFailureMessage(latestPrompt, isEdit);
 }
 
-function getImageErrorReply(latestPrompt: string, _status: number, _errorStatus: string): string {
-  return buildImageLimitErrorReply(latestPrompt);
+function getImageErrorReply(
+  latestPrompt: string,
+  _status: number,
+  _errorStatus: string,
+  isEdit = false
+): string {
+  return buildImageLimitErrorReply(latestPrompt, undefined, undefined, isEdit);
 }
 
 interface ResolvedOmniTier {
@@ -1516,10 +1515,41 @@ const { request, env } = context;
 
           emit({
             type: "status",
-            text: isEditWithSource ? "Editing image..." : "Creating image...",
+            text: isEditWithSource ? "Editing your image..." : "Creating your image...",
           });
 
+          let imgReservation: OmniAllowanceReservation | null = null;
+          let imgRefunded = false;
+          const refundOnce = async () => {
+            if (!imgReservation || imgRefunded) return;
+            imgRefunded = true;
+            await refundOmniAllowance(env, imgReservation, fetchFn).catch(() => false);
+          };
+
           try {
+            if (verifiedMediaUserId) {
+              const reserved = await reserveOmniAllowance(
+                env,
+                verifiedMediaUserId,
+                "images",
+                isEditWithSource ? "chat_image_edit" : "chat_image_create",
+                fetchFn
+              );
+              if (!reserved.ok) {
+                const retryMsg = getImageErrorReply(cleanPrompt, 429, reserved.reason, isEditWithSource);
+                emit({ type: "delta", text: retryMsg });
+                emit({
+                  type: "done",
+                  text: retryMsg,
+                  showNextStepLine: false,
+                  creditDeducted: 0,
+                  retryImagePrompt: cleanPrompt,
+                });
+                return;
+              }
+              imgReservation = reserved.reservation;
+            }
+
             const generatedImage = await generateOmniImage(
               apiKey,
               [...imageParts, { text: instructionText }],
@@ -1555,10 +1585,12 @@ const { request, env } = context;
                 creditDeducted: 0,
               });
             } else {
+              await refundOnce();
               const retryMsg = getImageErrorReply(
                 cleanPrompt,
                 generatedImage.status,
-                generatedImage.errorStatus
+                generatedImage.errorStatus,
+                isEditWithSource
               );
               emit({ type: "delta", text: retryMsg });
               emit({
@@ -1570,10 +1602,12 @@ const { request, env } = context;
               });
             }
           } catch (err) {
+            await refundOnce();
             const retryMsg = getImageErrorReply(
               cleanPrompt,
               500,
-              err instanceof Error ? err.message : "IMAGE_PIPELINE_ERROR"
+              err instanceof Error ? err.message : "IMAGE_PIPELINE_ERROR",
+              isEditWithSource
             );
             emit({ type: "delta", text: retryMsg });
             emit({

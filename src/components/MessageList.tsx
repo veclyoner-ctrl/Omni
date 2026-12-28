@@ -940,7 +940,7 @@ export function MessageList({
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-75 disabled:cursor-wait transition-colors cursor-pointer"
                   >
                     <RotateCw className={`w-3.5 h-3.5 ${msg.isRetryingImage ? "animate-spin" : ""}`} />
-                    <span>{msg.isRetryingImage ? "Creating image..." : "Retry in Omni"}</span>
+                    <span>{msg.isRetryingImage ? "Working on image..." : "Try again"}</span>
                   </button>
                   <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-xs">
                     Prompt kept: &ldquo;{msg.retryImagePrompt}&rdquo;

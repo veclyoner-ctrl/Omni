@@ -10,6 +10,10 @@ import {
   IMAGE_FALLBACK_PROVIDER,
   PUBLIC_IMAGE_MODELS,
 } from "./functions/api/_shared/geminiImage.ts";
+import {
+  buildFriendlyImageFailureMessage,
+  executeOmniImageRequest,
+} from "./functions/api/_shared/imageRoute.ts";
 import { handleGeminiVideoRequest } from "./functions/api/_shared/geminiVideo.ts";
 import {
   clearOmniSessionCookieHeader,
@@ -1274,20 +1278,14 @@ function getImageSuccessCaption(latestPrompt: string, isEdit: boolean): string {
 function buildImageLimitErrorReply(
   latestPrompt: string,
   _limitedUntil?: number,
-  _isEstimated?: boolean
+  _isEstimated?: boolean,
+  isEdit = false
 ): string {
-  const lang = detectLanguage(latestPrompt);
-  if (lang === "urdu") {
-    return "ابھی یہ تصویر نہیں بن سکی۔ براہ کرم Retry دبائیں — میں فوراً دوبارہ کوشش کروں گا۔";
-  }
-  if (lang === "roman-urdu") {
-    return "Abhi yeh image nahi ban saki. Meharbani karke Retry dabayein — main foran dobara koshish karunga.";
-  }
-  return "Could not create that image right now — please tap Retry.";
+  return buildFriendlyImageFailureMessage(latestPrompt, isEdit);
 }
 
-function getImageErrorReply(latestPrompt: string, _status: number, _errorStatus: string): string {
-  return buildImageLimitErrorReply(latestPrompt);
+function getImageErrorReply(latestPrompt: string, _status: number, _errorStatus: string, isEdit = false): string {
+  return buildImageLimitErrorReply(latestPrompt, undefined, undefined, isEdit);
 }
 
 export { getGracefulFallbackAnswer };
@@ -1338,33 +1336,9 @@ function extractErrStatus(err: unknown): { status: number | null; errorStatus: s
 }
 
 function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/s);
   if (!match) return null;
-  return { mimeType: match[1], data: match[2] };
-}
-
-const MAX_SOURCE_IMAGE_BYTES = 8 * 1024 * 1024;
-const ALLOWED_SOURCE_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-
-function validateSourceImageDataUrl(value: unknown):
-  | { ok: true; image: { mimeType: string; data: string } | null }
-  | { ok: false; status: 400 | 413; error: string } {
-  if (value === null || value === undefined || value === "") return { ok: true, image: null };
-  if (typeof value !== "string") return { ok: false, status: 400, error: "Invalid source image." };
-  const parsed = parseDataUrl(value);
-  if (!parsed || !ALLOWED_SOURCE_IMAGE_MIME_TYPES.has(parsed.mimeType.toLowerCase())) {
-    return { ok: false, status: 400, error: "Use a JPEG, PNG, or WebP image to edit." };
-  }
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(parsed.data) || parsed.data.length % 4 !== 0) {
-    return { ok: false, status: 400, error: "The uploaded image data is invalid." };
-  }
-  const padding = parsed.data.endsWith("==") ? 2 : parsed.data.endsWith("=") ? 1 : 0;
-  const byteLength = Math.floor(parsed.data.length * 3 / 4) - padding;
-  if (byteLength <= 0) return { ok: false, status: 400, error: "The uploaded image is empty." };
-  if (byteLength > MAX_SOURCE_IMAGE_BYTES) {
-    return { ok: false, status: 413, error: "Images must be 8 MB or smaller." };
-  }
-  return { ok: true, image: { mimeType: parsed.mimeType.toLowerCase(), data: parsed.data } };
+  return { mimeType: match[1].trim(), data: match[2].replace(/\s+/g, "") };
 }
 
 async function startServer() {
@@ -2302,8 +2276,22 @@ async function startServer() {
       const isEditWithSource = imageEdit && imageParts.length > 0;
       sendEvent({
         type: "status",
-        text: isEditWithSource ? "Editing image..." : "Creating image...",
+        text: isEditWithSource ? "Editing your image..." : "Creating your image...",
       });
+
+      const imgReservation = await reserveOmniAllowance(
+        process.env,
+        verifiedUser.sub,
+        "images",
+        isEditWithSource ? "chat_image_edit" : "chat_image_create"
+      );
+      if (!imgReservation.ok) {
+        const errMsg = getImageErrorReply(cleanPrompt, 429, imgReservation.reason, isEditWithSource);
+        sendEvent({ type: "delta", text: errMsg });
+        sendEvent({ type: "done", text: errMsg, showNextStepLine: false, creditDeducted: 0, retryImagePrompt: cleanPrompt });
+        res.end();
+        return;
+      }
 
       const inferredAspectRatio = inferImageAspectRatio(cleanPrompt);
       const isBriefRequest = vagueImage || cleanPrompt.trim().split(/\s+/).length <= 3;
@@ -2346,11 +2334,8 @@ async function startServer() {
           creditDeducted: 0,
         });
       } else {
-        const errMsg = /[\u0600-\u06FF]/.test(cleanPrompt)
-          ? "ابھی یہ تصویر تیار نہیں ہو سکی — برائے مہربانی دوبارہ کوشش کریں۔"
-          : /\b(banao|bnao|tasveer|tasweer|lagao|hatao|badlo|mujhe)\b/i.test(cleanPrompt)
-          ? "Abhi yeh image tayar nahi ho saki — meharbani karke dobara koshish karein."
-          : "Could not create that image right now — please tap Retry.";
+        await refundOmniAllowance(process.env, imgReservation.reservation).catch(() => false);
+        const errMsg = getImageErrorReply(cleanPrompt, result.status, result.errorStatus, isEditWithSource);
         sendEvent({ type: "delta", text: errMsg });
         sendEvent({ type: "done", text: errMsg, showNextStepLine: false, creditDeducted: 0, retryImagePrompt: cleanPrompt });
       }
@@ -3175,84 +3160,14 @@ async function startServer() {
       return;
     }
 
-    const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
-
-    const {
-      prompt = "",
-      aspectRatio = "",
-      sourceImageDataUrl = null,
-      editMode = "",
-    } = req.body ?? {};
-
-    const cleanPrompt = String(prompt || "").trim();
-    if (!cleanPrompt) {
-      res.status(400).json({ error: "Please describe the image you want to create.", creditDeducted: 0 });
-      return;
-    }
-
-    const validRatios = new Set(["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]);
-    const safeRatio = validRatios.has(aspectRatio) ? aspectRatio : inferImageAspectRatio(cleanPrompt);
-
-    let rawPromptForModel = cleanPrompt;
-    if (editMode === "background") {
-      rawPromptForModel = `Keep the person/subject exact identity, face, hair, and pose intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
-    } else if (editMode === "outfit") {
-      rawPromptForModel = `Keep the person face, expression, identity, pose, and background consistent, and change the outfit to: ${cleanPrompt}`;
-    } else if (editMode === "beautify") {
-      rawPromptForModel = `Subtly beautify and enhance this photo while preserving exact face and identity with natural clarity and lighting: ${cleanPrompt}`;
-    }
-
-    const sourceImageResult = validateSourceImageDataUrl(sourceImageDataUrl);
-    if (!sourceImageResult.ok) {
-      res.status(sourceImageResult.status).json({ error: sourceImageResult.error, creditDeducted: 0 });
-      return;
-    }
-    if (editMode && !sourceImageResult.image) {
-      res.status(400).json({ error: "Upload an image before applying an edit.", creditDeducted: 0 });
-      return;
-    }
-    const isEdit = Boolean(sourceImageResult.image || editMode);
-    const enrichedPrompt = buildEnrichedImagePrompt(rawPromptForModel, {
-      aspectRatio: safeRatio,
-      isEdit,
-      forFallbackProvider: false,
+    const result = await executeOmniImageRequest({
+      userId: verifiedUser.sub,
+      apiKey: (process.env.GEMINI_API_KEY || "").trim(),
+      env: process.env,
+      body: (req.body ?? {}) as Record<string, unknown>,
     });
-    const parts: Array<Record<string, unknown>> = [];
-    if (sourceImageResult.image) {
-      parts.push({ inlineData: sourceImageResult.image });
-    }
-    parts.push({ text: enrichedPrompt });
 
-    const result = await callPublicImageChain(geminiKey, parts, safeRatio, {
-      isEdit,
-    });
-    if (!result.ok) {
-      const errMsg = /[\u0600-\u06FF]/.test(cleanPrompt)
-        ? "ابھی یہ تصویر تیار نہیں ہو سکی — برائے مہربانی دوبارہ کوشش کریں۔"
-        : /\b(banao|bnao|tasveer|tasweer|lagao|hatao|badlo|mujhe)\b/i.test(cleanPrompt)
-        ? "Abhi yeh image tayar nahi ho saki — meharbani karke dobara koshish karein."
-        : "Could not create that image right now — please tap Retry.";
-      res.status(502).json({
-        error: errMsg,
-        retryable: true,
-        creditDeducted: 0,
-      });
-      return;
-    }
-
-    res.json({
-      dataUrl: result.dataUrl,
-      mimeType: result.mimeType,
-      prompt: cleanPrompt,
-      aspectRatio: safeRatio,
-      width: result.width,
-      height: result.height,
-      edited: Boolean(sourceImageDataUrl),
-      creditDeducted: 0,
-      model: result.model,
-      fallbackUsed: Boolean(result.fallbackUsed),
-      provider: result.provider || "gemini",
-    });
+    res.status(result.status).json(result.body);
   });
 
   // --- Audio Transcription (Urdu / Roman Urdu / English) ---

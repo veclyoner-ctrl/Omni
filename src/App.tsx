@@ -169,6 +169,10 @@ import {
   upsertLibraryItem,
 } from "./utils/libraryStore";
 import { resolveViewAliasFromQuery } from "./utils/navigation";
+import {
+  buildClientImageFailureMessage,
+  requestImageWithAutoRetry,
+} from "./utils/imageRequestClient";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
@@ -303,6 +307,7 @@ export default function App() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const retryingImageIdsRef = useRef<Set<string>>(new Set());
 
   const [dotsOpen, setDotsOpen] = useState(false);
   const dotsRef = useRef<HTMLDivElement>(null);
@@ -1524,12 +1529,15 @@ export default function App() {
     overrideUser?: UserProfile | null,
     aspectRatio?: string
   ) => {
+    if (retryingImageIdsRef.current.has(assistantId)) return;
     const token = overrideToken ?? getValidIdToken();
     const effectiveUser = overrideUser ?? latestUserRef.current ?? user;
     const requestedAspectRatio = aspectRatio || inferImageAspectRatio(imgPrompt);
     const sourceImageAtt = sourceAtts?.find(
       (a) => a.type === "image" && typeof a.dataUrl === "string" && a.dataUrl.startsWith("data:image/")
     );
+    const isEdit = Boolean(sourceImageAtt);
+
     if (!effectiveUser) {
       pendingRequestRef.current = { text: imgPrompt, attachments: sourceAtts || [] };
       updateAssistantMessage(chatId, assistantId, (m) => ({
@@ -1537,128 +1545,110 @@ export default function App() {
         statusText: undefined,
         content: "Please sign in with Google first, and I will create that right away.",
         loginRequired: true,
-        loginAction: sourceImageAtt ? "edit" : "image",
+        loginAction: isEdit ? "edit" : "image",
         showNextStepLine: false,
       }));
       handleRequireAuth("Please sign in with Google first, and I will create that right away.");
       return;
     }
 
+    retryingImageIdsRef.current.add(assistantId);
+    const inlineCtrl = new AbortController();
+    const parentCtrl = abortRef.current;
+    const onParentAbort = () => inlineCtrl.abort();
+    parentCtrl?.signal.addEventListener("abort", onParentAbort, { once: true });
+
     updateAssistantMessage(chatId, assistantId, (m) => ({
       ...m,
       content: "",
       isRetryingImage: true,
-      statusText: sourceImageAtt ? "Editing image..." : "Creating image...",
+      retryImagePrompt: undefined,
+      retryKind: undefined,
+      statusText: isEdit ? "Editing your image..." : "Creating your image...",
     }));
 
     try {
-      let resp: Response | null = null;
-      let data: Record<string, unknown> = {};
-      const imgHeaders: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) imgHeaders.Authorization = `Bearer ${token}`;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const controller = new AbortController();
-        const requestTimeout = window.setTimeout(() => controller.abort(), 45_000);
-        try {
-          resp = await fetch("/api/image", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: imgHeaders,
-            body: JSON.stringify({
-              prompt: imgPrompt,
-              aspectRatio: requestedAspectRatio,
-              sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
-            }),
-            signal: controller.signal,
-          });
-          data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-          // Backend already runs Gemini + Pollinations fallback retry chain; do not double-wait on HTTP responses.
-          break;
-        } catch (err) {
-          if (attempt === 0) {
-            await new Promise((r) => setTimeout(r, 400));
-            continue;
+      const response = await requestImageWithAutoRetry({
+        prompt: imgPrompt,
+        aspectRatio: requestedAspectRatio,
+        sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
+        idempotencyKey: assistantId,
+        isSignedIn: Boolean(effectiveUser),
+        idToken: token,
+        signal: inlineCtrl.signal,
+        onStatus: (nextStatus) => {
+          if (!inlineCtrl.signal.aborted) {
+            updateAssistantMessage(
+              chatId,
+              assistantId,
+              (m) => ({
+                ...m,
+                content: "",
+                isRetryingImage: true,
+                statusText: m.image ? undefined : nextStatus,
+              }),
+              true
+            );
           }
-          throw err;
-        } finally {
-          window.clearTimeout(requestTimeout);
-        }
-      }
-
-      const applyFriendlyRetryError = (
-        message = "Could not create that image right now — please tap Retry."
-      ) => {
-        updateAssistantMessage(chatId, assistantId, (m) => ({
-          ...m,
-          statusText: undefined,
-          isRetryingImage: false,
-          content: message,
-          retryImagePrompt: imgPrompt,
-          retryKind: "image",
-          showNextStepLine: false,
-        }));
-      };
-
-      if (!resp) {
-        applyFriendlyRetryError();
-        return;
-      }
-
-      if (resp.status === 401 || data?.loginRequired) {
-        if (effectiveUser) {
+        },
+        refreshSessionFn: () => {
           trySilentGoogleRefresh();
+        },
+      });
+
+      if (!response.ok) {
+        if (response.aborted) {
           updateAssistantMessage(chatId, assistantId, (m) => ({
             ...m,
             statusText: undefined,
             isRetryingImage: false,
-            content: "Refreshing your secure session — please tap Retry in Omni in a moment.",
-            retryImagePrompt: imgPrompt,
-            retryKind: "image",
-            showNextStepLine: false,
+            retryImagePrompt: m.image ? undefined : imgPrompt,
+            retryKind: m.image ? undefined : "image",
           }));
           return;
         }
-        pendingRequestRef.current = { text: imgPrompt, attachments: sourceAtts || [] };
+        if (response.loginRequired && !effectiveUser) {
+          pendingRequestRef.current = { text: imgPrompt, attachments: sourceAtts || [] };
+          updateAssistantMessage(chatId, assistantId, (m) => ({
+            ...m,
+            statusText: undefined,
+            isRetryingImage: false,
+            content:
+              response.error ||
+              "I can create or edit that image/poster for you! Please sign in with Google first, and then I will generate it right away.",
+            loginRequired: true,
+            loginAction: isEdit ? "edit" : "image",
+            showNextStepLine: false,
+          }));
+          handleRequireAuth("Sign in with Google first, and I will create that image/poster right away.");
+          return;
+        }
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
           isRetryingImage: false,
-          content: String(
-            data?.error ||
-              data?.message ||
-              "I can create or edit that image/poster for you! Please sign in with Google first, and then I will generate it right away."
-          ),
-          loginRequired: true,
-          loginAction: sourceImageAtt ? "edit" : "image",
+          content: response.error || buildClientImageFailureMessage(imgPrompt, isEdit),
+          retryImagePrompt: imgPrompt,
+          retryKind: "image",
           showNextStepLine: false,
         }));
-        handleRequireAuth("Sign in with Google first, and I will create that image/poster right away.");
         return;
       }
-      if (
-        resp.status === 429 ||
-        data?.imageLimited ||
-        data?.providerQuotaLimited ||
-        data?.quotaExceeded ||
-        !resp.ok ||
-        typeof data.dataUrl !== "string" ||
-        !data.dataUrl
-      ) {
-        applyFriendlyRetryError();
-        return;
-      }
-      if (typeof data.credits === "number" && effectiveUser && token && sessionExpiresAt > Date.now()) {
-        const updatedUser = { ...effectiveUser, credits: data.credits };
+
+      if (typeof response.credits === "number" && effectiveUser && token && sessionExpiresAt > Date.now()) {
+        const updatedUser = { ...effectiveUser, credits: response.credits };
         persistSession(updatedUser, token, sessionExpiresAt);
       }
+
       addLibraryItem({
         id: `img-${assistantId}`,
         title: imgPrompt.slice(0, 60) || "Omni image",
         type: "image",
-        dataUrl: data.dataUrl as string,
+        dataUrl: response.dataUrl,
         prompt: imgPrompt,
         createdAt: Date.now(),
       });
+
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
@@ -1667,11 +1657,11 @@ export default function App() {
         retryImagePrompt: undefined,
         retryKind: undefined,
         image: {
-          dataUrl: data.dataUrl as string,
-          mimeType: typeof data.mimeType === "string" ? data.mimeType : "image/png",
+          dataUrl: response.dataUrl,
+          mimeType: response.mimeType || "image/png",
           prompt: imgPrompt,
-          aspectRatio: typeof data.aspectRatio === "string" ? data.aspectRatio : inferImageAspectRatio(imgPrompt),
-          edited: Boolean(sourceImageAtt),
+          aspectRatio: response.aspectRatio || requestedAspectRatio,
+          edited: Boolean(response.edited ?? isEdit),
           savedToLibrary: true,
         },
         showNextStepLine: false,
@@ -1681,11 +1671,14 @@ export default function App() {
         ...m,
         statusText: undefined,
         isRetryingImage: false,
-        content: "Could not create that image right now — please tap Retry.",
+        content: buildClientImageFailureMessage(imgPrompt, isEdit),
         retryImagePrompt: imgPrompt,
         retryKind: "image",
         showNextStepLine: false,
       }));
+    } finally {
+      parentCtrl?.signal.removeEventListener("abort", onParentAbort);
+      retryingImageIdsRef.current.delete(assistantId);
     }
   };
 
@@ -2229,6 +2222,8 @@ export default function App() {
     const activeToken = overrideToken ?? getValidIdToken();
     let sawLoginRequired = false;
     let sawReceivedImage = false;
+    let shouldAutoRetryInlineImage = false;
+    let autoRetryImagePrompt = text;
     let streamedAccumulated = "";
     let hasPaintedFirstDelta = false;
     let deltaRafId: number | null = null;
@@ -2246,8 +2241,8 @@ export default function App() {
           ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
         },
         signal: controller.signal,
-        maxAttempts: 3,
-        attemptTimeoutMs: 22_000,
+        maxAttempts: isImgIntentNow ? 1 : 3,
+        attemptTimeoutMs: isImgIntentNow ? 36_000 : 22_000,
         body: {
           prompt: text,
           history: existingHistory,
@@ -2297,6 +2292,12 @@ export default function App() {
             }
           },
           onDelta: (_delta, fullText) => {
+            if (isImgIntentNow && !sawReceivedImage && !controller.signal.aborted) {
+              // Suppress intermediate image failure text from chat stream while auto-retry handles recovery cleanly.
+              if (/retry|could not create|mukammal nahi|دوبارہ کوشش/i.test(fullText)) {
+                return;
+              }
+            }
             streamedAccumulated = fullText;
             if (!hasPaintedFirstDelta) {
               hasPaintedFirstDelta = true;
@@ -2392,15 +2393,27 @@ export default function App() {
           },
           onImageLimit: (_ev) => {
             cancelScheduledDelta();
-            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             clearImageLimit(user?.email);
             setImageLimit(null);
             setActiveLimitPill(null);
+            if (effectiveUser && !controller.signal.aborted) {
+              shouldAutoRetryInlineImage = true;
+              autoRetryImagePrompt = text;
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                content: "",
+                isRetryingImage: true,
+                statusText: hasImgAttForBrain ? "Still working on your edit..." : "Still working on your image...",
+                showNextStepLine: false,
+              }));
+              return;
+            }
+            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
               isRetryingImage: false,
-              content: "Could not create that image right now — please tap Retry.",
+              content: buildClientImageFailureMessage(text, hasImgAttForBrain),
               retryImagePrompt: isImgIntentNow ? text : undefined,
               retryKind: isImgIntentNow ? "image" : undefined,
               showNextStepLine: false,
@@ -2436,12 +2449,25 @@ export default function App() {
             cancelScheduledDelta();
             setActiveLimitPill(null);
             setExplicitMediaLimitJustHit(false);
+            if (isImgIntentNow && effectiveUser && !controller.signal.aborted) {
+              shouldAutoRetryInlineImage = true;
+              autoRetryImagePrompt = text;
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                content: "",
+                isRetryingImage: true,
+                statusText: hasImgAttForBrain ? "Still working on your edit..." : "Still working on your image...",
+                showNextStepLine: false,
+              }));
+              sendLockRef.current = false;
+              return;
+            }
             updateAssistantMessage(chatId, assistantId, (m) => ({
               ...m,
               statusText: undefined,
               isRetryingImage: false,
               content: isImgIntentNow
-                ? "Could not create that image right now — please tap Retry."
+                ? buildClientImageFailureMessage(text, hasImgAttForBrain)
                 : "Please tap Retry to continue.",
               retryImagePrompt: isImgIntentNow ? text : undefined,
               retryKind: isImgIntentNow ? "image" : undefined,
@@ -2453,7 +2479,6 @@ export default function App() {
           onDone: (ev) => {
             cancelScheduledDelta();
             syncAllowanceFromServer(ev.allowance);
-            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             if (
               typeof ev.credits === "number" &&
               user &&
@@ -2463,6 +2488,21 @@ export default function App() {
               const nextUser = { ...user, credits: ev.credits };
               persistSession(nextUser, activeToken, sessionExpiresAt);
             }
+            if (ev.retryImagePrompt && !sawReceivedImage && effectiveUser && !sawLoginRequired && !controller.signal.aborted) {
+              shouldAutoRetryInlineImage = true;
+              autoRetryImagePrompt = ev.retryImagePrompt || text;
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                content: "",
+                isRetryingImage: true,
+                statusText: hasImgAttForBrain ? "Still working on your edit..." : "Still working on your image...",
+                retryImagePrompt: undefined,
+                retryKind: undefined,
+                showNextStepLine: false,
+              }));
+              return;
+            }
+            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             updateAssistantMessage(chatId, assistantId, (m) => {
               const rawFinal =
                 ev.epistemicFlags?.length && typeof ev.text === "string" && ev.text
@@ -2477,7 +2517,7 @@ export default function App() {
               const finalContent =
                 guarded ||
                 (ev.retryImagePrompt && !m.image
-                  ? "Could not create that image right now — please tap Retry."
+                  ? buildClientImageFailureMessage(text, hasImgAttForBrain)
                   : guarded);
               const isTrunc =
                 typeof ev.truncated === "boolean"
@@ -2514,6 +2554,23 @@ export default function App() {
 
       const finalText = result.text || streamedAccumulated;
       if (
+        (shouldAutoRetryInlineImage ||
+          (isImgIntentNow &&
+            effectiveUser &&
+            !sawLoginRequired &&
+            !result.receivedImage &&
+            !sawReceivedImage &&
+            !result.aborted))
+      ) {
+        await triggerInlineImage(
+          chatId,
+          assistantId,
+          autoRetryImagePrompt || text,
+          activeToken,
+          sentAtts,
+          effectiveUser
+        );
+      } else if (
         isImgIntentNow &&
         effectiveUser &&
         !sawLoginRequired &&
@@ -2529,7 +2586,7 @@ export default function App() {
           timestamp: m.timestamp || Date.now(),
           content: m.image
             ? m.content
-            : m.content || "Could not create that image right now — please tap Retry.",
+            : m.content || buildClientImageFailureMessage(text, hasImgAttForBrain),
           retryImagePrompt: m.image ? undefined : (m.retryImagePrompt || text),
           retryKind: m.image ? undefined : "image",
           retryChatPrompt: undefined,
@@ -2591,6 +2648,10 @@ export default function App() {
     } catch (err: unknown) {
       cancelScheduledDelta();
       if ((err as { name?: string })?.name !== "AbortError") {
+        if (isImgIntentNow && effectiveUser && !sawLoginRequired && !sawReceivedImage) {
+          await triggerInlineImage(chatId, assistantId, text, activeToken, sentAtts, effectiveUser);
+          return;
+        }
         const localized = getLocalizedChatFallback(text, settings.languagePreference || "auto");
         updateAssistantMessage(chatId, assistantId, (m) => {
           const partialContent = streamedAccumulated || m.content;
@@ -2602,7 +2663,7 @@ export default function App() {
               ...m,
               statusText: undefined,
               isRetryingImage: false,
-              content: partialContent || "Could not create that image right now — please tap Retry.",
+              content: partialContent || buildClientImageFailureMessage(text, hasImgAttForBrain),
               retryImagePrompt: text,
               retryKind: "image",
               truncated: partialTrunc || undefined,
