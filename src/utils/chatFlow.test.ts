@@ -151,7 +151,7 @@ test("uses the Cloudflare AI binding for text chat when Gemini key is absent", a
   const events = raw.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
   const done = events.find((event) => event.type === "done");
   assert.equal(response.status, 200);
-  assert.equal(invokedModel, "@cf/openai/gpt-oss-20b");
+  assert.equal(invokedModel, "@cf/google/gemma-4-26b-a4b-it");
   assert.equal(done?.provider, "cloudflare-workers-ai");
   assert.match(String(done?.text), /sunlight/i);
 });

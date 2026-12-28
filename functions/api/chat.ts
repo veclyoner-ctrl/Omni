@@ -1635,7 +1635,7 @@ const { request, env } = context;
       });
 
       try {
-        const fallbackResult = await env.AI.run("@cf/openai/gpt-oss-20b", {
+        const fallbackResult = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
           messages: fallbackMessages,
           max_tokens: Math.min(
             4096,
