@@ -691,6 +691,44 @@ function hasVisualCreationOrNeedVerb(rawText: string, normalized: string): boole
   );
 }
 
+const NATURE_MOUNTAIN_RE =
+  /\b(pahad|pahar|pahadon|paharon|mountain|mountains|peak|peaks|alps|hills?|valleys?|wadi|kashmir|murree|swat|hunza|naran|kaghan)\b|پہاڑ|کوہ/i;
+const NATURE_WATER_RE =
+  /\b(chashma|chashme|spring|springs|waterfall|waterfalls|abshar|aabshar|pani|paani|stream|river|darya|daryah|lake|jheel|canal|nehar|nahar)\b|چشمہ|آبشار|جھیل|دریا|نہر/i;
+const NATURE_FLORA_RE =
+  /\b(darakht|drakht|darakhton|drakhton|ped|podhe|trees?|forest|forests|jungle|pine|pines|cedar|cedars|greenery|foliage|plants?)\b|درخت|جنگل/i;
+
+/**
+ * Recognizes concrete multi-element landscape scene descriptions (e.g. "pahad chashma darakht",
+ * "mountain spring trees", "pahar jheel darakht") in Roman Urdu, English, and Urdu script.
+ * When at least two distinct nature landscape elements are present without question words,
+ * this must generate immediately as a real photo scene without asking options.
+ */
+export function isSpecificNatureScenePrompt(text: string): boolean {
+  const trimmed = (text || "").trim();
+  if (!trimmed) return false;
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
+  if (hasTextMathCodeOrChallengeSignal(trimmed)) return false;
+
+  const n = normalizeMediaText(trimmed);
+  if (!n) return false;
+
+  // Do not hijack world questions or inquiries (e.g. "what is chashma?", "pahad kaise banta hai?")
+  if (
+    /\b(what|why|how|when|where|who|which|is|are|was|were|can|kya|kyun|kaise|kab|kis|kahan)\b/i.test(n) ||
+    /\?$/.test(trimmed)
+  ) {
+    return false;
+  }
+
+  const hasMountain = NATURE_MOUNTAIN_RE.test(trimmed);
+  const hasWater = NATURE_WATER_RE.test(trimmed);
+  const hasFlora = NATURE_FLORA_RE.test(trimmed);
+
+  const distinctCount = Number(hasMountain) + Number(hasWater) + Number(hasFlora);
+  return distinctCount >= 2;
+}
+
 /**
  * Returns true when a message asks to make/create/get a visual artifact
  * (poster, image, picture, thumbnail, logo, wallpaper, banner, flyer)
@@ -703,6 +741,7 @@ export function isUnderspecifiedVisualRequest(text: string, hasImageAttachment =
   if (!trimmed) return false;
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
   if (hasTextMathCodeOrChallengeSignal(trimmed)) return false;
+  if (isSpecificNatureScenePrompt(trimmed)) return false;
 
   // Aspect ratio numbers like 16:9 alone can sit outside filler; normalize preserves letters/numbers
   if (/\b(21|16|9|4|3|5|2|1)\s*[:x×/]\s*(9|16|4|3|5|2|1)\b/i.test(trimmed)) {
@@ -851,6 +890,7 @@ export function isImageCreateIntent(text: string): boolean {
   if (!trimmed) return false;
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
   if (isUnderspecifiedVisualRequest(trimmed)) return false;
+  if (isSpecificNatureScenePrompt(trimmed)) return true;
 
   // Evaluate per-clause so "create" in sentence 1 cannot pair with a noun in sentence 2
   const clauses = trimmed
@@ -1051,6 +1091,10 @@ export function inferImageAspectRatio(prompt: string): string {
     if (SUPPORTED_ASPECT_RATIOS.has(candidate)) {
       return candidate;
     }
+  }
+
+  if (isSpecificNatureScenePrompt(lower)) {
+    return "16:9";
   }
 
   if (/\b(widescreen|wide\s+screen|landscape|horizontal)\b/.test(lower)) {

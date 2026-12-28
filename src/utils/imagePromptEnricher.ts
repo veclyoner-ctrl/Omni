@@ -23,11 +23,17 @@ const WATER_CUE_RE =
 const URDU_WATER_CUE_RE = /(چشمہ|نہر|دریا|جھیل|پانی|نیلی|آبشار)/;
 
 const PARK_CUE_RE =
-  /\b(park|garden|bagh|baagh|trees?|forest|meadow|lawn|grass|green|hara|hari|foliage|picnic|flowers?|phool|bench|benches|pathway|pathways|khoobsurat|khubsurat)\b/i;
+  /\b(park|garden|bagh|baagh|trees?|darakht|drakht|darakhton|drakhton|ped|podhe|forest|meadow|lawn|grass|green|hara|hari|foliage|picnic|flowers?|phool|bench|benches|pathway|pathways|khoobsurat|khubsurat)\b/i;
 const URDU_PARK_CUE_RE = /(پارک|باغ|درخت|سبز|پھول|خوبصورت)/;
 
+const EXPLICIT_PARK_ONLY_RE =
+  /\b(park|garden|bagh|baagh|lawn|picnic|bench|benches|pathway|pathways)\b|پارک|باغ|بینچ/i;
+
+const WILD_FLORA_RE =
+  /\b(trees?|forest|darakht|drakht|darakhton|drakhton|ped|podhe|jungle|pine|pines|cedar|cedars|alpine)\b|درخت|جنگل/i;
+
 export const PHOTOREALISTIC_BAN_CLAUSE =
-  "Strictly no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design.";
+  "Strictly no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo.";
 
 export function hasExplicitNonPhotoStyle(prompt: string): boolean {
   const clean = (prompt || "").trim();
@@ -39,6 +45,17 @@ export function isPosterRequest(prompt: string): boolean {
   const clean = (prompt || "").trim();
   if (!clean) return false;
   return POSTER_CUE_RE.test(clean) || URDU_POSTER_CUE_RE.test(clean);
+}
+
+export function isWildNatureScene(prompt: string): boolean {
+  const clean = (prompt || "").trim();
+  if (!clean) return false;
+  if (EXPLICIT_PARK_ONLY_RE.test(clean)) return false;
+  const hasMountain = MOUNTAIN_CUE_RE.test(clean) || URDU_MOUNTAIN_CUE_RE.test(clean);
+  const hasWater = WATER_CUE_RE.test(clean) || URDU_WATER_CUE_RE.test(clean);
+  const hasFlora = WILD_FLORA_RE.test(clean);
+  const count = Number(hasMountain) + Number(hasWater) + Number(hasFlora);
+  return count >= 2;
 }
 
 export function isNatureParkPosterScene(prompt: string): boolean {
@@ -67,6 +84,7 @@ export function buildEnrichedImagePrompt(
   const nonPhotoRequested = hasExplicitNonPhotoStyle(clean);
   const poster = options.isPoster ?? isPosterRequest(clean);
   const natureParkScene = !nonPhotoRequested && isNatureParkPosterScene(clean);
+  const wildNature = !nonPhotoRequested && isWildNatureScene(clean);
   const ratio = (options.aspectRatio || "1:1").trim();
 
   if (options.isEdit) {
@@ -77,12 +95,12 @@ export function buildEnrichedImagePrompt(
       );
     }
     if (options.forFallbackProvider) {
-      return `${clean}, photorealistic, ultra-detailed, DSLR photo quality, natural cinematic lighting, realistic textures, rich color grading, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design`;
+      return `${clean}, real DSLR photograph, photorealistic, ultra-detailed 8k, natural daylight, sharp focus on subject, authentic realistic textures, cinematic depth of field, balanced exposure and rich natural color grading, no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo`;
     }
     return (
       `Edit the attached photo accurately and photorealistically according to the user's request. ` +
       `Preserve the person's exact face, facial features, identity, expression, hair, skin tone, and pose unless explicitly asked to change them. ` +
-      `Deliver DSLR photo quality with ultra-detailed realistic textures, natural cinematic lighting, balanced depth of field, and rich color grading. ` +
+      `Deliver award-winning 35mm DSLR photo quality with ultra-detailed realistic textures, natural lighting, sharp focus, balanced depth of field, and rich color grading. ` +
       `${PHOTOREALISTIC_BAN_CLAUSE} User request: ${clean}`
     );
   }
@@ -93,13 +111,20 @@ export function buildEnrichedImagePrompt(
       : `Create a high-craft professional graphic designer artwork matching the user's exact request with balanced ${ratio} composition, rich color grading, and crisp detail. User request: ${clean}`;
   }
 
-  const natureSpecFull = natureParkScene
-    ? `Scene composition: majestic real snow-dusted mountains (pahad) towering in the background under crisp daylight sky, crystal-clear natural spring water (chashma pani — pure flowing stream and serene lake) in the center foreground with realistic water reflections, pebbles, and ripples, and a beautiful lush green park (khoobsurat park) framing both left and right sides with manicured lawns, leafy trees, blooming flowers, stone pathways, and park benches. `
-    : "";
+  let natureSpecFull = "";
+  let natureSpecConcise = "";
 
-  const natureSpecConcise = natureParkScene
-    ? ", majestic snow-dusted mountains background, crystal-clear natural spring water stream foreground with realistic reflections and ripples, lush green park framing both left and right sides with manicured lawns trees flowers pathways and benches"
-    : "";
+  if (wildNature) {
+    natureSpecFull =
+      "Scene composition: majestic snow-capped mountain peaks (pahad) towering in the background under crisp natural daylight sky, crystal-clear pristine freshwater mountain spring waterfall and river stream (chashma) cascading over smooth natural river stones and river pebbles with glistening ripples and reflections in the foreground, surrounded by towering lush green alpine pine, cedar, and deciduous forest trees (darakht) with authentic bark and pine needle textures, untouched natural wilderness, breathtaking depth and atmospheric perspective. ";
+    natureSpecConcise =
+      ", majestic snow-capped mountain peaks background, crystal-clear mountain spring waterfall and river stream over natural stones foreground with glistening ripples, lush alpine pine and cedar forest trees framing the scene, untouched natural wilderness";
+  } else if (natureParkScene) {
+    natureSpecFull =
+      "Scene composition: majestic real snow-dusted mountains (pahad) towering in the background under crisp daylight sky, crystal-clear natural spring water (chashma pani — pure flowing stream and serene lake) in the center foreground with realistic water reflections, pebbles, and ripples, and a beautiful lush green park (khoobsurat park) framing both left and right sides with manicured lawns, leafy trees, blooming flowers, stone pathways, and park benches. ";
+    natureSpecConcise =
+      ", majestic snow-dusted mountains background, crystal-clear natural spring water stream foreground with realistic reflections and ripples, lush green park framing both left and right sides with manicured lawns trees flowers pathways and benches";
+  }
 
   const posterSpecFull = poster
     ? `Composed by a senior graphic designer as a real-world photographic poster (${ratio} framing) with clean balanced negative space and an uncluttered area for clean legible title typography layout. `
@@ -110,7 +135,7 @@ export function buildEnrichedImagePrompt(
     : "";
 
   if (options.forFallbackProvider) {
-    return `${clean}, real DSLR photograph, photorealistic, ultra-detailed 8k, natural cinematic lighting, realistic textures, depth of field, rich color grading${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design`;
+    return `${clean}, real DSLR photograph, photorealistic, ultra-detailed 8k, natural cinematic lighting, sharp focus, authentic realistic textures, depth of field, rich color grading${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo`;
   }
 
   const lead = options.brief
@@ -118,7 +143,7 @@ export function buildEnrichedImagePrompt(
     : `Create a real-world full-frame DSLR photograph matching the user's exact request`;
 
   return (
-    `${lead}. Photorealistic, ultra-detailed DSLR photo quality, natural cinematic lighting, authentic natural textures, shallow-to-balanced depth of field, and rich editorial color grading. ` +
+    `${lead}. Photorealistic, ultra-detailed DSLR photo quality, natural cinematic lighting, natural daylight, sharp focus on subject, authentic realistic textures, shallow-to-balanced depth of field, and rich editorial color grading. ` +
     `${posterSpecFull}${natureSpecFull}${PHOTOREALISTIC_BAN_CLAUSE} User request: ${clean}`
   );
 }

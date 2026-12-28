@@ -4,6 +4,7 @@ import {
   detectVisualArtifactKind,
   isImageCreateIntent,
   isMediaNegationOrExplainOnly,
+  isSpecificNatureScenePrompt,
   isUnderspecifiedVisualRequest,
   type VisualArtifactKind,
 } from "./imageLimit";
@@ -39,6 +40,14 @@ export function detectOmniIntent(input: string, hasImageAttachment = false): Omn
       kind: "clarify_visual",
       cleanPrompt: prompt,
       mediaType: detectVisualArtifactKind(prompt) || undefined,
+    };
+  }
+  if (isSpecificNatureScenePrompt(prompt)) {
+    return {
+      kind: "image",
+      cleanPrompt: prompt,
+      mediaType: "image",
+      aspectRatio: aspect || "16:9",
     };
   }
   if (

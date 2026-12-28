@@ -1,4 +1,5 @@
 import {
+  buildImageHealthReport,
   IMAGE_EDIT_FALLBACK_MODELS,
   IMAGE_FALLBACK_MODELS,
   IMAGE_FALLBACK_PROVIDER,
@@ -66,6 +67,11 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
     supaUrl && supaKey ? "configured" : supaUrl || supaKey ? "partial" : "not-configured";
   const supabaseUrlValid = supaUrl ? /^https:\/\/[^\s]+/i.test(supaUrl) : false;
 
+  const imageHealth = buildImageHealthReport({
+    hasGeminiKey: hasKey,
+    hasWorkersAi: hasWorkersAI,
+  });
+
   const payload = {
     ok: true,
     service: "omni",
@@ -74,19 +80,7 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
       chat: hasKey || hasWorkersAI ? "configured" : "not-configured",
       chatProvider: hasKey ? "gemini-primary" : hasWorkersAI ? "cloudflare-workers-ai" : "not-configured",
       workersAiChat: hasWorkersAI ? "configured" : "not-configured",
-      imageGeneration: hasKey ? "gemini-primary" : "pollinations-fallback",
-      imageEditing: hasKey && hasWorkersAI
-        ? "gemini + workers-ai + img2img-fallback"
-        : hasWorkersAI
-        ? "workers-ai + img2img-fallback"
-        : hasKey
-        ? "gemini + img2img-fallback"
-        : "img2img-fallback",
-      imageFallback: "configured",
-      imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
-      imageFallbackModels: IMAGE_FALLBACK_MODELS,
-      imageEditFallbackModels: IMAGE_EDIT_FALLBACK_MODELS,
-      imageModels: PUBLIC_IMAGE_MODELS,
+      ...imageHealth,
       voiceOutput: hasKey ? "gemini-cloud-tts" : "browser-speech-fallback",
       transcription: hasKey ? "gemini-primary" : hasWorkersAI ? "cloudflare-whisper" : "not-configured",
       videoGeneration: hasKey ? "configured" : "not-configured",

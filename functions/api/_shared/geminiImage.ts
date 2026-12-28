@@ -10,7 +10,12 @@ export const PUBLIC_IMAGE_MODELS = [
 ] as const;
 
 export const IMAGE_FALLBACK_PROVIDER = "pollinations" as const;
-export const IMAGE_FALLBACK_MODELS = ["flux", "turbo", "flux"] as const;
+export const IMAGE_FALLBACK_MODELS = ["flux", "turbo", "sana"] as const;
+
+export const WORKERS_AI_T2I_MODELS = [
+  "@cf/black-forest-labs/flux-2-klein-4b",
+  "@cf/black-forest-labs/flux-1-schnell",
+] as const;
 
 export const WORKERS_AI_IMAGE_EDIT_MODELS = [
   "@cf/black-forest-labs/flux-2-klein-4b",
@@ -22,6 +27,69 @@ export const IMAGE_EDIT_FALLBACK_MODELS = [
   ...WORKERS_AI_IMAGE_EDIT_MODELS,
   "aihorde-img2img",
 ] as const;
+
+export function buildImageHealthReport(options: {
+  hasGeminiKey: boolean;
+  hasWorkersAi: boolean;
+}) {
+  return {
+    primaryImageModel: PUBLIC_IMAGE_MODELS[0],
+    primaryImageModelConfigured: options.hasGeminiKey,
+    imageGeneration: options.hasGeminiKey ? "gemini-primary" : "pollinations-fallback",
+    imageEditing:
+      options.hasGeminiKey && options.hasWorkersAi
+        ? "gemini + workers-ai + img2img-fallback"
+        : options.hasWorkersAi
+        ? "workers-ai + img2img-fallback"
+        : options.hasGeminiKey
+        ? "gemini + img2img-fallback"
+        : "img2img-fallback",
+    imageFallback: "configured",
+    imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
+    imageFallbackModels: IMAGE_FALLBACK_MODELS,
+    imageTextFallbackModels: WORKERS_AI_T2I_MODELS,
+    imageEditFallbackModels: IMAGE_EDIT_FALLBACK_MODELS,
+    imageModels: PUBLIC_IMAGE_MODELS,
+    imageCostTier: {
+      primary: {
+        provider: "gemini",
+        model: PUBLIC_IMAGE_MODELS[0],
+        family: "Nano Banana",
+        tier: "paid",
+        configured: options.hasGeminiKey,
+        note: "No free-tier image quota (limit: 0 on Free Tier); requires billing-enabled GEMINI_API_KEY (~$0.0336 per 1K image at $30/1M image output tokens).",
+      },
+      textToImageFallbacks: [
+        {
+          provider: IMAGE_FALLBACK_PROVIDER,
+          models: IMAGE_FALLBACK_MODELS,
+          tier: "free",
+          configured: true,
+        },
+        {
+          provider: "workers-ai",
+          models: WORKERS_AI_T2I_MODELS,
+          tier: "free-tier (Cloudflare Workers AI)",
+          configured: options.hasWorkersAi,
+        },
+      ],
+      imageEditFallbacks: [
+        {
+          provider: "workers-ai",
+          models: WORKERS_AI_IMAGE_EDIT_MODELS,
+          tier: "free-tier (Cloudflare Workers AI)",
+          configured: options.hasWorkersAi,
+        },
+        {
+          provider: "aihorde",
+          models: ["aihorde-img2img"],
+          tier: "free-community-queue",
+          configured: true,
+        },
+      ],
+    },
+  };
+}
 
 // Photo uploads + multimodal image editing routinely take 8-22s on Gemini.
 // A 5s timeout caused premature failures before the model could finish editing.
@@ -884,7 +952,10 @@ async function normalizeWorkerOutputToImageResult(
   if (typeof rawOutput === "object" && !(rawOutput instanceof Uint8Array) && !(rawOutput instanceof ArrayBuffer)) {
     const obj = rawOutput as {
       image?: unknown;
-      result?: { image?: unknown };
+      output?: unknown;
+      images?: unknown[];
+      data?: Array<{ b64_json?: unknown; image?: unknown }>;
+      result?: { image?: unknown; images?: unknown[] };
       getReader?: unknown;
       arrayBuffer?: () => Promise<ArrayBuffer>;
     };
@@ -893,6 +964,16 @@ async function normalizeWorkerOutputToImageResult(
         ? obj.image
         : typeof obj.result?.image === "string"
         ? obj.result.image
+        : typeof obj.output === "string"
+        ? obj.output
+        : typeof obj.images?.[0] === "string"
+        ? obj.images[0]
+        : typeof obj.result?.images?.[0] === "string"
+        ? obj.result.images[0]
+        : typeof obj.data?.[0]?.b64_json === "string"
+        ? obj.data[0].b64_json
+        : typeof obj.data?.[0]?.image === "string"
+        ? obj.data[0].image
         : null;
     if (candidateB64) {
       const stripped = candidateB64.replace(/^data:image\/[^;]+;base64,/i, "").replace(/\s+/g, "");
@@ -950,11 +1031,14 @@ async function runCloudflareModel(
 ): Promise<unknown> {
   if (options.ai) {
     if (isMultipartForm) {
-      const formResponse = new Response(isMultipartForm);
-      const contentType = formResponse.headers.get("content-type") || "multipart/form-data";
+      const formRequest = new Request("http://internal", {
+        method: "POST",
+        body: isMultipartForm,
+      });
+      const contentType = formRequest.headers.get("content-type") || "multipart/form-data";
       return options.ai.run(model, {
         multipart: {
-          body: formResponse.body,
+          body: formRequest.body,
           contentType,
         },
       });
@@ -1026,7 +1110,7 @@ export async function generateWorkersAiImageEdit(
   const timeoutMs = options.timeoutMs ?? WORKERS_AI_IMAGE_TIMEOUT_MS;
   const rawBytes = base64ToBytes(sourceImage.data);
   const fluxDims = getWorkersAiDimensions(aspectRatio, 768);
-  const sdDims = getWorkersAiDimensions(aspectRatio, 640);
+  const sdDims = getWorkersAiDimensions(aspectRatio, 512);
   const strength = options.editMode === "beautify" ? 0.42 : 0.58;
   const cleanEditPrompt = instructionPrompt.replace(/\s+/g, " ").trim().slice(0, 460);
   const ext = sourceImage.mimeType.includes("png")
@@ -1046,23 +1130,45 @@ export async function generateWorkersAiImageEdit(
 
     try {
       if (model.includes("flux-2-")) {
-        const form = new FormData();
-        form.append("prompt", cleanEditPrompt);
-        const blobBytes = new Uint8Array(rawBytes.byteLength);
-        blobBytes.set(rawBytes);
-        form.append("input_image_0", new Blob([blobBytes], { type: sourceImage.mimeType }), `input.${ext}`);
-        form.append("width", String(fluxDims.width));
-        form.append("height", String(fluxDims.height));
-        if (model.includes("flux-2-dev")) {
-          form.append("steps", "18");
+        const buildFluxForm = (includeOptionalDims: boolean): FormData => {
+          const form = new FormData();
+          form.append("prompt", cleanEditPrompt);
+          const blobBytes = new Uint8Array(rawBytes.byteLength);
+          blobBytes.set(rawBytes);
+          form.append("input_image_0", new Blob([blobBytes], { type: sourceImage.mimeType }), `input.${ext}`);
+          if (includeOptionalDims) {
+            form.append("width", String(fluxDims.width));
+            form.append("height", String(fluxDims.height));
+            if (model.includes("flux-2-dev")) {
+              form.append("steps", "18");
+            }
+          }
+          return form;
+        };
+
+        let rawOut: unknown;
+        try {
+          rawOut = await runCloudflareModel(model, null, buildFluxForm(true), {
+            ai: options.ai,
+            cloudflareAccountId: options.cloudflareAccountId,
+            cloudflareApiToken: options.cloudflareApiToken,
+            fetchFn,
+            timeoutMs,
+          });
+        } catch (fluxErr) {
+          const msg = fluxErr instanceof Error ? fluxErr.message : String(fluxErr);
+          if (/400|schema|width|height|steps|multipart|invalid/i.test(msg)) {
+            rawOut = await runCloudflareModel(model, null, buildFluxForm(false), {
+              ai: options.ai,
+              cloudflareAccountId: options.cloudflareAccountId,
+              cloudflareApiToken: options.cloudflareApiToken,
+              fetchFn,
+              timeoutMs,
+            });
+          } else {
+            throw fluxErr;
+          }
         }
-        const rawOut = await runCloudflareModel(model, null, form, {
-          ai: options.ai,
-          cloudflareAccountId: options.cloudflareAccountId,
-          cloudflareApiToken: options.cloudflareApiToken,
-          fetchFn,
-          timeoutMs,
-        });
         const normalized = await normalizeWorkerOutputToImageResult(
           rawOut,
           model,
@@ -1200,6 +1306,106 @@ export async function generateWorkersAiImageEdit(
     retryAfterHeader: null,
     quotaHit: false,
     attempts: attemptCount,
+  };
+}
+
+export async function generateWorkersAiTextToImage(
+  prompt: string,
+  aspectRatio: string,
+  options: {
+    ai?: WorkersAIBindingLike;
+    cloudflareAccountId?: string;
+    cloudflareApiToken?: string;
+    fetchFn?: typeof fetch;
+    timeoutMs?: number;
+    onProgress?: (statusText: string) => void;
+  }
+): Promise<GeminiImageOutcome> {
+  const hasBinding = Boolean(options.ai);
+  const hasRest = Boolean(options.cloudflareAccountId && options.cloudflareApiToken);
+  if (!hasBinding && !hasRest) {
+    return {
+      ok: false,
+      status: 503,
+      errorStatus: "WORKERS_AI_NOT_CONFIGURED",
+      rawText: "",
+      retryAfterHeader: null,
+      quotaHit: false,
+    };
+  }
+
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? WORKERS_AI_IMAGE_TIMEOUT_MS;
+  const dims = getWorkersAiDimensions(aspectRatio, 768);
+  const enriched = buildEnrichedImagePrompt(prompt, {
+    aspectRatio,
+    isEdit: false,
+    forFallbackProvider: true,
+  }).slice(0, MAX_FALLBACK_PROMPT_CHARS);
+
+  for (const model of WORKERS_AI_T2I_MODELS) {
+    const t0 = Date.now();
+    options.onProgress?.("Trying Workers AI image model...");
+    try {
+      let rawOut: unknown;
+      if (model.includes("flux-2-")) {
+        const form = new FormData();
+        form.append("prompt", enriched);
+        form.append("width", String(dims.width));
+        form.append("height", String(dims.height));
+        rawOut = await runCloudflareModel(model, null, form, {
+          ai: options.ai,
+          cloudflareAccountId: options.cloudflareAccountId,
+          cloudflareApiToken: options.cloudflareApiToken,
+          fetchFn,
+          timeoutMs,
+        });
+      } else {
+        rawOut = await runCloudflareModel(
+          model,
+          { prompt: enriched, steps: 4 },
+          null,
+          {
+            ai: options.ai,
+            cloudflareAccountId: options.cloudflareAccountId,
+            cloudflareApiToken: options.cloudflareApiToken,
+            fetchFn,
+            timeoutMs,
+          }
+        );
+      }
+      const normalized = await normalizeWorkerOutputToImageResult(rawOut, model, "", dims);
+      if (normalized) {
+        logImageDiagnostic({
+          stage: "workers_ai_t2i",
+          attempt: 1,
+          model,
+          statusClass: "ok",
+          durationMs: Date.now() - t0,
+          isEdit: false,
+        });
+        return normalized;
+      }
+    } catch (err) {
+      logImageDiagnostic({
+        stage: "workers_ai_t2i",
+        attempt: 1,
+        model,
+        statusClass: "5xx",
+        errorStatus: err instanceof Error ? err.message.slice(0, 80) : "WORKERS_AI_T2I_ERROR",
+        durationMs: Date.now() - t0,
+        isEdit: false,
+      });
+    }
+  }
+
+  return {
+    ok: false,
+    status: 502,
+    errorStatus: "WORKERS_AI_T2I_FAILED",
+    rawText: "",
+    retryAfterHeader: null,
+    quotaHit: false,
   };
 }
 
@@ -1657,7 +1863,8 @@ export async function generateFallbackImage(
         ? enrichedPrompt.replace(/[:;|]+/g, " ").replace(/\s+/g, " ").trim()
         : enrichedPrompt;
     const encodedPrompt = encodeURIComponent(attemptPrompt || enrichedPrompt);
-    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&model=${model}&nologo=true&seed=${seed}`;
+    const modelParam = model ? `&model=${model}` : "";
+    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}${modelParam}&nologo=true&seed=${seed}`;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const controller = new AbortController();
@@ -1677,6 +1884,12 @@ export async function generateFallbackImage(
         lastStatus = response.status;
         lastErrorStatus = `FALLBACK_HTTP_${response.status}`;
         lastRawText = (await response.text().catch(() => "")).slice(0, 300);
+        const retryMatch = lastRawText.match(/Retry after (\d+)s/i);
+        const retrySec = retryMatch ? parseInt(retryMatch[1], 10) : 0;
+        if (response.status === 402 && retrySec > 0 && retrySec <= 6) {
+          options?.onProgress?.(`Free image engine busy… retrying in ${retrySec}s…`);
+          await sleepFn(retrySec * 1000 + 300);
+        }
         continue;
       }
 
@@ -1910,10 +2123,30 @@ export async function generateOmniImage(
     return fallbackResult;
   }
 
+  const hasWorkersAiT2i = Boolean(
+    options?.ai || (options?.cloudflareAccountId && options?.cloudflareApiToken)
+  );
+  if (hasWorkersAiT2i) {
+    const workersT2i = await generateWorkersAiTextToImage(cleanPrompt, aspectRatio, {
+      ai: options?.ai,
+      cloudflareAccountId: options?.cloudflareAccountId,
+      cloudflareApiToken: options?.cloudflareApiToken,
+      fetchFn,
+      onProgress: options?.onProgress,
+    });
+    if (workersT2i.ok) {
+      return workersT2i;
+    }
+  }
+
   console.warn("[omni/image] All image providers failed", {
     status: fallbackResult.status,
     errorStatus: fallbackResult.errorStatus,
   });
 
-  return geminiFailure || fallbackResult;
+  if (geminiFailure && !geminiFailure.freeTierZeroQuota) {
+    return geminiFailure;
+  }
+
+  return fallbackResult;
 }

@@ -5,6 +5,7 @@ import crypto from "crypto";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
 import {
+  buildImageHealthReport,
   generateOmniImage,
   IMAGE_EDIT_FALLBACK_MODELS,
   IMAGE_FALLBACK_MODELS,
@@ -3383,25 +3384,17 @@ async function startServer() {
     const hasCfRest = Boolean(
       process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim()
     );
+    const imageHealth = buildImageHealthReport({
+      hasGeminiKey: hasKey,
+      hasWorkersAi: hasCfRest,
+    });
     res.status(200).json({
       ok: true,
       service: "omni",
       time: Date.now(),
       checks: {
         chat: hasKey ? "configured" : "not-configured",
-        imageGeneration: hasKey ? "gemini-primary" : "pollinations-fallback",
-        imageEditing: hasKey && hasCfRest
-          ? "gemini + workers-ai + img2img-fallback"
-          : hasCfRest
-          ? "workers-ai + img2img-fallback"
-          : hasKey
-          ? "gemini + img2img-fallback"
-          : "img2img-fallback",
-        imageFallback: "configured",
-        imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
-        imageFallbackModels: IMAGE_FALLBACK_MODELS,
-        imageEditFallbackModels: IMAGE_EDIT_FALLBACK_MODELS,
-        imageModels: PUBLIC_IMAGE_MODELS,
+        ...imageHealth,
         models: [
           "gemini-flash-lite-latest",
           "gemini-3.5-flash-lite",

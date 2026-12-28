@@ -2,13 +2,16 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildUnderspecifiedVisualReply,
+  inferImageAspectRatio,
   isClientImageIntent,
   isImageCreateIntent,
+  isSpecificNatureScenePrompt,
   isUnderspecifiedVisualRequest,
   isVisualClarificationAssistantMessage,
   resolveVisualFollowUpPrompt,
 } from "./imageLimit.ts";
 import { detectOmniIntent } from "./omniBrainIntent.ts";
+import { buildEnrichedImagePrompt, PHOTOREALISTIC_BAN_CLAUSE } from "./imagePromptEnricher.ts";
 import { createInitialReplyStatus } from "./replyStatus.ts";
 import { onRequestPost as chatOnRequestPost, getGreetingOrHowAreYouReply } from "../../functions/api/chat.ts";
 import { executeOmniImageRequest } from "../../functions/api/_shared/imageRoute.ts";
@@ -255,5 +258,70 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     const sys = buildSystemInstruction("UK", undefined, "hi");
     assert.ok(!/User:\s*UK\b/i.test(sys));
     assert.ok(/Location & Country Privacy Rule/i.test(sys));
+  });
+
+  it("treats 'pahad chashma darakht' (mountain, natural spring, trees) as a specific scene that generates immediately as a real photo", () => {
+    const prompt = "pahad chashma darakht";
+
+    // 1. Must be recognized as a specific nature scene
+    assert.equal(isSpecificNatureScenePrompt(prompt), true, "Must be recognized as a specific nature scene");
+
+    // 2. Must NEVER be caught as underspecified/vague
+    assert.equal(isUnderspecifiedVisualRequest(prompt), false, "Must NOT ask for clarification options");
+
+    // 3. Must route immediately to image creation
+    assert.equal(isImageCreateIntent(prompt), true, "Must route to image create intent");
+    assert.equal(isClientImageIntent(prompt), true, "Must route to client image intent");
+
+    // 4. Must detect as image intent with widescreen landscape default
+    const intent = detectOmniIntent(prompt);
+    assert.equal(intent.kind, "image");
+    assert.equal(inferImageAspectRatio(prompt), "16:9");
+
+    // 5. Variants must also behave consistently
+    const natureVariants = [
+      "pahar chashma darakht",
+      "pahad jheel darakht",
+      "mountain spring trees",
+      "pahad chashma aur darakht",
+      "snowy mountain with a crystal spring and pine trees",
+    ];
+    for (const v of natureVariants) {
+      assert.equal(isSpecificNatureScenePrompt(v), true, `Variant should match: ${v}`);
+      assert.equal(isUnderspecifiedVisualRequest(v), false, `Variant must not be vague: ${v}`);
+      assert.equal(isImageCreateIntent(v), true, `Variant must create image: ${v}`);
+      assert.equal(detectOmniIntent(v).kind, "image", `Variant intent should be image: ${v}`);
+    }
+
+    // 6. Inquiries / questions about nature must stay in text chat
+    const questions = [
+      "pahad kaise banta hai?",
+      "what is a mountain spring?",
+      "chashma kahan se nikalta hai?",
+    ];
+    for (const q of questions) {
+      assert.equal(isSpecificNatureScenePrompt(q), false, `Question must not be nature scene: ${q}`);
+      assert.equal(isImageCreateIntent(q), false, `Question must not create image: ${q}`);
+      assert.equal(detectOmniIntent(q).kind, "chat", `Question must route to chat: ${q}`);
+    }
+
+    // 7. Enriched prompt for 'pahad chashma darakht' must specify wild mountain spring + alpine trees without park benches
+    const enriched = buildEnrichedImagePrompt(prompt, { aspectRatio: "16:9" });
+    assert.match(enriched, /mountain peaks \(pahad\)/i);
+    assert.match(enriched, /mountain spring waterfall and river stream \(chashma\)/i);
+    assert.match(enriched, /pine, cedar, and deciduous forest trees \(darakht\)/i);
+    assert.match(enriched, /untouched natural wilderness/i);
+    assert.ok(!/benches|manicured lawns|pathways/i.test(enriched), "Wild scene must not have manicured park benches");
+    assert.ok(enriched.includes(PHOTOREALISTIC_BAN_CLAUSE));
+
+    // 8. Fallback enriched prompt must have photorealistic 8k DSLR quality and strict negative bans
+    const fallbackEnriched = buildEnrichedImagePrompt(prompt, {
+      aspectRatio: "16:9",
+      forFallbackProvider: true,
+    });
+    assert.match(fallbackEnriched, /real DSLR photograph, photorealistic, ultra-detailed 8k/i);
+    assert.match(fallbackEnriched, /mountain spring waterfall and river stream/i);
+    assert.match(fallbackEnriched, /alpine pine and cedar forest trees/i);
+    assert.match(fallbackEnriched, /no cartoon, no illustration, no vector art, no anime, no CGI render/i);
   });
 });
