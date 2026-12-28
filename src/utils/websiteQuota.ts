@@ -1,4 +1,4 @@
-import type { WebsiteQuotaSnapshot } from "../types";
+import type { WebsiteQuotaSnapshot } from "../types.ts";
 
 export const DAILY_WEBSITE_LIMIT = 5;
 

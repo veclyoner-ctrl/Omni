@@ -8,7 +8,7 @@ import type {
   WebsiteProject,
   WebsiteThemeSpec,
   WebsiteWizardAnswers,
-} from "../types";
+} from "../types.ts";
 
 export interface WebsiteCategoryDefinition {
   id: WebsiteCategoryId;

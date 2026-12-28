@@ -3,8 +3,8 @@ import type {
   WebsiteContentSpec,
   WebsitePlanSpec,
   WebsiteThemeSpec,
-} from "../types";
-import { stripForbiddenWatermarks } from "./websiteBuilder";
+} from "../types.ts";
+import { stripForbiddenWatermarks } from "./websiteBuilder.ts";
 
 export function escapeHtml(str: string): string {
   return (str || "")
