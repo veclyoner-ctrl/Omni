@@ -499,3 +499,7 @@ body, body * {
   --omni-accent-soft: rgba(212, 175, 55, 0.16) !important;
   font-family: "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
+
+aside, nav { background-color: #171208 !important; color: #f5d98b !important; border-color: rgba(212, 175, 55, 0.35) !important; }
+aside *, nav * { color: #f5d98b !important; border-color: rgba(212, 175, 55, 0.25) !important; }
+main { color: #f5d98b; }
