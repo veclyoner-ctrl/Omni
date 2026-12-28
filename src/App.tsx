@@ -25,6 +25,9 @@ import type {
   UserProfile,
   WebsiteProject,
   WorkflowTemplate,
+  WebsiteIncomeResearch,
+  WebsiteCategoryId,
+  WebsiteWizardAnswers,
 } from "./types";
 import { COLOR_THEMES, DEFAULT_SETTINGS, INITIAL_CREDITS } from "./types";
 import { Sidebar } from "./components/Sidebar";
@@ -145,6 +148,9 @@ import {
   type OmniBrainTool,
 } from "./utils/omniBrain";
 import { guardEpistemicOutput } from "./utils/epistemicPolicy";
+import { detectOmniIntent } from "./utils/omniBrainIntent";
+import { applyWizardDefaults, buildDeterministicWebsiteSpec, buildFallbackIncomeResearch, inferCategoryFromPrompt } from "./utils/websiteBuilder";
+import { renderWebsiteHtml } from "./utils/websiteHtmlRenderer";
 import { detectAnswerTruncation } from "./utils/answerCompleteness";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
@@ -1166,10 +1172,12 @@ export default function App() {
     imgPrompt: string,
     overrideToken?: string | null,
     sourceAtts?: Attachment[],
-    overrideUser?: UserProfile | null
+    overrideUser?: UserProfile | null,
+    aspectRatio?: string
   ) => {
     const token = overrideToken ?? getValidIdToken();
     const effectiveUser = overrideUser ?? latestUserRef.current ?? user;
+    const requestedAspectRatio = aspectRatio || inferImageAspectRatio(imgPrompt);
     const sourceImageAtt = sourceAtts?.find(
       (a) => a.type === "image" && typeof a.dataUrl === "string" && a.dataUrl.startsWith("data:image/")
     );
@@ -1221,7 +1229,7 @@ export default function App() {
             },
             body: JSON.stringify({
               prompt: imgPrompt,
-              aspectRatio: inferImageAspectRatio(imgPrompt),
+              aspectRatio: requestedAspectRatio,
               sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
             }),
             signal: controller.signal,
