@@ -529,13 +529,17 @@ function isMakerQuestion(text: string): boolean {
     "banane wala kaun",
     "banane wale kaun",
     "kis company ne banaya",
+    "creator of omni",
+    "maker of omni",
+    "omni creator",
+    "omni maker",
   ];
   return patterns.some((p) => n.includes(p));
 }
 
 function getMakerReply(text: string): string {
   if (/[\u0600-\u06FF]/.test(text)) {
-    return "میں ایک AI اسسٹنٹ ہوں، آپ مجھ سے کوئی بھی معلومات لے سکتے ہیں۔ میں آپ کی کیا مدد کر سکتا ہوں؟";
+    return "Omni کو M King نے بنایا ہے۔";
   }
   const n = normalizeSimpleText(text);
   const isRomanUrdu =
@@ -543,9 +547,9 @@ function getMakerReply(text: string): string {
       n
     );
   if (isRomanUrdu) {
-    return "Main aik AI assistant hoon, aap mujh se koi bhi maloomat le sakte hain. How can I help you?";
+    return "Omni ko M King ne banaya hai.";
   }
-  return "I am an AI assistant, and you can get any information from me. How can I help you?";
+  return "Omni was created by M King.";
 }
 
 function normalizeForProfanity(input: string): {

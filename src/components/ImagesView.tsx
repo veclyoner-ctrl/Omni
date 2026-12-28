@@ -96,12 +96,6 @@ export function ImagesView({
       onRequireAuth("Sign in with Google to create or edit images.");
       return;
     }
-    if (!idToken) {
-      onRefreshToken?.();
-      setNotice("Refreshing your secure session — please tap Retry in a moment.");
-      setCanRetry(true);
-      return;
-    }
     if (!prompt.trim()) {
       setNotice("Please describe what you want to create or change.");
       return;
@@ -122,12 +116,12 @@ export function ImagesView({
       const controller = new AbortController();
       const requestTimeout = window.setTimeout(() => controller.abort(), 45_000);
       try {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
         resp = await fetch("/api/image", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${idToken}`,
-          },
+          credentials: "same-origin",
+          headers,
           body: JSON.stringify({
             prompt: prompt.trim(),
             aspectRatio,

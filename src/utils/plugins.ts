@@ -1190,6 +1190,23 @@ export function togglePluginSelectedForChat(
   };
 }
 
+/**
+ * Atomic enable/disable toggle for the single-line Plugins list.
+ * Enabling marks the plugin active in chat/tools immediately; disabling removes it.
+ */
+export function togglePluginEnabled(
+  state: PluginConnectionState,
+  pluginId: string
+): PluginConnectionState {
+  if (!PLUGIN_MAP.has(pluginId)) return state;
+  const isEnabled =
+    state.connectedIds.includes(pluginId) && state.selectedForChatIds.includes(pluginId);
+  if (isEnabled) {
+    return disconnectPluginState(state, pluginId);
+  }
+  return confirmPluginConnected(state, pluginId);
+}
+
 export function buildConnectAllQueue(
   connectedIds: readonly string[],
   catalogIds?: readonly string[]

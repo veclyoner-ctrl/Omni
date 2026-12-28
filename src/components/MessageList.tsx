@@ -32,6 +32,13 @@ import { getStatusDisplayFromText } from "../utils/replyStatus";
 import { formatReplyTime } from "../utils/formatTime";
 import { sanitizeUnclosedLatexForRender } from "../utils/answerCompleteness";
 import { downloadImageDataUrl } from "../utils/imageDownload";
+import { WebsitePreviewFrame } from "./WebsitePreviewFrame";
+import {
+  applyWizardDefaults,
+  buildDeterministicWebsiteSpec,
+  isSafeExternalHttpUrl,
+} from "../utils/websiteBuilder";
+import { renderWebsiteHtml } from "../utils/websiteHtmlRenderer";
 
 
 interface MessageListProps {
@@ -396,6 +403,121 @@ function StudyMarkdownImage({
   );
 }
 
+function InChatWebsiteCard({
+  msgId,
+  flow,
+  idToken,
+  readOnly,
+  onUpdateFlow,
+  onSaveToLibrary,
+  onShowToast,
+}: {
+  msgId: string;
+  flow: InChatWebsiteFlow;
+  idToken?: string | null;
+  readOnly?: boolean;
+  onUpdateFlow?: (msgId: string, nextFlow: InChatWebsiteFlow) => void;
+  onSaveToLibrary?: (site: WebsiteProject) => void;
+  onShowToast?: (message: string) => void;
+}) {
+  const [isRefining, setIsRefining] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+
+  const handleRefine = async (instruction: string) => {
+    const trimmed = instruction.trim();
+    if (!trimmed || isRefining) return;
+    setIsRefining(true);
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      const resp = await fetch("/api/websites/generate", {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: JSON.stringify({
+          siteId: flow.project.id,
+          stage: "refine",
+          prompt: `${flow.project.prompt} — ${trimmed}`,
+          category: flow.project.category,
+          answers: flow.project.answers,
+          existingProject: flow.project,
+          isRefinement: true,
+          refineInstruction: trimmed,
+          tzOffsetMinutes: new Date().getTimezoneOffset(),
+        }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json().catch(() => ({}))) as { project?: WebsiteProject };
+        if (data?.project?.html) {
+          onUpdateFlow?.(msgId, { ...flow, step: "preview", project: data.project });
+          onShowToast?.("Website updated");
+          return;
+        }
+      }
+    } catch {
+      // Fallback locally below so refining always works
+    } finally {
+      setIsRefining(false);
+    }
+
+    const updatedPrompt = `${flow.project.prompt} (${trimmed})`;
+    const isDark = /dark/i.test(trimmed);
+    const isEmerald = /emerald|green/i.test(trimmed);
+    const isWarm = /warm|editorial/i.test(trimmed);
+    const nextAnswers = applyWizardDefaults(
+      {
+        ...flow.project.answers,
+        stylePreference: isDark ? "dark" : isWarm ? "editorial" : flow.project.answers.stylePreference,
+        colorPreference: isEmerald ? "emerald" : flow.project.answers.colorPreference,
+      },
+      updatedPrompt,
+      flow.project.category
+    );
+    const spec = buildDeterministicWebsiteSpec({
+      id: flow.project.id,
+      category: flow.project.category,
+      prompt: updatedPrompt,
+      answers: nextAnswers,
+    });
+    const html = renderWebsiteHtml({
+      category: spec.category,
+      plan: spec.plan,
+      theme: spec.theme,
+      content: spec.content,
+      heroImageDataUrl: flow.project.heroImageDataUrl,
+    });
+    const updatedProject: WebsiteProject = {
+      ...flow.project,
+      prompt: updatedPrompt,
+      answers: spec.answers,
+      plan: spec.plan,
+      theme: spec.theme,
+      content: spec.content,
+      html,
+      updatedAt: Date.now(),
+    };
+    onUpdateFlow?.(msgId, { ...flow, step: "preview", project: updatedProject });
+    onShowToast?.("Website updated");
+  };
+
+  return (
+    <div className="mt-3">
+      <WebsitePreviewFrame
+        project={flow.project}
+        onRefine={handleRefine}
+        isRefining={isRefining}
+        onSaveToLibrary={() => {
+          onSaveToLibrary?.(flow.project);
+          setIsSaved(true);
+        }}
+        isSaved={isSaved}
+        canGenerateImage={false}
+        onBackToBuilder={readOnly ? undefined : undefined}
+      />
+    </div>
+  );
+}
+
 export function MessageList({
   messages,
   onSaveImageToLibrary,
@@ -578,7 +700,7 @@ export function MessageList({
 
             <div className="flex-1 min-w-0">
               {/* Immediate subtle status while generating (same first-line height -> zero layout jump) */}
-              {msg.statusText && (!msg.content || msg.isRetryingImage) && !msg.image && !msg.mcq && (() => {
+              {msg.statusText && (!msg.content || msg.isRetryingImage) && !msg.image && !msg.mcq && !msg.websiteFlow && !msg.incomeResearch && (() => {
                 const statusInfo = getStatusDisplayFromText(msg.statusText);
                 if (!statusInfo) return null;
                 return (
@@ -857,6 +979,98 @@ export function MessageList({
 
               {/* Interactive MCQ Quiz Card */}
               {msg.mcq && <McqQuizCard mcq={msg.mcq} />}
+
+              {/* In-chat Intent Clarification */}
+              {msg.intentClarification && !readOnly && onSelectClarificationOption && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {msg.intentClarification.options.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onSelectClarificationOption(msg.id, opt.id)}
+                      className="px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* In-chat Income Research Card */}
+              {msg.incomeResearch && (
+                <div className="mt-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+                  <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                    {msg.incomeResearch.summary}
+                  </p>
+                  {msg.incomeResearch.howItEarns?.length > 0 && (
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 mb-1">
+                        How it earns
+                      </div>
+                      <ul className="list-disc pl-5 text-xs text-zinc-600 dark:text-zinc-400 space-y-0.5">
+                        {msg.incomeResearch.howItEarns.slice(0, 4).map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {msg.incomeResearch.realisticSteps?.length > 0 && (
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 mb-1">
+                        Realistic steps
+                      </div>
+                      <ul className="list-disc pl-5 text-xs text-zinc-600 dark:text-zinc-400 space-y-0.5">
+                        {msg.incomeResearch.realisticSteps.slice(0, 4).map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {msg.incomeResearch.sources?.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {msg.incomeResearch.sources
+                        .filter((s) => isSafeExternalHttpUrl(s.url))
+                        .slice(0, 4)
+                        .map((s) => (
+                          <a
+                            key={s.url}
+                            href={s.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                            <span className="truncate max-w-[200px]">{s.title}</span>
+                          </a>
+                        ))}
+                    </div>
+                  )}
+                  {!readOnly && onStartWebsiteFromResearch && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onStartWebsiteFromResearch(msg.id, msg.incomeResearch!)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <span>Build Website From Research</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* In-chat Live Website Preview */}
+              {msg.websiteFlow?.project?.html && (
+                <InChatWebsiteCard
+                  msgId={msg.id}
+                  flow={msg.websiteFlow}
+                  idToken={idToken}
+                  readOnly={readOnly}
+                  onUpdateFlow={onUpdateWebsiteFlow}
+                  onSaveToLibrary={onSaveWebsiteToLibrary}
+                  onShowToast={onShowToast}
+                />
+              )}
 
               {/* Google Maps Place Links (ONLY when Maps grounding returns places) */}
               {msg.places && msg.places.length > 0 && (

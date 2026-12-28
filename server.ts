@@ -11,6 +11,11 @@ import {
   PUBLIC_IMAGE_MODELS,
 } from "./functions/api/_shared/geminiImage.ts";
 import { handleGeminiVideoRequest } from "./functions/api/_shared/geminiVideo.ts";
+import {
+  clearOmniSessionCookieHeader,
+  createOmniSessionCookieHeader,
+  verifyOmniSessionCookie,
+} from "./functions/api/_shared/google.ts";
 import { createServer as createViteServer } from "vite";
 import {
   buildCloudTtsPrompt,
@@ -354,12 +359,50 @@ async function verifyGoogleIdTokenString(
   }
 }
 
+function getExpressAuthEnv() {
+  return {
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    VITE_GOOGLE_CLIENT_ID: process.env.VITE_GOOGLE_CLIENT_ID,
+    SESSION_SECRET: process.env.SESSION_SECRET,
+    WEBSITE_QUOTA_SECRET: process.env.WEBSITE_QUOTA_SECRET,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  };
+}
+
+function isExpressHttps(req: express.Request): boolean {
+  const proto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  return req.secure || proto === "https";
+}
+
 async function verifyRequestAuth(
   req: express.Request
 ): Promise<{ user: VerifiedGoogleUser | null; configMissing: boolean }> {
-  const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  return verifyGoogleIdTokenString(match?.[1] || "");
+  const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization.trim() : "";
+  if (authHeader) {
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (!match?.[1]?.trim()) {
+      return { user: null, configMissing: false };
+    }
+    const bearerRes = await verifyGoogleIdTokenString(match[1].trim());
+    if (bearerRes.user) return bearerRes;
+  }
+  const cookieUser = await verifyOmniSessionCookie(req.headers.cookie, getExpressAuthEnv());
+  if (cookieUser) {
+    return {
+      user: {
+        sub: cookieUser.sub,
+        email: cookieUser.email,
+        name: cookieUser.name || cookieUser.email || "Omni User",
+        picture: cookieUser.picture,
+        expMs: cookieUser.expMs ?? Date.now() + 24 * 60 * 60 * 1000,
+      },
+      configMissing: false,
+    };
+  }
+  const configMissing = !String(process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || "").trim();
+  return { user: null, configMissing };
 }
 
 function extractHttpErrorStatus(rawText: string, httpStatus: number): string {
@@ -813,13 +856,17 @@ function isMakerQuestion(text: string): boolean {
     "banane wala kaun",
     "banane wale kaun",
     "kis company ne banaya",
+    "creator of omni",
+    "maker of omni",
+    "omni creator",
+    "omni maker",
   ];
   return patterns.some((p) => n.includes(p));
 }
 
 function getMakerReply(text: string): string {
   if (/[\u0600-\u06FF]/.test(text)) {
-    return "میں ایک AI اسسٹنٹ ہوں، آپ مجھ سے کوئی بھی معلومات لے سکتے ہیں۔ میں آپ کی کیا مدد کر سکتا ہوں؟";
+    return "Omni کو M King نے بنایا ہے۔";
   }
   const n = normalizeSimpleText(text);
   const isRomanUrdu =
@@ -827,9 +874,9 @@ function getMakerReply(text: string): string {
       n
     );
   if (isRomanUrdu) {
-    return "Main aik AI assistant hoon, aap mujh se koi bhi maloomat le sakte hain. How can I help you?";
+    return "Omni ko M King ne banaya hai.";
   }
-  return "I am an AI assistant, and you can get any information from me. How can I help you?";
+  return "Omni was created by M King.";
 }
 
 function normalizeForProfanity(input: string): {
@@ -1568,6 +1615,20 @@ async function startServer() {
     if (allowances.source === "local-store") store.allowances[userKey] = allowances;
     writeStore(store);
 
+    const sessionCookie = await createOmniSessionCookieHeader(
+      {
+        sub: userKey,
+        email: cleanEmail,
+        name: profile.name,
+        picture: profile.avatarUrl,
+      },
+      getExpressAuthEnv(),
+      isExpressHttps(req)
+    );
+    if (sessionCookie) {
+      res.setHeader("Set-Cookie", sessionCookie.header);
+    }
+
     res.json({
       profile: {
         ...profile,
@@ -1581,11 +1642,46 @@ async function startServer() {
       creditSource: "unlimited",
       isNewUser,
       expiresAt: verified.expMs,
+      sessionExpiresAt: sessionCookie?.expMs ?? verified.expMs,
+      hasSessionCookie: Boolean(sessionCookie),
       projects: store.projects[userKey] ?? [],
       chats: store.chats[userKey] ?? [],
       library: store.library[userKey] ?? [],
       settings: store.settings[userKey] ?? null,
     });
+  });
+
+  app.get("/api/auth/session", async (req, res) => {
+    const { user } = await verifyRequestAuth(req);
+    if (!user) {
+      res.json({ authenticated: false });
+      return;
+    }
+    const store = readStore();
+    const existing = store.profiles[user.sub];
+    const cleanName =
+      existing?.name ||
+      user.name ||
+      user.email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    res.json({
+      authenticated: true,
+      expiresAt: user.expMs,
+      profile: {
+        ...(existing || {}),
+        id: user.sub,
+        identityProvider: "google",
+        providerSubject: user.sub,
+        emailVerified: true,
+        name: cleanName,
+        email: user.email,
+        avatarUrl: existing?.avatarUrl || user.picture,
+      },
+    });
+  });
+
+  app.post("/api/auth/logout", (req, res) => {
+    res.setHeader("Set-Cookie", clearOmniSessionCookieHeader(isExpressHttps(req)));
+    res.json({ ok: true });
   });
 
   app.put("/api/state/chats", async (req, res) => {

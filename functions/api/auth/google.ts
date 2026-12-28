@@ -1,10 +1,14 @@
-interface Env {
+import { createOmniSessionCookieHeader, type OmniGoogleAuthEnv } from "../_shared/google.ts";
+
+interface Env extends OmniGoogleAuthEnv {
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
   SUPABASE_URL?: string;
   VITE_SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   SUPABASE_SECRET_KEY?: string;
+  SESSION_SECRET?: string;
+  WEBSITE_QUOTA_SECRET?: string;
 }
 
 interface EventContext {
@@ -99,7 +103,12 @@ function getCorsHeaders(request: Request): Record<string, string> {
   };
 }
 
-function jsonResponse(body: Record<string, unknown>, status: number, request: Request): Response {
+function jsonResponse(
+  body: Record<string, unknown>,
+  status: number,
+  request: Request,
+  extraHeaders?: Record<string, string>
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -107,6 +116,7 @@ function jsonResponse(body: Record<string, unknown>, status: number, request: Re
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       ...getCorsHeaders(request),
+      ...(extraHeaders || {}),
     },
   });
 }
@@ -447,6 +457,18 @@ export async function onRequestPost(
     fetchFn
   );
 
+  const isHttps = request.url.startsWith("https://");
+  const sessionCookie = await createOmniSessionCookieHeader(
+    {
+      sub: info.sub,
+      email: cleanEmail,
+      name: cleanName,
+      picture: avatarUrl,
+    },
+    env,
+    isHttps
+  );
+
   return jsonResponse(
     {
       profile: {
@@ -468,8 +490,11 @@ export async function onRequestPost(
       profileSyncPending: !syncResult.synced && syncResult.syncStatus === "pending_retry",
       profileSyncStatus: syncResult.syncStatus,
       expiresAt: expMs,
+      sessionExpiresAt: sessionCookie?.expMs ?? expMs,
+      hasSessionCookie: Boolean(sessionCookie),
     },
     200,
-    request
+    request,
+    sessionCookie ? { "Set-Cookie": sessionCookie.header } : undefined
   );
 }

@@ -106,6 +106,7 @@ import {
   getPluginById,
   loadPluginConnectionState,
   savePluginConnectionState,
+  togglePluginEnabled,
   togglePluginSelectedForChat,
   type PluginConnectionState,
   type PluginDefinition,
@@ -606,40 +607,55 @@ export default function App() {
     }, delays[attempt]);
   };
 
-  // Silent background Google token refresh (never wipes session, never opens login modal)
+  // Silent background Google token refresh (waits for GSI script, never wipes session, never opens login modal)
   const trySilentGoogleRefresh = () => {
-    if (silentRefreshInFlightRef.current || !user) return;
+    if (silentRefreshInFlightRef.current || !latestUserRef.current) return;
     const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
     if (!googleClientId) return;
-    const gsi = window.google?.accounts?.id;
-    if (!gsi) return;
 
     silentRefreshInFlightRef.current = true;
-    try {
-      gsi.initialize({
-        client_id: googleClientId,
-        auto_select: true,
-        cancel_on_tap_outside: true,
-        context: "use",
-        callback: async (response: { credential?: string }) => {
-          try {
-            if (response?.credential) {
-              await handleGoogleLogin(response.credential, true);
-            }
-          } catch {
-            // Transient refresh error — keep existing persisted session intact
-          } finally {
-            silentRefreshInFlightRef.current = false;
-          }
-        },
-      });
-      gsi.prompt?.();
-      window.setTimeout(() => {
+    let attempts = 0;
+
+    const runRefresh = () => {
+      const gsi = window.google?.accounts?.id;
+      if (!gsi) {
+        attempts += 1;
+        if (attempts < 40) {
+          window.setTimeout(runRefresh, 250);
+          return;
+        }
         silentRefreshInFlightRef.current = false;
-      }, 6000);
-    } catch {
-      silentRefreshInFlightRef.current = false;
-    }
+        return;
+      }
+
+      try {
+        gsi.initialize({
+          client_id: googleClientId,
+          auto_select: true,
+          cancel_on_tap_outside: true,
+          context: "use",
+          callback: async (response: { credential?: string }) => {
+            try {
+              if (response?.credential) {
+                await handleGoogleLogin(response.credential, true);
+              }
+            } catch {
+              // Transient refresh error — keep existing persisted session intact
+            } finally {
+              silentRefreshInFlightRef.current = false;
+            }
+          },
+        });
+        gsi.prompt?.();
+        window.setTimeout(() => {
+          silentRefreshInFlightRef.current = false;
+        }, 6000);
+      } catch {
+        silentRefreshInFlightRef.current = false;
+      }
+    };
+
+    runRefresh();
   };
 
   // Complete boot session restoration before rendering any login UI
@@ -658,7 +674,33 @@ export default function App() {
         scheduleBackgroundProfileSync(restored.session.idToken, restored.session.profile.id, 0);
       }
     }
-    setAuthReady(true);
+
+    // Also hydrate/verify persistent 30-day HttpOnly session cookie (auto-keeps user logged in across refreshes)
+    fetch("/api/auth/session", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.authenticated || !data?.profile?.email) return;
+        const serverUser = data.profile as UserProfile;
+        const current = latestUserRef.current;
+        const mergedProfile: UserProfile = current
+          ? { ...current, ...serverUser, credits: current.credits ?? serverUser.credits ?? INITIAL_CREDITS }
+          : { ...serverUser, credits: serverUser.credits ?? INITIAL_CREDITS };
+        const serverExp =
+          typeof data.expiresAt === "number" && data.expiresAt > Date.now()
+            ? data.expiresAt
+            : Date.now() + 24 * 60 * 60 * 1000;
+        latestUserRef.current = mergedProfile;
+        setUser(mergedProfile);
+        if (!restored.session?.idToken) {
+          savePersistedSession(mergedProfile, "", serverExp);
+        }
+      })
+      .catch(() => {
+        // Keep persisted local session untouched on offline/network errors
+      })
+      .finally(() => {
+        setAuthReady(true);
+      });
   }, []);
 
   // Silently refresh Google ID token before/after expiry or when returning to tab
@@ -696,7 +738,7 @@ export default function App() {
     const headers: Record<string, string> = token
       ? { Authorization: `Bearer ${token}` }
       : {};
-    fetch("/api/state", { headers })
+    fetch("/api/state", { headers, credentials: "same-origin" })
       .then((r) => {
         const isJson =
           r.ok &&
@@ -815,6 +857,7 @@ export default function App() {
       try {
         resp = await fetch("/api/auth/google", {
           method: "POST",
+          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ credential }),
         });
@@ -911,6 +954,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
     clearSession();
     pendingRequestRef.current = null;
     try {
@@ -1089,17 +1133,21 @@ export default function App() {
   };
 
   const handleUpdateWebsiteFlow = (msgId: string, nextFlow: InChatWebsiteFlow) => {
-    if (!activeChatId) return;
-    const targetChat = chats.find((c) => c.id === activeChatId);
-    if (!targetChat) return;
-    const updatedMessages = targetChat.messages.map((m) =>
-      m.id === msgId ? { ...m, websiteFlow: nextFlow } : m
-    );
-    const updatedChats = chats.map((c) =>
-      c.id === activeChatId ? { ...c, messages: updatedMessages, updatedAt: Date.now() } : c
-    );
-    setChats(updatedChats);
-    saveJson(STORAGE_KEYS.chats, updatedChats);
+    setChats((prev) => {
+      if (!activeChatId) return prev;
+      const next = prev.map((c) => {
+        if (c.id !== activeChatId) return c;
+        return {
+          ...c,
+          updatedAt: Date.now(),
+          messages: c.messages.map((m) =>
+            m.id === msgId ? { ...m, websiteFlow: nextFlow } : m
+          ),
+        };
+      });
+      saveJson(STORAGE_KEYS.chats, next);
+      return next;
+    });
   };
 
   const handleSaveWebsiteToLibrary = (site: WebsiteProject) => {
@@ -1121,6 +1169,14 @@ export default function App() {
       persistLibrary(updated);
     } else {
       persistLibrary([newItem, ...library]);
+    }
+    try {
+      const raw = localStorage.getItem("omni_websites_v1");
+      const prev = raw ? (JSON.parse(raw) as WebsiteProject[]) : [];
+      const next = [site, ...(Array.isArray(prev) ? prev.filter((s) => s?.id !== site.id) : [])].slice(0, 40);
+      localStorage.setItem("omni_websites_v1", JSON.stringify(next));
+    } catch {
+      // ignore storage errors
     }
     showToast("Website saved to Library");
   };
@@ -1195,18 +1251,6 @@ export default function App() {
       handleRequireAuth("Please log in with Google first, and I will create that right away.");
       return;
     }
-    if (!token) {
-      trySilentGoogleRefresh();
-      updateAssistantMessage(chatId, assistantId, (m) => ({
-        ...m,
-        statusText: undefined,
-        content: "Refreshing your secure session — please tap Retry in Omni in a moment.",
-        retryImagePrompt: imgPrompt,
-        retryKind: "image",
-        showNextStepLine: false,
-      }));
-      return;
-    }
 
     updateAssistantMessage(chatId, assistantId, (m) => ({
       ...m,
@@ -1218,16 +1262,16 @@ export default function App() {
     try {
       let resp: Response | null = null;
       let data: Record<string, unknown> = {};
+      const imgHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) imgHeaders.Authorization = `Bearer ${token}`;
       for (let attempt = 0; attempt < 2; attempt++) {
         const controller = new AbortController();
         const requestTimeout = window.setTimeout(() => controller.abort(), 45_000);
         try {
           resp = await fetch("/api/image", {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
+            credentials: "same-origin",
+            headers: imgHeaders,
             body: JSON.stringify({
               prompt: imgPrompt,
               aspectRatio: requestedAspectRatio,
@@ -1311,7 +1355,7 @@ export default function App() {
         applyFriendlyRetryError();
         return;
       }
-      if (typeof data.credits === "number" && effectiveUser && sessionExpiresAt > Date.now()) {
+      if (typeof data.credits === "number" && effectiveUser && token && sessionExpiresAt > Date.now()) {
         const updatedUser = { ...effectiveUser, credits: data.credits };
         persistSession(updatedUser, token, sessionExpiresAt);
       }
@@ -1627,7 +1671,7 @@ export default function App() {
     // Omni Brain Intent Router (All creation happens inline in chat)
     const explainOnly = isMediaNegationOrExplainOnly(text);
     const activeAuthToken = overrideToken ?? getValidIdToken();
-    const isAuthenticated = Boolean(effectiveUser && activeAuthToken);
+    const isAuthenticated = Boolean(effectiveUser);
 
     const omniIntent = detectOmniIntent(text, hasImgAttForBrain);
     if (!explainOnly) {
@@ -2533,6 +2577,19 @@ export default function App() {
     updateSettings({ enabledPlugins: next });
   };
 
+  const handleToggleEnabledPlugin = (pluginId: string) => {
+    const wasEnabled =
+      pluginState.connectedIds.includes(pluginId) &&
+      pluginState.selectedForChatIds.includes(pluginId);
+    updatePluginState((prev) => togglePluginEnabled(prev, pluginId));
+    const nextSettingsPlugins = wasEnabled
+      ? settings.enabledPlugins.filter((p) => p !== pluginId)
+      : Array.from(new Set([...settings.enabledPlugins, pluginId]));
+    updateSettings({ enabledPlugins: nextSettingsPlugins });
+    const name = getPluginById(pluginId)?.name || pluginId;
+    showToast(`${name} ${wasEnabled ? "disabled" : "enabled"} for chat & tools`);
+  };
+
   const isEmptyHome = activeView === "chat" && (!activeChat || activeChat.messages.length === 0);
 
   if (!authReady) {
@@ -2846,6 +2903,14 @@ export default function App() {
                   voiceType={settings.voiceType || "default"}
                   voiceRate={settings.voiceRate ?? DEFAULT_SETTINGS.voiceRate}
                   voiceRateCustomized={settings.voiceRateCustomized}
+                  onUpdateWebsiteFlow={handleUpdateWebsiteFlow}
+                  onSaveWebsiteToLibrary={handleSaveWebsiteToLibrary}
+                  onSelectClarificationOption={handleSelectClarificationOption}
+                  onStartWebsiteFromResearch={(msgId, research) =>
+                    handleStartWebsiteFromResearch(msgId, "one-go", research.topic || "online income project")
+                  }
+                  onShowToast={showToast}
+                  idToken={getValidIdToken()}
                 />
               </div>
               <div className="shrink-0 px-3 sm:px-4 pt-2 pb-safe omni-theme-bg">
@@ -2892,6 +2957,48 @@ export default function App() {
                 />
               </div>
             </>
+          )}
+
+          {activeView === "images" && (
+            <ImagesView
+              user={user}
+              idToken={getValidIdToken()}
+              onRequireAuth={(reason) => handleRequireAuth(reason, "images")}
+              onRefreshToken={trySilentGoogleRefresh}
+              onSaveToLibrary={(item) => {
+                persistLibrary([item, ...library]);
+                showToast("Saved to Library");
+              }}
+              onCreditsUpdated={(credits) => {
+                const tok = getValidIdToken();
+                if (user && tok && sessionExpiresAt > Date.now()) {
+                  persistSession({ ...user, credits }, tok, sessionExpiresAt);
+                }
+              }}
+              onAllowanceUpdated={syncAllowanceFromServer}
+              imageLimit={imageLimit}
+              activeLimitPill={activeLimitPill}
+              onImageLimitExpired={handleImageLimitExpired}
+              onLimitPillExpired={handleLimitPillExpired}
+            />
+          )}
+
+          {activeView === "websites" && (
+            <WebsiteBuilderView
+              user={user}
+              idToken={getValidIdToken()}
+              savedWebsites={library
+                .filter((item) => item.type === "website" && Boolean(item.website))
+                .map((item) => item.website as WebsiteProject)}
+              initialWebsiteToOpen={activeWebsiteToOpen}
+              onClearInitialWebsite={() => setActiveWebsiteToOpen(null)}
+              onSaveWebsiteToLibrary={handleSaveWebsiteToLibrary}
+              onDeleteWebsiteFromLibrary={(siteId) => {
+                persistLibrary(library.filter((item) => !(item.type === "website" && item.id === siteId)));
+              }}
+              onShowToast={showToast}
+              onRequireAuth={(reason) => handleRequireAuth(reason, "websites")}
+            />
           )}
 
           {activeView === "library" && (
@@ -2950,13 +3057,14 @@ export default function App() {
                 connectedPlugins={pluginState.connectedIds}
                 pendingPlugins={pluginState.pendingIds}
                 selectedForChat={pluginState.selectedForChatIds}
+                onTogglePlugin={handleToggleEnabledPlugin}
                 onStartConnect={(id) =>
                   updatePluginState((prev) => beginPluginConnect(prev, id))
                 }
                 onConfirmConnect={(id) => {
                   updatePluginState((prev) => confirmPluginConnected(prev, id));
                   const name = getPluginById(id)?.name || id;
-                  showToast(`${name} marked Connected`);
+                  showToast(`${name} enabled`);
                 }}
                 onCancelPending={(id) =>
                   updatePluginState((prev) => cancelPluginPending(prev, id))
@@ -2964,7 +3072,7 @@ export default function App() {
                 onDisconnectPlugin={(id) => {
                   updatePluginState((prev) => disconnectPluginState(prev, id));
                   const name = getPluginById(id)?.name || id;
-                  showToast(`${name} disconnected`);
+                  showToast(`${name} disabled`);
                 }}
                 onToggleChatPlugin={(id) =>
                   updatePluginState((prev) => togglePluginSelectedForChat(prev, id))
