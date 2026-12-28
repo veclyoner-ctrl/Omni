@@ -14,14 +14,10 @@ import {
 
 export interface WebsiteQuotaEnv extends OmniGoogleAuthEnv, OmniWorkspaceEnv {
   GEMINI_API_KEY?: string;
+  WEBSITE_QUOTA_SECRET?: string;
 }
 
 const COOKIE_NAME = "omni_wb_quota";
-const RUNTIME_FALLBACK_SECRET =
-  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-    ? `${crypto.randomUUID()}-${crypto.randomUUID()}`
-    : `${Date.now()}-${Math.random()}`;
-
 function toBase64Url(bytes: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -44,9 +40,18 @@ function fromBase64Url(str: string): Uint8Array | null {
 
 async function getHmacKey(env: WebsiteQuotaEnv): Promise<CryptoKey | null> {
   if (typeof crypto === "undefined" || !crypto.subtle) return null;
-  const seed =
-    (env.GOOGLE_CLIENT_ID || env.VITE_GOOGLE_CLIENT_ID || env.GEMINI_API_KEY || "").trim() ||
-    RUNTIME_FALLBACK_SECRET;
+  const seed = (
+    env.WEBSITE_QUOTA_SECRET ||
+    env.SUPABASE_SERVICE_ROLE_KEY ||
+    env.GOOGLE_CLIENT_ID ||
+    env.VITE_GOOGLE_CLIENT_ID ||
+    env.GEMINI_API_KEY ||
+    ""
+  ).trim();
+  // Never generate randomness at module initialization in Workers. If no stable
+  // secret is configured, skip signed guest cookies rather than using an
+  // isolate-local random key that cannot be verified by another isolate.
+  if (!seed) return null;
   const rawKey = new TextEncoder().encode(`omni-website-quota:${seed}`);
   return crypto.subtle.importKey(
     "raw",

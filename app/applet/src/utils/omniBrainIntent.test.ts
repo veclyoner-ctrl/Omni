@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert";
-import { detectOmniIntent } from "./omniBrainIntent";
+import { detectOmniIntent } from "../../../../src/utils/omniBrainIntent";
 
 test("detectOmniIntent - image and poster requests", () => {
   const r1 = detectOmniIntent("poster banao for mountain nature park");
@@ -18,9 +18,9 @@ test("detectOmniIntent - image and poster requests", () => {
 });
 
 test("detectOmniIntent - website builder requests", () => {
-  const r1 = detectOmniIntent("website banao for my coffee shop");
+  const r1 = detectOmniIntent("website banao for my online store");
   assert.strictEqual(r1.kind, "website");
-  assert.strictEqual(r1.category, "shop");
+  assert.strictEqual(r1.category, "ecommerce");
 
   const r2 = detectOmniIntent("create a portfolio website for an architect");
   assert.strictEqual(r2.kind, "website");
