@@ -1272,27 +1272,27 @@ export interface BuiltInPluginCapability {
 export const BUILTIN_PLUGIN_CAPABILITIES: Readonly<Record<string, BuiltInPluginCapability>> = {
   weather: {
     id: "weather",
-    label: "Live lookup",
-    whatItDoes: "Enables live web search grounding for weather, temperature, and forecast questions.",
+    label: "Live Open-Meteo",
+    whatItDoes: "Fetches real live weather, humidity, wind, and 3-day forecasts via Open-Meteo (no API key needed).",
     forceLiveSearch: true,
     promptGuidance:
-      "When asked about weather, temperature, rain, humidity, or forecasts, rely on live search grounding results for the requested city/location, include concise current conditions and forecast highlights, and state honestly if live data could not be retrieved.",
+      "Use the fetched live Open-Meteo weather data provided for the requested location. Always include place name, temperature (°C/°F), conditions, humidity, wind, and today's high/low. Never guess weather or claim your search tool is disconnected when Open-Meteo data is provided.",
   },
   news: {
     id: "news",
-    label: "Live headlines",
-    whatItDoes: "Triggers live web & news search grounding for breaking stories and current events.",
+    label: "Live News RSS",
+    whatItDoes: "Fetches real current headlines and article links via Google News RSS (no API key needed).",
     forceLiveSearch: true,
     promptGuidance:
-      "When asked about news, headlines, sports scores, or current events, use live search grounding results, summarize the key verified points concisely, and cite source names/links returned by search.",
+      "Summarize the real headlines returned by Google News RSS with source names and links. Do not fabricate news items or claim your search tool is disconnected when headlines are provided.",
   },
   wikipedia: {
     id: "wikipedia",
-    label: "Knowledge + search",
-    whatItDoes: "Uses encyclopedic knowledge with live search grounding for factual lookups and citations.",
+    label: "Wikipedia REST",
+    whatItDoes: "Fetches real article summaries and links directly from Wikipedia's REST API.",
     forceLiveSearch: true,
     promptGuidance:
-      "Prioritize concise, encyclopedic, fact-checked explanations backed by live search results when available. Distinguish verified facts from uncertain details and include source links returned by search.",
+      "Ground your answer in the live Wikipedia article summary and include the article link. Distinguish verified facts from uncertain details.",
   },
   translate: {
     id: "translate",
@@ -1305,11 +1305,11 @@ export const BUILTIN_PLUGIN_CAPABILITIES: Readonly<Record<string, BuiltInPluginC
   "google-maps": {
     id: "google-maps",
     label: "Public places",
-    whatItDoes: "Uses public place/maps grounding for locations, nearby spots, distances, and public map links.",
+    whatItDoes: "Looks up real public places/coordinates via OpenStreetMap Nominatim with Google Maps links.",
     forceLiveSearch: true,
     forcePlaceGrounding: true,
     promptGuidance:
-      "For places, addresses, distances, directions, or nearby recommendations, use public place/maps grounding results and share helpful public Google Maps search links. Never claim access to private saved Google Maps history, lists, or account data.",
+      "Use the live OpenStreetMap Nominatim results and share the provided public Google Maps links. Never claim access to private saved Google Maps history, lists, or account data.",
   },
 };
 

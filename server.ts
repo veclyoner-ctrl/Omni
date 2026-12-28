@@ -56,6 +56,10 @@ import {
   loadUserPluginConnections,
 } from "./functions/api/_shared/pluginOAuth.ts";
 import {
+  gatherLivePluginData,
+  looksLikeDisconnectedSearchRefusal,
+} from "./functions/api/_shared/livePluginData.ts";
+import {
   computeChatMaxOutputTokens,
   detectAnswerTruncation,
 } from "./src/utils/answerCompleteness.ts";
@@ -2332,12 +2336,46 @@ async function startServer() {
       !useMaps &&
       attachments.length === 0 &&
       (needsLiveSearch(cleanPrompt) || builtInFlags.forceLiveSearch);
-    const resolvedPluginContext =
+    // Fetch real no-key live data for enabled built-in plugins (and weather queries)
+    const liveBundle =
+      attachments.length === 0
+        ? await gatherLivePluginData(cleanPrompt, selectedPlugins)
+        : { results: [], combinedContext: "", sources: [] };
+    const liveOkResults = liveBundle.results.filter((r) => r.ok);
+    const liveFailedResults = liveBundle.results.filter((r) => !r.ok);
+    const liveFallbackReply =
+      liveOkResults.length > 0
+        ? liveOkResults.map((r) => r.directReply).join("\n\n")
+        : "";
+
+    if (
+      (liveBundle.primaryWeatherResult && !liveBundle.primaryWeatherResult.ok) ||
+      (liveOkResults.length === 0 && liveFailedResults.length > 0)
+    ) {
+      const errMsg =
+        liveBundle.primaryWeatherResult && !liveBundle.primaryWeatherResult.ok
+          ? liveBundle.primaryWeatherResult.directReply
+          : liveFailedResults.map((r) => r.directReply).join("\n\n");
+      sendEvent({ type: "delta", text: errMsg });
+      sendEvent({
+        type: "done",
+        text: errMsg,
+        showNextStepLine: false,
+        creditDeducted: 0,
+      });
+      res.end();
+      return;
+    }
+
+    const basePluginContext =
       Array.isArray(selectedPlugins) && selectedPlugins.length > 0
         ? buildSelectedPluginsPromptAddon(selectedPlugins)
         : typeof rawPluginContext === "string"
         ? rawPluginContext.trim().slice(0, 2400)
         : "";
+    const resolvedPluginContext = [basePluginContext, liveBundle.combinedContext]
+      .filter(Boolean)
+      .join("\n\n");
     const systemInstruction = ensureEpistemicPolicyIncluded(
       buildSystemInstruction(userName, "", cleanPrompt, {
         languagePreference: typeof languagePreference === "string" ? languagePreference : "auto",
@@ -2348,7 +2386,7 @@ async function startServer() {
         intent: brainIntent,
         toolContext: typeof toolContext === "string" ? toolContext : "",
         pluginContext: resolvedPluginContext,
-        liveSearchEnabled: useMaps || useSearch,
+        liveSearchEnabled: useMaps || useSearch || liveOkResults.length > 0,
         isVoiceNote: Boolean(isVoiceNote),
       })
     );
@@ -2945,9 +2983,15 @@ async function startServer() {
           newCredits = deductCredits(userKey, cost);
         }
         const guardedFinal = guardEpistemicOutput(finalClean, { userPrompt: cleanPrompt });
+        const useLiveFallback =
+          Boolean(liveFallbackReply) && looksLikeDisconnectedSearchRefusal(guardedFinal.text);
+        const finalReplyText = useLiveFallback ? liveFallbackReply : guardedFinal.text;
+        if (useLiveFallback) {
+          sendEvent({ type: "delta", text: `\n\n${liveFallbackReply}` });
+        }
         const combinedForTruncCheck = cleanContinuationPrefix
-          ? `${cleanContinuationPrefix}${guardedFinal.text}`
-          : guardedFinal.text;
+          ? `${cleanContinuationPrefix}${finalReplyText}`
+          : finalReplyText;
         const finalTrunc = combinedForTruncCheck
           ? detectAnswerTruncation({
               text: combinedForTruncCheck,
@@ -2956,12 +3000,13 @@ async function startServer() {
           : { truncated: false, reasons: [] };
         sendEvent({
           type: "done",
-          text: guardedFinal.text,
+          text: finalReplyText,
           showNextStepLine: false,
           creditDeducted: cost,
           credits: newCredits,
           model: omniModel,
           backendModel: winningModel || geminiModel,
+          ...(liveBundle.sources.length > 0 ? { sources: liveBundle.sources } : {}),
           ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
           ...(finalTrunc.truncated
             ? {

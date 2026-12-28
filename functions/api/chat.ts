@@ -37,6 +37,10 @@ import {
   buildSelectedPluginsPromptAddon,
   getActiveBuiltInPluginFlags,
 } from "../../src/utils/plugins.ts";
+import {
+  gatherLivePluginData,
+  looksLikeDisconnectedSearchRefusal,
+} from "./_shared/livePluginData.ts";
 import { buildEnrichedImagePrompt } from "../../src/utils/imagePromptEnricher.ts";
 
 export {
@@ -1786,14 +1790,41 @@ const { request, env } = context;
 
     // App-level chat allowance limits disabled — signed-in and guest chat are unlimited.
 
+    // Fetch real no-key live data for enabled built-in plugins (and weather queries)
+    const liveBundle =
+      attachments.length === 0 && !body.image
+        ? await gatherLivePluginData(cleanPrompt, body.selectedPlugins, { fetchFn })
+        : { results: [], combinedContext: "", sources: [] };
+    const liveOkResults = liveBundle.results.filter((r) => r.ok);
+    const liveFailedResults = liveBundle.results.filter((r) => !r.ok);
+    const liveFallbackReply =
+      liveOkResults.length > 0
+        ? liveOkResults.map((r) => r.directReply).join("\n\n")
+        : "";
+
+    // Never hallucinate weather/news/wiki/place facts if the live fetch explicitly failed
+    if (
+      (liveBundle.primaryWeatherResult && !liveBundle.primaryWeatherResult.ok) ||
+      (liveOkResults.length === 0 && liveFailedResults.length > 0)
+    ) {
+      const errMsg =
+        liveBundle.primaryWeatherResult && !liveBundle.primaryWeatherResult.ok
+          ? liveBundle.primaryWeatherResult.directReply
+          : liveFailedResults.map((r) => r.directReply).join("\n\n");
+      return errorNdjson(errMsg, request);
+    }
+
     const memoryContext =
       typeof body.memoryContext === "string" ? body.memoryContext : "";
-    const pluginContext =
+    const basePluginContext =
       Array.isArray(body.selectedPlugins) && body.selectedPlugins.length > 0
         ? buildSelectedPluginsPromptAddon(body.selectedPlugins)
         : typeof body.pluginContext === "string"
         ? body.pluginContext.trim().slice(0, 2400)
         : "";
+    const pluginContext = [basePluginContext, liveBundle.combinedContext]
+      .filter(Boolean)
+      .join("\n\n");
     const systemText = ensureEpistemicPolicyIncluded(
       buildSystemInstruction(userName, extraInstruction, cleanPrompt, {
         languagePreference,
@@ -1803,7 +1834,7 @@ const { request, env } = context;
         memoryContext,
         intent: brainIntent,
         pluginContext,
-        liveSearchEnabled: shouldTryGrounding,
+        liveSearchEnabled: shouldTryGrounding || liveOkResults.length > 0,
       })
     );
     const wantsUrduScriptTranslation =
@@ -2261,7 +2292,19 @@ const { request, env } = context;
 
           const finalClean = sanitizeModelText(emittedToClient).trim();
           const finalGuarded = guardEpistemicOutput(finalClean, { userPrompt: cleanPrompt });
-          if (finalGuarded.text || completedCleanly || continuationPrefix) {
+          if (liveFallbackReply && looksLikeDisconnectedSearchRefusal(finalGuarded.text)) {
+            chatReservationSettled = true;
+            emitLine({ type: "delta", text: `\n\n${liveFallbackReply}` });
+            emitLine({
+              type: "done",
+              text: liveFallbackReply,
+              showNextStepLine: false,
+              creditDeducted: 0,
+              model: omniTier.omniModel,
+              backendModel: winningModel || requestedModel,
+              ...(liveBundle.sources.length > 0 ? { sources: liveBundle.sources } : {}),
+            });
+          } else if (finalGuarded.text || completedCleanly || continuationPrefix) {
             chatReservationSettled = true;
             const combinedForTruncCheck = continuationPrefix
               ? `${continuationPrefix}${finalGuarded.text}`
@@ -2279,6 +2322,7 @@ const { request, env } = context;
               creditDeducted: 0,
               model: omniTier.omniModel,
               backendModel: winningModel || requestedModel,
+              ...(liveBundle.sources.length > 0 ? { sources: liveBundle.sources } : {}),
               ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
               ...(finalTrunc.truncated
                 ? {
@@ -2295,17 +2339,18 @@ const { request, env } = context;
               await refundOmniAllowance(env, chatReservation, fetchFn);
               chatReservationSettled = true;
             }
-            const msg = getGracefulFallbackAnswer(cleanPrompt, firstName);
+            const msg = liveFallbackReply || getGracefulFallbackAnswer(cleanPrompt, firstName);
             emitLine({ type: "delta", text: msg });
             emitLine({
               type: "done",
               text: msg,
-              fallback: true,
+              fallback: !liveFallbackReply,
               retryPrompt: cleanPrompt,
               showNextStepLine: false,
               creditDeducted: 0,
               model: omniTier.omniModel,
               backendModel: winningModel || requestedModel,
+              ...(liveBundle.sources.length > 0 ? { sources: liveBundle.sources } : {}),
             });
           }
         } catch (unexpectedErr) {
