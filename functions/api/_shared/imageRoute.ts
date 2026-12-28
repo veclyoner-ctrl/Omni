@@ -4,7 +4,11 @@ import {
   type OmniAllowanceEnv,
   type OmniAllowanceReservation,
 } from "./allowances.ts";
-import { generateOmniImage, type GeminiImageOutcome } from "./geminiImage.ts";
+import {
+  generateOmniImage,
+  type GeminiImageOutcome,
+  type WorkersAIBindingLike,
+} from "./geminiImage.ts";
 import { inferImageAspectRatio } from "../../../src/utils/imageLimit.ts";
 import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher.ts";
 
@@ -149,14 +153,21 @@ export interface ExecuteImageDeps {
   geminiTimeoutMs?: number;
   totalBudgetMs?: number;
   backoffMs?: number;
+  enablePublicImg2ImgFallback?: boolean;
 }
 
 export async function executeOmniImageRequest(
   params: {
     userId: string;
     apiKey: string;
-    env: OmniAllowanceEnv;
+    env: OmniAllowanceEnv & {
+      AI?: WorkersAIBindingLike;
+      CLOUDFLARE_ACCOUNT_ID?: string;
+      CLOUDFLARE_API_TOKEN?: string;
+      AI_HORDE_API_KEY?: string;
+    };
     body: ExecuteImageRequestBody;
+    ai?: WorkersAIBindingLike;
   },
   deps: ExecuteImageDeps = {}
 ): Promise<ExecuteImageResponse> {
@@ -196,7 +207,17 @@ export async function executeOmniImageRequest(
       : inferImageAspectRatio(cleanPrompt);
 
   const trimmedKey = (apiKey || "").trim();
-  if (isEdit && !trimmedKey) {
+  const aiBinding = params.ai ?? env?.AI;
+  const cloudflareAccountId = (env?.CLOUDFLARE_ACCOUNT_ID || "").trim();
+  const cloudflareApiToken = (env?.CLOUDFLARE_API_TOKEN || "").trim();
+  const aiHordeApiKey = (env?.AI_HORDE_API_KEY || "").trim();
+  const hasWorkersAi = Boolean(aiBinding || (cloudflareAccountId && cloudflareApiToken));
+  if (
+    isEdit &&
+    !trimmedKey &&
+    !hasWorkersAi &&
+    deps.enablePublicImg2ImgFallback === false
+  ) {
     return {
       status: 503,
       body: {
@@ -299,6 +320,12 @@ export async function executeOmniImageRequest(
           totalBudgetMs: deps.totalBudgetMs,
           backoffMs: deps.backoffMs,
           isEdit,
+          editMode,
+          ai: aiBinding,
+          cloudflareAccountId: cloudflareAccountId || undefined,
+          cloudflareApiToken: cloudflareApiToken || undefined,
+          aiHordeApiKey: aiHordeApiKey || undefined,
+          enablePublicImg2ImgFallback: deps.enablePublicImg2ImgFallback,
         }
       );
 

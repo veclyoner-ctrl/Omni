@@ -24,7 +24,7 @@ import {
   detectAnswerTruncation,
 } from "../../src/utils/answerCompleteness.ts";
 import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv, type OmniAllowanceReservation } from "./_shared/allowances.ts";
-import { generateOmniImage } from "./_shared/geminiImage.ts";
+import { generateOmniImage, type WorkersAIBindingLike } from "./_shared/geminiImage.ts";
 import { buildFriendlyImageFailureMessage } from "./_shared/imageRoute.ts";
 import {
   inferImageAspectRatio,
@@ -84,6 +84,9 @@ interface Env extends OmniAllowanceEnv {
   GEMINI_API_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_API_TOKEN?: string;
+  AI_HORDE_API_KEY?: string;
   AI?: WorkersAIBinding;
 }
 
@@ -1558,6 +1561,10 @@ const { request, env } = context;
                 fetchFn,
                 sleepFn,
                 isEdit: isEditWithSource,
+                ai: env?.AI as unknown as WorkersAIBindingLike | undefined,
+                cloudflareAccountId: (env?.CLOUDFLARE_ACCOUNT_ID || "").trim() || undefined,
+                cloudflareApiToken: (env?.CLOUDFLARE_API_TOKEN || "").trim() || undefined,
+                aiHordeApiKey: (env?.AI_HORDE_API_KEY || "").trim() || undefined,
                 onProgress: (statusText) => emit({ type: "status", text: statusText }),
               }
             );

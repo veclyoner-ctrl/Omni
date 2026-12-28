@@ -5,6 +5,7 @@ import {
   generateGeminiImage,
   generateOmniImage,
   PUBLIC_IMAGE_MODELS,
+  WORKERS_AI_IMAGE_EDIT_MODELS,
 } from "../../functions/api/_shared/geminiImage.ts";
 import {
   clearImageRouteIdempotencyCache,
@@ -444,5 +445,268 @@ describe("Image edit resilience, auto-retry, parameter fallback & idempotency", 
     assert.equal(res.ok, false);
     assert.equal(res.aborted, true);
     assert.equal(res.error, "");
+  });
+
+  it("fast-fails Gemini Free Tier limit:0 429 and edits photo via Cloudflare Workers AI flux-2-klein-4b", async () => {
+    const editedBytes = new Uint8Array(64);
+    editedBytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+    editedBytes[20] = 77;
+    const editedB64 = Buffer.from(editedBytes).toString("base64");
+
+    let geminiCalls = 0;
+    const workersCalls: Array<{ model: string; hasMultipart: boolean; multipartText: string }> = [];
+
+    const mockAi = {
+      async run(model: string, input: unknown) {
+        const rec = input as { multipart?: { body?: ReadableStream<Uint8Array>; contentType?: string } };
+        let multipartText = "";
+        if (rec.multipart?.body) {
+          multipartText = await new Response(rec.multipart.body).text();
+        }
+        workersCalls.push({ model, hasMultipart: Boolean(rec.multipart?.body), multipartText });
+        return { image: editedB64 };
+      },
+    };
+
+    const result = await generateOmniImage(
+      "free-tier-key",
+      [
+        { inlineData: { mimeType: "image/jpeg", data: VALID_TINY_PNG_BASE64 } },
+        { text: "User request: Put the person on a bright sunset beach background" },
+      ],
+      "3:4",
+      {
+        isEdit: true,
+        ai: mockAi,
+        backoffMs: 0,
+        fetchFn: (async () => {
+          geminiCalls += 1;
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: "too_many_requests",
+                message: "Rate limit exceeded for model gemini-3.1-flash-lite-image (limit: 0 input tokens per minute on Free Tier).",
+              },
+            }),
+            { status: 429 }
+          );
+        }) as typeof fetch,
+      }
+    );
+
+    assert.equal(geminiCalls, 1, "Must fast-fail out of Gemini on Free Tier limit: 0");
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.provider, "workers-ai");
+    assert.equal(result.model, "@cf/black-forest-labs/flux-2-klein-4b");
+    assert.equal(result.fallbackUsed, true);
+    assert.equal(workersCalls.length, 1);
+    assert.equal(workersCalls[0].hasMultipart, true);
+    assert.ok(workersCalls[0].multipartText.includes('name="input_image_0"'));
+    assert.ok(workersCalls[0].multipartText.includes("bright sunset beach background"));
+    assert.notEqual(result.dataUrl, SOURCE_IMAGE_DATA_URL);
+  });
+
+  it("falls back from Workers AI FLUX.2 to stable-diffusion-v1-5-img2img (with Vision prompt & byte array retry)", async () => {
+    const editedBytes = new Uint8Array(64);
+    editedBytes.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+    editedBytes[24] = 99;
+
+    const seenModels: string[] = [];
+    let sdAttempts = 0;
+    const seenSdInputs: Array<Record<string, unknown>> = [];
+
+    const mockAi = {
+      async run(model: string, input: unknown) {
+        seenModels.push(model);
+        if (model.includes("flux-2-")) {
+          throw new Error("Model busy");
+        }
+        sdAttempts += 1;
+        seenSdInputs.push(input as Record<string, unknown>);
+        if (sdAttempts === 1) {
+          throw new Error("400 schema error on image_b64");
+        }
+        return new ReadableStream({
+          start(controller) {
+            controller.enqueue(editedBytes);
+            controller.close();
+          },
+        });
+      },
+    };
+
+    const result = await generateOmniImage(
+      "free-tier-key",
+      [
+        { inlineData: { mimeType: "image/jpeg", data: VALID_TINY_PNG_BASE64 } },
+        { text: "Clean up portrait with soft beach sunset background" },
+      ],
+      "1:1",
+      {
+        isEdit: true,
+        ai: mockAi,
+        backoffMs: 0,
+        fetchFn: (async (url) => {
+          const u = String(url);
+          if (u.includes("v1beta/interactions")) {
+            return new Response(
+              JSON.stringify({ error: { message: "limit: 0 on Free Tier" } }),
+              { status: 429 }
+            );
+          }
+          if (u.includes("gemini-flash-lite-latest:generateContent")) {
+            return new Response(
+              JSON.stringify({
+                candidates: [
+                  { content: { parts: [{ text: "natural portrait of smiling person, soft golden beach sunset background" }] } },
+                ],
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response("{}", { status: 404 });
+        }) as typeof fetch,
+      }
+    );
+
+    assert.deepEqual(seenModels, [
+      ...WORKERS_AI_IMAGE_EDIT_MODELS,
+      "@cf/runwayml/stable-diffusion-v1-5-img2img",
+    ]);
+    assert.equal(sdAttempts, 2);
+    assert.ok(typeof seenSdInputs[0].image_b64 === "string");
+    assert.ok(Array.isArray(seenSdInputs[1].image));
+    assert.ok(String(seenSdInputs[1].prompt).includes("beach sunset background"));
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.provider, "workers-ai");
+    assert.equal(result.model, "@cf/runwayml/stable-diffusion-v1-5-img2img");
+    assert.equal(result.mimeType, "image/jpeg");
+  });
+
+  it("uses AI Horde img2img fallback when Gemini is Free Tier limit:0 and Workers AI is unavailable", async () => {
+    const editedBytes = new Uint8Array(64);
+    editedBytes.set([0x52, 0x49, 0x46, 0x46, 0x38, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+    editedBytes[22] = 55;
+
+    let submittedPayload: Record<string, unknown> = {};
+    let pollCount = 0;
+
+    const result = await generateOmniImage(
+      "free-tier-key",
+      [
+        { inlineData: { mimeType: "image/jpeg", data: VALID_TINY_PNG_BASE64 } },
+        { text: "Bright portrait with soft beach sunset background" },
+      ],
+      "1:1",
+      {
+        isEdit: true,
+        backoffMs: 0,
+        sleepFn: async () => {},
+        fetchFn: (async (url, init) => {
+          const u = String(url);
+          if (u.includes("v1beta/interactions")) {
+            return new Response(
+              JSON.stringify({ error: { message: "limit: 0 on Free Tier" } }),
+              { status: 429 }
+            );
+          }
+          if (u.includes("gemini-flash-lite-latest:generateContent")) {
+            return new Response("{}", { status: 503 });
+          }
+          if (u === "https://aihorde.net/api/v2/generate/async") {
+            submittedPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+            return new Response(JSON.stringify({ id: "job-horde-1" }), { status: 202 });
+          }
+          if (u === "https://aihorde.net/api/v2/generate/check/job-horde-1") {
+            pollCount += 1;
+            return new Response(JSON.stringify({ done: pollCount >= 2, is_possible: true }), { status: 200 });
+          }
+          if (u === "https://aihorde.net/api/v2/generate/status/job-horde-1") {
+            return new Response(
+              JSON.stringify({
+                generations: [
+                  {
+                    model: "Deliberate",
+                    img: "https://pub.r2.cloudflarestorage.com/stable-horde/edited.webp",
+                  },
+                ],
+              }),
+              { status: 200 }
+            );
+          }
+          if (u === "https://pub.r2.cloudflarestorage.com/stable-horde/edited.webp") {
+            return new Response(editedBytes, { status: 200, headers: { "Content-Type": "image/webp" } });
+          }
+          return new Response("{}", { status: 404 });
+        }) as typeof fetch,
+      }
+    );
+
+    assert.equal(submittedPayload.source_processing, "img2img");
+    assert.equal(submittedPayload.source_image, VALID_TINY_PNG_BASE64);
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.provider, "aihorde");
+    assert.equal(result.model, "Deliberate");
+    assert.equal(result.mimeType, "image/webp");
+    assert.equal(result.fallbackUsed, true);
+  });
+
+  it("returns friendly error and refunds quota once when Gemini, Workers AI, and AI Horde all fail on edit", async () => {
+    clearImageRouteIdempotencyCache();
+    let reserved = 0;
+    let refunded = 0;
+
+    const fakeReservation: OmniAllowanceReservation = {
+      userId: "user-edit-fail",
+      pool: "images",
+      idempotencyKey: "all-fail-key",
+      remaining: 4,
+      limit: 5,
+      nextRefillAt: Date.now() + 86_400_000,
+    };
+
+    const resp = await executeOmniImageRequest(
+      {
+        userId: "user-edit-fail",
+        apiKey: "free-tier-key",
+        env: {
+          AI: {
+            async run() {
+              throw new Error("Workers AI down");
+            },
+          },
+        },
+        body: {
+          prompt: "Bright beach portrait",
+          sourceImageDataUrl: SOURCE_IMAGE_DATA_URL,
+          idempotencyKey: "all-fail-key",
+        },
+      },
+      {
+        backoffMs: 0,
+        sleepFn: async () => {},
+        reserveAllowance: async () => {
+          reserved += 1;
+          return { ok: true, reservation: fakeReservation };
+        },
+        refundAllowance: async () => {
+          refunded += 1;
+          return true;
+        },
+        fetchFn: (async () =>
+          new Response(JSON.stringify({ error: { message: "limit: 0 on Free Tier" } }), {
+            status: 429,
+          })) as typeof fetch,
+      }
+    );
+
+    assert.equal(reserved, 1);
+    assert.equal(refunded, 1);
+    assert.equal(resp.body.creditDeducted, 0);
+    assert.ok(!/Could not create/i.test(String(resp.body.error)));
+    assert.ok(/photo and prompt are saved/i.test(String(resp.body.error)));
   });
 });

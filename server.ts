@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
 import {
   generateOmniImage,
+  IMAGE_EDIT_FALLBACK_MODELS,
   IMAGE_FALLBACK_MODELS,
   IMAGE_FALLBACK_PROVIDER,
   PUBLIC_IMAGE_MODELS,
@@ -530,6 +531,9 @@ async function callPublicImageChain(
   const result = await generateOmniImage(apiKey, parts, aspectRatio, {
     onProgress: options?.onProgress,
     isEdit: options?.isEdit,
+    cloudflareAccountId: (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim() || undefined,
+    cloudflareApiToken: (process.env.CLOUDFLARE_API_TOKEN || "").trim() || undefined,
+    aiHordeApiKey: (process.env.AI_HORDE_API_KEY || "").trim() || undefined,
   });
   if (result.ok) return result;
   if (result.quotaHit) {
@@ -3351,16 +3355,27 @@ async function startServer() {
   // --- Health Check Endpoint (Cloudflare Pages parity with functions/api/health.ts) ---
   app.get("/api/health", (_req, res) => {
     const hasKey = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const hasCfRest = Boolean(
+      process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim()
+    );
     res.status(200).json({
       ok: true,
       service: "omni",
       time: Date.now(),
       checks: {
         chat: hasKey ? "configured" : "not-configured",
-        imageGeneration: hasKey ? "configured" : "not-configured",
+        imageGeneration: hasKey ? "gemini-primary" : "pollinations-fallback",
+        imageEditing: hasKey && hasCfRest
+          ? "gemini + workers-ai + img2img-fallback"
+          : hasCfRest
+          ? "workers-ai + img2img-fallback"
+          : hasKey
+          ? "gemini + img2img-fallback"
+          : "img2img-fallback",
         imageFallback: "configured",
         imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
         imageFallbackModels: IMAGE_FALLBACK_MODELS,
+        imageEditFallbackModels: IMAGE_EDIT_FALLBACK_MODELS,
         imageModels: PUBLIC_IMAGE_MODELS,
         models: [
           "gemini-flash-lite-latest",

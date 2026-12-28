@@ -277,7 +277,7 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     assert.equal(new Set(seeds).size, 3);
   });
 
-  it("never substitutes a newly generated image when Gemini photo editing fails", async () => {
+  it("never substitutes a newly generated Pollinations text-to-image when Gemini photo editing fails", async () => {
     const seen: string[] = [];
     const fetchFn: typeof fetch = async (input) => {
       const url = String(input);
@@ -293,7 +293,8 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
       "3:4",
       { fetchFn, backoffMs: 0 }
     );
-    assert.ok(seen.length > 0 && seen.every((url) => url.includes("generativelanguage.googleapis.com")));
+    assert.ok(seen.some((url) => url.includes("generativelanguage.googleapis.com")));
+    assert.ok(seen.some((url) => url.includes("aihorde.net")), "Should attempt real img2img fallback");
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.errorStatus, "UNAVAILABLE");
@@ -302,6 +303,7 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
 
   it("does not call a text-to-image fallback for edits when GEMINI_API_KEY is missing", async () => {
     let calls = 0;
+    const seen: string[] = [];
     const result = await generateOmniImage(
       "",
       [
@@ -309,12 +311,20 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
         { text: "User request: remove the background" },
       ],
       "3:4",
-      { fetchFn: (async () => { calls += 1; throw new Error("No remote call expected"); }) as typeof fetch }
+      {
+        enablePublicImg2ImgFallback: false,
+        fetchFn: (async (input) => {
+          calls += 1;
+          seen.push(String(input));
+          throw new Error("No remote call expected");
+        }) as typeof fetch,
+      }
     );
     assert.equal(result.ok, false);
     if (result.ok) return;
-    assert.equal(result.errorStatus, "GEMINI_REQUIRED_FOR_IMAGE_EDIT");
+    assert.equal(result.errorStatus, "IMAGE_EDIT_PROVIDERS_EXHAUSTED");
     assert.equal(calls, 0);
+    assert.ok(!seen.some((url) => url.includes("image.pollinations.ai")));
   });
 
   it("returns fallback image even when GEMINI_API_KEY is missing", async () => {

@@ -1,4 +1,5 @@
 import {
+  IMAGE_EDIT_FALLBACK_MODELS,
   IMAGE_FALLBACK_MODELS,
   IMAGE_FALLBACK_PROVIDER,
   PUBLIC_IMAGE_MODELS,
@@ -74,10 +75,17 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
       chatProvider: hasKey ? "gemini-primary" : hasWorkersAI ? "cloudflare-workers-ai" : "not-configured",
       workersAiChat: hasWorkersAI ? "configured" : "not-configured",
       imageGeneration: hasKey ? "gemini-primary" : "pollinations-fallback",
-      imageEditing: hasKey ? "gemini" : "not-configured",
+      imageEditing: hasKey && hasWorkersAI
+        ? "gemini + workers-ai + img2img-fallback"
+        : hasWorkersAI
+        ? "workers-ai + img2img-fallback"
+        : hasKey
+        ? "gemini + img2img-fallback"
+        : "img2img-fallback",
       imageFallback: "configured",
       imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
       imageFallbackModels: IMAGE_FALLBACK_MODELS,
+      imageEditFallbackModels: IMAGE_EDIT_FALLBACK_MODELS,
       imageModels: PUBLIC_IMAGE_MODELS,
       voiceOutput: hasKey ? "gemini-cloud-tts" : "browser-speech-fallback",
       transcription: hasKey ? "gemini-primary" : hasWorkersAI ? "cloudflare-whisper" : "not-configured",
@@ -90,8 +98,8 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
       supabaseUrlValid,
     },
     warnings: [
-      ...(!hasKey ? ["GEMINI_API_KEY is missing: Gemini-specific image editing, cloud TTS, video generation, and Website Builder are unavailable."] : []),
-      ...(!hasWorkersAI ? ["Cloudflare AI binding is missing: Workers AI chat and Whisper transcription are unavailable."] : []),
+      ...(!hasKey ? ["GEMINI_API_KEY is missing: Gemini primary generation, cloud TTS, video generation, and Website Builder are unavailable (image editing falls back to Workers AI / img2img)."] : []),
+      ...(!hasWorkersAI ? ["Cloudflare AI binding is missing: Workers AI chat, image editing, and Whisper transcription are unavailable."] : []),
       ...(!env?.GOOGLE_CLIENT_ID && !env?.VITE_GOOGLE_CLIENT_ID ? ["Google Client ID is missing: Google sign-in and authenticated media endpoints are unavailable."] : []),
       ...(supabaseStatus !== "configured" ? ["Supabase server credentials are incomplete: authenticated cloud profile/workspace sync is unavailable."] : []),
     ],

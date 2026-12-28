@@ -5,8 +5,14 @@ import {
   type ExecuteImageRequestBody,
 } from "./_shared/imageRoute.ts";
 
+import { type WorkersAIBindingLike } from "./_shared/geminiImage.ts";
+
 interface Env extends OmniGoogleAuthEnv {
+  AI?: WorkersAIBindingLike;
   GEMINI_API_KEY?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_API_TOKEN?: string;
+  AI_HORDE_API_KEY?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
 }
@@ -81,6 +87,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     userId,
     apiKey: env?.GEMINI_API_KEY?.trim() || "",
     env,
+    ai: env?.AI,
     body,
   });
 

@@ -12,15 +12,32 @@ export const PUBLIC_IMAGE_MODELS = [
 export const IMAGE_FALLBACK_PROVIDER = "pollinations" as const;
 export const IMAGE_FALLBACK_MODELS = ["flux", "turbo", "flux"] as const;
 
+export const WORKERS_AI_IMAGE_EDIT_MODELS = [
+  "@cf/black-forest-labs/flux-2-klein-4b",
+  "@cf/black-forest-labs/flux-2-dev",
+  "@cf/runwayml/stable-diffusion-v1-5-img2img",
+] as const;
+
+export const IMAGE_EDIT_FALLBACK_MODELS = [
+  ...WORKERS_AI_IMAGE_EDIT_MODELS,
+  "aihorde-img2img",
+] as const;
+
 // Photo uploads + multimodal image editing routinely take 8-22s on Gemini.
 // A 5s timeout caused premature failures before the model could finish editing.
 export const GEMINI_IMAGE_TIMEOUT_MS = 22_000;
 export const GEMINI_IMAGE_TOTAL_BUDGET_MS = 52_000;
 export const FALLBACK_IMAGE_TIMEOUT_MS = 12_000;
+export const WORKERS_AI_IMAGE_TIMEOUT_MS = 28_000;
+export const AIHORDE_IMAGE_TIMEOUT_MS = 38_000;
 const MIN_FALLBACK_IMAGE_BYTES = 32;
 const MAX_FALLBACK_IMAGE_BYTES = 12 * 1024 * 1024;
 const MAX_FALLBACK_PROMPT_CHARS = 780;
 const MAX_SIMPLIFIED_PROMPT_CHARS = 380;
+
+export interface WorkersAIBindingLike {
+  run(model: string, input: unknown): Promise<unknown>;
+}
 
 export interface GeminiImageResult {
   ok: true;
@@ -28,7 +45,7 @@ export interface GeminiImageResult {
   mimeType: string;
   model: string;
   fallbackUsed?: boolean;
-  provider?: "gemini" | "pollinations";
+  provider?: "gemini" | "pollinations" | "workers-ai" | "aihorde";
   width?: number;
   height?: number;
   attempts?: number;
@@ -40,6 +57,7 @@ export interface GeminiImageFailure {
   rawText: string;
   retryAfterHeader: string | null;
   quotaHit: boolean;
+  freeTierZeroQuota?: boolean;
   attempts?: number;
 }
 export type GeminiImageOutcome = GeminiImageResult | GeminiImageFailure;
@@ -68,6 +86,16 @@ export function getImageDimensionsForAspectRatio(aspectRatio: string): { width: 
     default:
       return { width: 1024, height: 1024 };
   }
+}
+
+export function getWorkersAiDimensions(aspectRatio: string, maxSide = 768): { width: number; height: number } {
+  const target = getImageDimensionsForAspectRatio(aspectRatio);
+  const scale = maxSide / Math.max(target.width, target.height);
+  const snap64 = (n: number) => Math.max(512, Math.min(1024, Math.round((n * scale) / 64) * 64));
+  return {
+    width: snap64(target.width),
+    height: snap64(target.height),
+  };
 }
 
 const DEFAULT_SLEEP = (ms: number): Promise<void> =>
@@ -102,6 +130,21 @@ export function extractPromptTextFromParts(parts: unknown[]): string {
   return clean.slice(0, MAX_FALLBACK_PROMPT_CHARS);
 }
 
+function extractFirstInlineImageFromParts(parts: unknown[]): { mimeType: string; data: string } | null {
+  for (const value of parts) {
+    if (!value || typeof value !== "object") continue;
+    const part = value as Record<string, unknown>;
+    const inline = part.inlineData as { mimeType?: string; data?: string } | undefined;
+    if (inline && typeof inline.data === "string" && inline.data.trim()) {
+      return {
+        mimeType: (inline.mimeType || "image/jpeg").trim().toLowerCase(),
+        data: inline.data.replace(/\s+/g, ""),
+      };
+    }
+  }
+  return null;
+}
+
 function buildSimplifiedEditPrompt(parts: unknown[], isEdit: boolean): string {
   const clean = extractPromptTextFromParts(parts)
     .replace(/\b(?:Photorealistic|DSLR|strictly\s+no\s+cartoon)[^.]*\./gi, " ")
@@ -113,15 +156,7 @@ function buildSimplifiedEditPrompt(parts: unknown[], isEdit: boolean): string {
 }
 
 function hasInlineImagePart(parts: unknown[]): boolean {
-  for (const value of parts) {
-    if (!value || typeof value !== "object") continue;
-    const part = value as Record<string, unknown>;
-    const inline = part.inlineData as { data?: string } | undefined;
-    if (inline && typeof inline.data === "string" && inline.data.length > 0) {
-      return true;
-    }
-  }
-  return false;
+  return Boolean(extractFirstInlineImageFromParts(parts));
 }
 
 export function detectImageMimeFromBytes(bytes: Uint8Array): string | null {
@@ -183,6 +218,19 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64");
 }
 
+function base64ToBytes(base64: string): Uint8Array {
+  const cleaned = base64.replace(/\s+/g, "");
+  if (typeof atob === "function") {
+    const binary = atob(cleaned);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+  return new Uint8Array(Buffer.from(cleaned, "base64"));
+}
+
 function isDisallowedImageContentType(contentType: string): boolean {
   const ct = (contentType || "").toLowerCase().split(";")[0].trim();
   if (!ct) return false;
@@ -198,6 +246,12 @@ function isValidBase64ImagePayload(data: string, mimeType: string): boolean {
   const normalizedMime = (mimeType || "image/png").toLowerCase().split(";")[0].trim();
   if (normalizedMime === "image/svg+xml") return false;
   return normalizedMime.startsWith("image/");
+}
+
+export function isFreeTierZeroQuota429(status: number, errorStatus: string, rawText: string): boolean {
+  if (status !== 429) return false;
+  const combined = `${errorStatus} ${rawText}`;
+  return /limit:\s*0\b|on\s+free\s+tier|upgrade\s+your\s+tier/i.test(combined);
 }
 
 function getImageFromInteraction(data: unknown): { data: string; mimeType: string } | null {
@@ -263,6 +317,7 @@ function toInteractionInput(
 }
 
 function classifyHttpStatus(status: number, errorStatus: string): string {
+  if (errorStatus === "FREE_TIER_ZERO_QUOTA") return "free_tier_zero_quota";
   if (status === 429) return "429";
   if (status === 504 || errorStatus === "IMAGE_GENERATION_TIMEOUT") return "timeout";
   if (status === 0) return "network";
@@ -279,10 +334,6 @@ function isTransientHttpStatus(status: number): boolean {
     status === 409 ||
     status === 425 ||
     status === 429 ||
-    status === 500 ||
-    status === 502 ||
-    status === 503 ||
-    status === 504 ||
     status >= 500
   );
 }
@@ -386,7 +437,13 @@ export async function generateGeminiImage(
   let lastErrorStatus = "NO_IMAGE_OUTPUT";
   let lastRawText = "";
   let lastRetryAfterHeader: string | null = null;
-  let quotaFailure: { status: number; errorStatus: string; rawText: string; retryAfterHeader: string | null } | null = null;
+  let quotaFailure: {
+    status: number;
+    errorStatus: string;
+    rawText: string;
+    retryAfterHeader: string | null;
+    freeTierZeroQuota: boolean;
+  } | null = null;
 
   const waitWithBudget = async (retryIdx: number): Promise<boolean> => {
     const remaining = totalBudgetMs - (Date.now() - startedAt);
@@ -414,6 +471,7 @@ export async function generateGeminiImage(
         rawText: string;
         retryAfterHeader: string | null;
         quotaError: boolean;
+        freeTierZeroQuota: boolean;
         transient: boolean;
       }
   > => {
@@ -449,11 +507,13 @@ export async function generateGeminiImage(
         const retryAfterHeader = response.headers.get("retry-after");
         let parsedErrorStatus = `HTTP_${response.status}`;
         try {
-          const parsed = JSON.parse(rawText) as { error?: { status?: string; message?: string } };
-          parsedErrorStatus = parsed.error?.status || parsed.error?.message || `HTTP_${response.status}`;
+          const parsed = JSON.parse(rawText) as { error?: { status?: string; message?: string; code?: string } };
+          parsedErrorStatus =
+            parsed.error?.status || parsed.error?.code || parsed.error?.message || `HTTP_${response.status}`;
         } catch {
           parsedErrorStatus = `HTTP_${response.status}`;
         }
+        const freeTierZero = isFreeTierZeroQuota429(response.status, parsedErrorStatus, rawText);
         const quotaError =
           response.status === 429 ||
           /resource_exhausted|rate.?limit|quota|too many requests|limit exceeded/i.test(
@@ -463,8 +523,11 @@ export async function generateGeminiImage(
           stage: "gemini_interactions",
           attempt: totalAttempts,
           model,
-          statusClass: classifyHttpStatus(response.status, parsedErrorStatus),
-          errorStatus: parsedErrorStatus,
+          statusClass: classifyHttpStatus(
+            response.status,
+            freeTierZero ? "FREE_TIER_ZERO_QUOTA" : parsedErrorStatus
+          ),
+          errorStatus: freeTierZero ? "FREE_TIER_ZERO_QUOTA" : parsedErrorStatus.slice(0, 120),
           durationMs,
           isEdit,
           fallbackStep,
@@ -472,11 +535,12 @@ export async function generateGeminiImage(
         return {
           ok: false,
           status: response.status,
-          errorStatus: parsedErrorStatus,
+          errorStatus: freeTierZero ? "FREE_TIER_ZERO_QUOTA" : parsedErrorStatus,
           rawText,
           retryAfterHeader,
           quotaError,
-          transient: isTransientHttpStatus(response.status) || quotaError,
+          freeTierZeroQuota: freeTierZero,
+          transient: !freeTierZero && (isTransientHttpStatus(response.status) || quotaError),
         };
       }
 
@@ -501,6 +565,7 @@ export async function generateGeminiImage(
           rawText: rawText.slice(0, 300),
           retryAfterHeader: null,
           quotaError: false,
+          freeTierZeroQuota: false,
           transient: true,
         };
       }
@@ -548,6 +613,7 @@ export async function generateGeminiImage(
         rawText: rawText.slice(0, 300),
         retryAfterHeader: null,
         quotaError: false,
+        freeTierZeroQuota: false,
         transient: true,
       };
     } catch (error) {
@@ -576,6 +642,7 @@ export async function generateGeminiImage(
         rawText: error instanceof Error ? error.message : String(error),
         retryAfterHeader: null,
         quotaError: false,
+        freeTierZeroQuota: false,
         transient: true,
       };
     }
@@ -608,7 +675,14 @@ export async function generateGeminiImage(
         errorStatus: attemptRes.errorStatus,
         rawText: attemptRes.rawText,
         retryAfterHeader: attemptRes.retryAfterHeader,
+        freeTierZeroQuota: attemptRes.freeTierZeroQuota,
       };
+    }
+
+    // Fast-fail out of Gemini when the API key has Free Tier limit: 0 so
+    // fallback edit/generation engines execute immediately without burning time.
+    if (attemptRes.freeTierZeroQuota) {
+      break;
     }
 
     // Fallback 1: If optional parameters (mime_type / aspect_ratio) were rejected (400/422),
@@ -694,7 +768,9 @@ export async function generateGeminiImage(
             errorStatus: transientRetry.errorStatus,
             rawText: transientRetry.rawText,
             retryAfterHeader: transientRetry.retryAfterHeader,
+            freeTierZeroQuota: transientRetry.freeTierZeroQuota,
           };
+          if (transientRetry.freeTierZeroQuota) break;
         }
       }
     }
@@ -708,6 +784,7 @@ export async function generateGeminiImage(
       rawText: quotaFailure.rawText,
       retryAfterHeader: quotaFailure.retryAfterHeader,
       quotaHit: true,
+      freeTierZeroQuota: quotaFailure.freeTierZeroQuota,
       attempts: totalAttempts,
     };
   }
@@ -719,8 +796,784 @@ export async function generateGeminiImage(
     rawText: lastRawText,
     retryAfterHeader: lastRetryAfterHeader,
     quotaHit: false,
+    freeTierZeroQuota: false,
     attempts: totalAttempts,
   };
+}
+
+/**
+ * Uses free-tier Gemini Vision (text output only) as a quick best-effort helper
+ * to convert a raw edit instruction + source photo into a concise scene prompt
+ * for diffusion img2img fallbacks so subject details stay faithful.
+ */
+async function buildVisionGuidedDiffusionPrompt(
+  apiKey: string,
+  sourceImage: { mimeType: string; data: string },
+  userPrompt: string,
+  fetchFn: typeof fetch
+): Promise<string> {
+  const cleanUser = (userPrompt || "").replace(/\s+/g, " ").trim().slice(0, 320);
+  if (!apiKey || !cleanUser) return cleanUser;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3_500);
+  try {
+    const resp = await fetchFn(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: sourceImage.mimeType,
+                    data: sourceImage.data,
+                  },
+                },
+                {
+                  text:
+                    "Write one concise comma-separated photographic diffusion prompt (max 45 words, no quotes or preamble) describing the subject from this image (preserve exact face, skin tone, hair, expression, pose, and outfit) with this edit applied: " +
+                    cleanUser,
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            maxOutputTokens: 120,
+            temperature: 0.2,
+          },
+        }),
+      }
+    );
+    if (!resp.ok) return cleanUser;
+    const data = (await resp.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = (data.candidates?.[0]?.content?.parts || [])
+      .map((p) => (typeof p.text === "string" ? p.text : ""))
+      .join(" ")
+      .replace(/["`]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return text && text.length >= 12 ? text.slice(0, 360) : cleanUser;
+  } catch {
+    return cleanUser;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function normalizeWorkerOutputToImageResult(
+  rawOutput: unknown,
+  model: string,
+  sourceBase64Clean: string,
+  dimensions: { width: number; height: number }
+): Promise<GeminiImageResult | null> {
+  if (!rawOutput) return null;
+
+  let bytes: Uint8Array | null = null;
+  let declaredMime = "";
+
+  if (typeof rawOutput === "object" && !(rawOutput instanceof Uint8Array) && !(rawOutput instanceof ArrayBuffer)) {
+    const obj = rawOutput as {
+      image?: unknown;
+      result?: { image?: unknown };
+      getReader?: unknown;
+      arrayBuffer?: () => Promise<ArrayBuffer>;
+    };
+    const candidateB64 =
+      typeof obj.image === "string"
+        ? obj.image
+        : typeof obj.result?.image === "string"
+        ? obj.result.image
+        : null;
+    if (candidateB64) {
+      const stripped = candidateB64.replace(/^data:image\/[^;]+;base64,/i, "").replace(/\s+/g, "");
+      if (stripped && isValidBase64ImagePayload(stripped, "image/png")) {
+        bytes = base64ToBytes(stripped);
+      }
+    } else if (typeof obj.getReader === "function") {
+      const ab = await new Response(rawOutput as ReadableStream).arrayBuffer();
+      bytes = new Uint8Array(ab);
+    } else if (typeof obj.arrayBuffer === "function") {
+      const ab = await obj.arrayBuffer();
+      bytes = new Uint8Array(ab);
+    }
+  } else if (rawOutput instanceof Uint8Array) {
+    bytes = rawOutput;
+  } else if (rawOutput instanceof ArrayBuffer) {
+    bytes = new Uint8Array(rawOutput);
+  }
+
+  if (!bytes || bytes.byteLength < MIN_FALLBACK_IMAGE_BYTES || bytes.byteLength > MAX_FALLBACK_IMAGE_BYTES) {
+    return null;
+  }
+
+  const detectedMime = detectImageMimeFromBytes(bytes) || declaredMime;
+  if (!detectedMime) return null;
+
+  const base64 = bytesToBase64(bytes);
+  if (sourceBase64Clean && base64 === sourceBase64Clean) {
+    return null;
+  }
+
+  return {
+    ok: true,
+    dataUrl: `data:${detectedMime};base64,${base64}`,
+    mimeType: detectedMime,
+    model,
+    fallbackUsed: true,
+    provider: "workers-ai",
+    width: dimensions.width,
+    height: dimensions.height,
+  };
+}
+
+async function runCloudflareModel(
+  model: string,
+  inputPayload: unknown,
+  isMultipartForm: FormData | null,
+  options: {
+    ai?: WorkersAIBindingLike;
+    cloudflareAccountId?: string;
+    cloudflareApiToken?: string;
+    fetchFn: typeof fetch;
+    timeoutMs: number;
+  }
+): Promise<unknown> {
+  if (options.ai) {
+    if (isMultipartForm) {
+      const formResponse = new Response(isMultipartForm);
+      const contentType = formResponse.headers.get("content-type") || "multipart/form-data";
+      return options.ai.run(model, {
+        multipart: {
+          body: formResponse.body,
+          contentType,
+        },
+      });
+    }
+    return options.ai.run(model, inputPayload);
+  }
+
+  if (options.cloudflareAccountId && options.cloudflareApiToken) {
+    const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+      options.cloudflareAccountId
+    )}/ai/run/${model}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), options.timeoutMs);
+    try {
+      const resp = await options.fetchFn(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${options.cloudflareApiToken}`,
+          ...(isMultipartForm ? {} : { "Content-Type": "application/json" }),
+        },
+        signal: controller.signal,
+        body: isMultipartForm ? isMultipartForm : JSON.stringify(inputPayload),
+      });
+      if (!resp.ok) {
+        throw new Error(`CF_AI_HTTP_${resp.status}`);
+      }
+      const ct = (resp.headers.get("content-type") || "").toLowerCase();
+      if (ct.includes("application/json")) {
+        return resp.json();
+      }
+      return new Uint8Array(await resp.arrayBuffer());
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  throw new Error("WORKERS_AI_NOT_CONFIGURED");
+}
+
+export async function generateWorkersAiImageEdit(
+  sourceImage: { mimeType: string; data: string },
+  instructionPrompt: string,
+  diffusionPromptOrFn: string | (() => Promise<string>),
+  aspectRatio: string,
+  options: {
+    ai?: WorkersAIBindingLike;
+    cloudflareAccountId?: string;
+    cloudflareApiToken?: string;
+    fetchFn?: typeof fetch;
+    timeoutMs?: number;
+    editMode?: string;
+    onProgress?: (statusText: string) => void;
+  }
+): Promise<GeminiImageOutcome> {
+  const hasBinding = Boolean(options.ai);
+  const hasRest = Boolean(options.cloudflareAccountId && options.cloudflareApiToken);
+  if (!hasBinding && !hasRest) {
+    return {
+      ok: false,
+      status: 503,
+      errorStatus: "WORKERS_AI_NOT_CONFIGURED",
+      rawText: "",
+      retryAfterHeader: null,
+      quotaHit: false,
+    };
+  }
+
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? WORKERS_AI_IMAGE_TIMEOUT_MS;
+  const rawBytes = base64ToBytes(sourceImage.data);
+  const fluxDims = getWorkersAiDimensions(aspectRatio, 768);
+  const sdDims = getWorkersAiDimensions(aspectRatio, 640);
+  const strength = options.editMode === "beautify" ? 0.42 : 0.58;
+  const cleanEditPrompt = instructionPrompt.replace(/\s+/g, " ").trim().slice(0, 460);
+  const ext = sourceImage.mimeType.includes("png")
+    ? "png"
+    : sourceImage.mimeType.includes("webp")
+    ? "webp"
+    : "jpg";
+
+  let lastErrorStatus = "WORKERS_AI_EDIT_FAILED";
+  let lastRawText = "";
+  let attemptCount = 0;
+
+  for (const model of WORKERS_AI_IMAGE_EDIT_MODELS) {
+    attemptCount += 1;
+    const t0 = Date.now();
+    options.onProgress?.("Still working on your edit…");
+
+    try {
+      if (model.includes("flux-2-")) {
+        const form = new FormData();
+        form.append("prompt", cleanEditPrompt);
+        const blobBytes = new Uint8Array(rawBytes.byteLength);
+        blobBytes.set(rawBytes);
+        form.append("input_image_0", new Blob([blobBytes], { type: sourceImage.mimeType }), `input.${ext}`);
+        form.append("width", String(fluxDims.width));
+        form.append("height", String(fluxDims.height));
+        if (model.includes("flux-2-dev")) {
+          form.append("steps", "18");
+        }
+        const rawOut = await runCloudflareModel(model, null, form, {
+          ai: options.ai,
+          cloudflareAccountId: options.cloudflareAccountId,
+          cloudflareApiToken: options.cloudflareApiToken,
+          fetchFn,
+          timeoutMs,
+        });
+        const normalized = await normalizeWorkerOutputToImageResult(
+          rawOut,
+          model,
+          sourceImage.data,
+          fluxDims
+        );
+        if (normalized) {
+          logImageDiagnostic({
+            stage: "workers_ai_edit",
+            attempt: attemptCount,
+            model,
+            statusClass: "ok",
+            durationMs: Date.now() - t0,
+            isEdit: true,
+          });
+          normalized.attempts = attemptCount;
+          return normalized;
+        }
+        lastErrorStatus = "WORKERS_AI_EMPTY_OUTPUT";
+        logImageDiagnostic({
+          stage: "workers_ai_edit",
+          attempt: attemptCount,
+          model,
+          statusClass: "empty",
+          errorStatus: lastErrorStatus,
+          durationMs: Date.now() - t0,
+          isEdit: true,
+        });
+      } else {
+        // @cf/runwayml/stable-diffusion-v1-5-img2img
+        const resolvedDiffusion =
+          typeof diffusionPromptOrFn === "function"
+            ? await diffusionPromptOrFn()
+            : diffusionPromptOrFn;
+        const scenePrompt = (resolvedDiffusion || cleanEditPrompt).slice(0, 420);
+        let rawOut: unknown;
+        try {
+          rawOut = await runCloudflareModel(
+            model,
+            {
+              prompt: scenePrompt,
+              image_b64: sourceImage.data,
+              width: sdDims.width,
+              height: sdDims.height,
+              strength,
+              guidance: 7.5,
+              num_steps: 20,
+            },
+            null,
+            {
+              ai: options.ai,
+              cloudflareAccountId: options.cloudflareAccountId,
+              cloudflareApiToken: options.cloudflareApiToken,
+              fetchFn,
+              timeoutMs,
+            }
+          );
+        } catch (firstErr) {
+          const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+          if (/400|schema|image|input/i.test(msg)) {
+            rawOut = await runCloudflareModel(
+              model,
+              {
+                prompt: scenePrompt,
+                image: Array.from(rawBytes),
+                width: sdDims.width,
+                height: sdDims.height,
+                strength,
+                guidance: 7.5,
+                num_steps: 20,
+              },
+              null,
+              {
+                ai: options.ai,
+                cloudflareAccountId: options.cloudflareAccountId,
+                cloudflareApiToken: options.cloudflareApiToken,
+                fetchFn,
+                timeoutMs,
+              }
+            );
+          } else {
+            throw firstErr;
+          }
+        }
+        const normalized = await normalizeWorkerOutputToImageResult(
+          rawOut,
+          model,
+          sourceImage.data,
+          sdDims
+        );
+        if (normalized) {
+          logImageDiagnostic({
+            stage: "workers_ai_edit",
+            attempt: attemptCount,
+            model,
+            statusClass: "ok",
+            durationMs: Date.now() - t0,
+            isEdit: true,
+          });
+          normalized.attempts = attemptCount;
+          return normalized;
+        }
+        lastErrorStatus = "WORKERS_AI_EMPTY_OUTPUT";
+        logImageDiagnostic({
+          stage: "workers_ai_edit",
+          attempt: attemptCount,
+          model,
+          statusClass: "empty",
+          errorStatus: lastErrorStatus,
+          durationMs: Date.now() - t0,
+          isEdit: true,
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastErrorStatus = "WORKERS_AI_ERROR";
+      lastRawText = msg.slice(0, 240);
+      logImageDiagnostic({
+        stage: "workers_ai_edit",
+        attempt: attemptCount,
+        model,
+        statusClass: "5xx",
+        errorStatus: lastRawText.slice(0, 80) || lastErrorStatus,
+        durationMs: Date.now() - t0,
+        isEdit: true,
+      });
+    }
+  }
+
+  return {
+    ok: false,
+    status: 502,
+    errorStatus: lastErrorStatus,
+    rawText: lastRawText,
+    retryAfterHeader: null,
+    quotaHit: false,
+    attempts: attemptCount,
+  };
+}
+
+function isAllowedHordeAssetUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host.endsWith(".r2.cloudflarestorage.com") ||
+      host.endsWith(".aihorde.net") ||
+      host === "aihorde.net" ||
+      host.endsWith(".stablehorde.net") ||
+      host === "stablehorde.net"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function runAiHordeImageEdit(
+  sourceImage: { mimeType: string; data: string },
+  diffusionPrompt: string,
+  aspectRatio: string,
+  options?: {
+    fetchFn?: typeof fetch;
+    sleepFn?: (ms: number) => Promise<void>;
+    timeoutMs?: number;
+    apiKey?: string;
+    editMode?: string;
+    onProgress?: (statusText: string) => void;
+  }
+): Promise<GeminiImageOutcome> {
+  const fetchFn = options?.fetchFn ?? fetch;
+  const sleepFn = options?.sleepFn ?? DEFAULT_SLEEP;
+  const timeoutMs = options?.timeoutMs ?? AIHORDE_IMAGE_TIMEOUT_MS;
+  const startedAt = Date.now();
+  const dims = getWorkersAiDimensions(aspectRatio, 512);
+  const strength = options?.editMode === "beautify" ? 0.38 : 0.54;
+  const hordeApiKey = (options?.apiKey || "").trim() || "0000000000";
+  const prompt = (diffusionPrompt || "").replace(/\s+/g, " ").trim().slice(0, 420);
+
+  options?.onProgress?.("Still working on your edit…");
+
+  let jobId = "";
+  try {
+    const submitController = new AbortController();
+    const submitTimeout = setTimeout(() => submitController.abort(), Math.min(8_000, timeoutMs));
+    const submitResp = await fetchFn("https://aihorde.net/api/v2/generate/async", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: hordeApiKey,
+        "Client-Agent": "OmniStudio:1.0:https://omni-98f.pages.dev",
+      },
+      signal: submitController.signal,
+      body: JSON.stringify({
+        prompt,
+        source_image: sourceImage.data,
+        source_processing: "img2img",
+        params: {
+          width: dims.width,
+          height: dims.height,
+          steps: 14,
+          denoising_strength: strength,
+          cfg_scale: 7,
+          n: 1,
+        },
+        models: [
+          "Deliberate",
+          "ICBINP - I Can't Believe It's Not Photography",
+          "Lyriel",
+          "AbsoluteReality",
+          "Dreamshaper",
+          "stable_diffusion",
+        ],
+        r2: true,
+      }),
+    }).finally(() => clearTimeout(submitTimeout));
+
+    if (!submitResp.ok) {
+      const raw = (await submitResp.text().catch(() => "")).slice(0, 200);
+      logImageDiagnostic({
+        stage: "aihorde_img2img",
+        attempt: 1,
+        model: "aihorde-img2img",
+        statusClass: classifyHttpStatus(submitResp.status, `HORDE_${submitResp.status}`),
+        errorStatus: `HORDE_SUBMIT_${submitResp.status}`,
+        durationMs: Date.now() - startedAt,
+        isEdit: true,
+      });
+      return {
+        ok: false,
+        status: submitResp.status,
+        errorStatus: `HORDE_SUBMIT_${submitResp.status}`,
+        rawText: raw,
+        retryAfterHeader: null,
+        quotaHit: submitResp.status === 429,
+      };
+    }
+
+    const submitJson = (await submitResp.json()) as { id?: string };
+    jobId = typeof submitJson?.id === "string" ? submitJson.id.trim() : "";
+    if (!jobId) {
+      return {
+        ok: false,
+        status: 502,
+        errorStatus: "HORDE_NO_JOB_ID",
+        rawText: "",
+        retryAfterHeader: null,
+        quotaHit: false,
+      };
+    }
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === "AbortError";
+    logImageDiagnostic({
+      stage: "aihorde_img2img",
+      attempt: 1,
+      model: "aihorde-img2img",
+      statusClass: isAbort ? "timeout" : "network",
+      errorStatus: isAbort ? "HORDE_SUBMIT_TIMEOUT" : "HORDE_NETWORK_ERROR",
+      durationMs: Date.now() - startedAt,
+      isEdit: true,
+    });
+    return {
+      ok: false,
+      status: isAbort ? 504 : 0,
+      errorStatus: isAbort ? "HORDE_SUBMIT_TIMEOUT" : "HORDE_NETWORK_ERROR",
+      rawText: err instanceof Error ? err.message : String(err),
+      retryAfterHeader: null,
+      quotaHit: false,
+    };
+  }
+
+  let done = false;
+  for (let poll = 0; poll < 18; poll++) {
+    const remaining = timeoutMs - (Date.now() - startedAt);
+    if (remaining <= 1_500) break;
+    await sleepFn(Math.min(2_000, Math.max(250, remaining - 1_200)));
+
+    try {
+      const checkResp = await fetchFn(
+        `https://aihorde.net/api/v2/generate/check/${encodeURIComponent(jobId)}`,
+        {
+          headers: { "Client-Agent": "OmniStudio:1.0:https://omni-98f.pages.dev" },
+        }
+      );
+      if (!checkResp.ok) continue;
+      const checkJson = (await checkResp.json()) as {
+        done?: boolean;
+        faulted?: boolean;
+        is_possible?: boolean;
+        wait_time?: number;
+        queue_position?: number;
+        processing?: number;
+      };
+      if (checkJson.faulted || checkJson.is_possible === false) {
+        logImageDiagnostic({
+          stage: "aihorde_img2img",
+          attempt: poll + 1,
+          model: "aihorde-img2img",
+          statusClass: "5xx",
+          errorStatus: "HORDE_JOB_FAULTED",
+          durationMs: Date.now() - startedAt,
+          isEdit: true,
+        });
+        return {
+          ok: false,
+          status: 502,
+          errorStatus: "HORDE_JOB_FAULTED",
+          rawText: "",
+          retryAfterHeader: null,
+          quotaHit: false,
+        };
+      }
+      if (checkJson.done) {
+        done = true;
+        break;
+      }
+      if (
+        poll >= 1 &&
+        (checkJson.processing || 0) === 0 &&
+        (checkJson.wait_time || 0) > 120 &&
+        (checkJson.queue_position || 0) > 40
+      ) {
+        logImageDiagnostic({
+          stage: "aihorde_img2img",
+          attempt: poll + 1,
+          model: "aihorde-img2img",
+          statusClass: "rate_limited",
+          errorStatus: "HORDE_QUEUE_BACKED_UP",
+          durationMs: Date.now() - startedAt,
+          isEdit: true,
+        });
+        return {
+          ok: false,
+          status: 503,
+          errorStatus: "HORDE_QUEUE_BACKED_UP",
+          rawText: "",
+          retryAfterHeader: null,
+          quotaHit: false,
+        };
+      }
+    } catch {
+      // Transient poll error; keep polling within budget.
+    }
+  }
+
+  if (!done) {
+    logImageDiagnostic({
+      stage: "aihorde_img2img",
+      attempt: 1,
+      model: "aihorde-img2img",
+      statusClass: "timeout",
+      errorStatus: "HORDE_POLL_TIMEOUT",
+      durationMs: Date.now() - startedAt,
+      isEdit: true,
+    });
+    return {
+      ok: false,
+      status: 504,
+      errorStatus: "HORDE_POLL_TIMEOUT",
+      rawText: "",
+      retryAfterHeader: null,
+      quotaHit: false,
+    };
+  }
+
+  try {
+    const statusResp = await fetchFn(
+      `https://aihorde.net/api/v2/generate/status/${encodeURIComponent(jobId)}`,
+      {
+        headers: { "Client-Agent": "OmniStudio:1.0:https://omni-98f.pages.dev" },
+      }
+    );
+    if (!statusResp.ok) {
+      return {
+        ok: false,
+        status: statusResp.status,
+        errorStatus: `HORDE_STATUS_${statusResp.status}`,
+        rawText: "",
+        retryAfterHeader: null,
+        quotaHit: false,
+      };
+    }
+    const statusJson = (await statusResp.json()) as {
+      generations?: Array<{ img?: string; model?: string }>;
+    };
+    const gen = statusJson.generations?.[0];
+    const imgRef = typeof gen?.img === "string" ? gen.img.trim() : "";
+    const genModel = typeof gen?.model === "string" && gen.model ? gen.model : "aihorde-img2img";
+    if (!imgRef) {
+      return {
+        ok: false,
+        status: 502,
+        errorStatus: "HORDE_EMPTY_IMAGE",
+        rawText: "",
+        retryAfterHeader: null,
+        quotaHit: false,
+      };
+    }
+
+    let bytes: Uint8Array;
+    if (imgRef.startsWith("https://")) {
+      if (!isAllowedHordeAssetUrl(imgRef)) {
+        return {
+          ok: false,
+          status: 502,
+          errorStatus: "HORDE_DISALLOWED_HOST",
+          rawText: "",
+          retryAfterHeader: null,
+          quotaHit: false,
+        };
+      }
+      const assetResp = await fetchFn(imgRef);
+      if (!assetResp.ok) {
+        return {
+          ok: false,
+          status: 502,
+          errorStatus: `HORDE_ASSET_HTTP_${assetResp.status}`,
+          rawText: "",
+          retryAfterHeader: null,
+          quotaHit: false,
+        };
+      }
+      const contentType = assetResp.headers.get("content-type") || "";
+      if (isDisallowedImageContentType(contentType)) {
+        return {
+          ok: false,
+          status: 502,
+          errorStatus: "HORDE_INVALID_CONTENT_TYPE",
+          rawText: contentType,
+          retryAfterHeader: null,
+          quotaHit: false,
+        };
+      }
+      bytes = new Uint8Array(await assetResp.arrayBuffer());
+    } else if (/^[A-Za-z0-9+/=_-]+$/.test(imgRef)) {
+      bytes = base64ToBytes(imgRef);
+    } else {
+      return {
+        ok: false,
+        status: 502,
+        errorStatus: "HORDE_UNEXPECTED_IMAGE_REF",
+        rawText: "",
+        retryAfterHeader: null,
+        quotaHit: false,
+      };
+    }
+
+    if (bytes.byteLength < MIN_FALLBACK_IMAGE_BYTES || bytes.byteLength > MAX_FALLBACK_IMAGE_BYTES) {
+      return {
+        ok: false,
+        status: 502,
+        errorStatus: "HORDE_INVALID_BYTE_LENGTH",
+        rawText: `bytes=${bytes.byteLength}`,
+        retryAfterHeader: null,
+        quotaHit: false,
+      };
+    }
+
+    const detectedMime = detectImageMimeFromBytes(bytes);
+    if (!detectedMime) {
+      return {
+        ok: false,
+        status: 502,
+        errorStatus: "HORDE_INVALID_IMAGE_BYTES",
+        rawText: "",
+        retryAfterHeader: null,
+        quotaHit: false,
+      };
+    }
+
+    const base64 = bytesToBase64(bytes);
+    if (base64 === sourceImage.data) {
+      return {
+        ok: false,
+        status: 502,
+        errorStatus: "HORDE_UNCHANGED_IMAGE",
+        rawText: "",
+        retryAfterHeader: null,
+        quotaHit: false,
+      };
+    }
+
+    logImageDiagnostic({
+      stage: "aihorde_img2img",
+      attempt: 1,
+      model: genModel,
+      statusClass: "ok",
+      durationMs: Date.now() - startedAt,
+      isEdit: true,
+    });
+
+    return {
+      ok: true,
+      dataUrl: `data:${detectedMime};base64,${base64}`,
+      mimeType: detectedMime,
+      model: genModel,
+      fallbackUsed: true,
+      provider: "aihorde",
+      width: dims.width,
+      height: dims.height,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      errorStatus: "HORDE_FETCH_ERROR",
+      rawText: err instanceof Error ? err.message : String(err),
+      retryAfterHeader: null,
+      quotaHit: false,
+    };
+  }
 }
 
 export async function generateFallbackImage(
@@ -755,7 +1608,7 @@ export async function generateFallbackImage(
       ok: false,
       status: 503,
       errorStatus: "GEMINI_REQUIRED_FOR_IMAGE_EDIT",
-      rawText: "Image editing requires the primary multimodal image model.",
+      rawText: "Image editing requires a true image-input edit model.",
       retryAfterHeader: null,
       quotaHit: false,
     };
@@ -904,11 +1757,18 @@ export async function generateOmniImage(
     onProgress?: (statusText: string) => void;
     seedGenerator?: (attempt: number) => number;
     isEdit?: boolean;
+    editMode?: string;
+    ai?: WorkersAIBindingLike;
+    cloudflareAccountId?: string;
+    cloudflareApiToken?: string;
+    aiHordeApiKey?: string;
+    enablePublicImg2ImgFallback?: boolean;
   },
 ): Promise<GeminiImageOutcome> {
   const fetchFn = options?.fetchFn ?? fetch;
   const trimmedKey = (apiKey || "").trim();
-  const isEdit = options?.isEdit ?? hasInlineImagePart(parts);
+  const sourceImage = extractFirstInlineImageFromParts(parts);
+  const isEdit = options?.isEdit ?? Boolean(sourceImage);
 
   let geminiFailure: GeminiImageFailure | null = null;
   if (trimmedKey) {
@@ -925,13 +1785,13 @@ export async function generateOmniImage(
       return geminiResult;
     }
     geminiFailure = geminiResult;
-    if (!isEdit) {
-      console.warn("[omni/image] Gemini image failed; trying fallback provider", {
-        status: geminiResult.status,
-        errorStatus: geminiResult.errorStatus,
-        attempts: geminiResult.attempts,
-      });
-    }
+    console.warn("[omni/image] Gemini image failed; trying fallback provider", {
+      isEdit,
+      status: geminiResult.status,
+      errorStatus: geminiResult.errorStatus,
+      freeTierZeroQuota: Boolean(geminiResult.freeTierZeroQuota),
+      attempts: geminiResult.attempts,
+    });
   }
 
   const cleanPrompt = extractPromptTextFromParts(parts);
@@ -946,14 +1806,90 @@ export async function generateOmniImage(
     };
   }
 
-  // Pollinations is a text-to-image provider: it cannot edit or preserve the
-  // uploaded source image. Never return a newly generated image as an edit.
+  // Real image-input edit fallbacks:
+  // 1) Cloudflare Workers AI (flux-2-klein-4b -> flux-2-dev -> stable-diffusion-v1-5-img2img)
+  // 2) AI Horde true img2img (source_image + source_processing: "img2img")
+  // Never fall back to text-to-image Pollinations or return the original image unedited.
   if (isEdit) {
-    return geminiFailure || {
+    if (!sourceImage) {
+      return geminiFailure || {
+        ok: false,
+        status: 400,
+        errorStatus: "MISSING_SOURCE_IMAGE",
+        rawText: "A source image is required for editing.",
+        retryAfterHeader: null,
+        quotaHit: false,
+      };
+    }
+
+    const hasWorkersAi = Boolean(
+      options?.ai || (options?.cloudflareAccountId && options?.cloudflareApiToken)
+    );
+    const shouldAllowHorde = options?.enablePublicImg2ImgFallback !== false;
+
+    // Best-effort fast Vision prompt refinement computed lazily ONLY if
+    // SD1.5 / AI Horde img2img diffusion fallback runs (zero latency for FLUX.2).
+    let cachedDiffusionPrompt: string | null = null;
+    const getDiffusionPrompt = async (): Promise<string> => {
+      if (cachedDiffusionPrompt !== null) return cachedDiffusionPrompt;
+      cachedDiffusionPrompt = trimmedKey
+        ? await buildVisionGuidedDiffusionPrompt(trimmedKey, sourceImage, cleanPrompt, fetchFn)
+        : cleanPrompt;
+      return cachedDiffusionPrompt;
+    };
+
+    let workersErr: GeminiImageFailure | null = null;
+    if (hasWorkersAi) {
+      const workersRes = await generateWorkersAiImageEdit(
+        sourceImage,
+        cleanPrompt,
+        getDiffusionPrompt,
+        aspectRatio,
+        {
+          ai: options?.ai,
+          cloudflareAccountId: options?.cloudflareAccountId,
+          cloudflareApiToken: options?.cloudflareApiToken,
+          fetchFn,
+          editMode: options?.editMode,
+          onProgress: options?.onProgress,
+        }
+      );
+      if (workersRes.ok) {
+        return workersRes;
+      }
+      workersErr = workersRes;
+    }
+
+    let hordeErr: GeminiImageFailure | null = null;
+    if (shouldAllowHorde) {
+      const hordePrompt = await getDiffusionPrompt();
+      const hordeRes = await runAiHordeImageEdit(
+        sourceImage,
+        hordePrompt,
+        aspectRatio,
+        {
+          fetchFn,
+          sleepFn: options?.sleepFn,
+          timeoutMs: options?.fallbackTimeoutMs ? Math.max(options.fallbackTimeoutMs, 18_000) : AIHORDE_IMAGE_TIMEOUT_MS,
+          apiKey: options?.aiHordeApiKey,
+          editMode: options?.editMode,
+          onProgress: options?.onProgress,
+        }
+      );
+      if (hordeRes.ok) {
+        return hordeRes;
+      }
+      hordeErr = hordeRes;
+    }
+
+    if (geminiFailure && !geminiFailure.freeTierZeroQuota) {
+      return geminiFailure;
+    }
+    return hordeErr || workersErr || geminiFailure || {
       ok: false,
       status: 503,
-      errorStatus: "GEMINI_REQUIRED_FOR_IMAGE_EDIT",
-      rawText: "Image editing requires the primary multimodal image model.",
+      errorStatus: "IMAGE_EDIT_PROVIDERS_EXHAUSTED",
+      rawText: "No image-editing provider could complete this edit.",
       retryAfterHeader: null,
       quotaHit: false,
     };
