@@ -363,8 +363,75 @@ export function isWorldKnowledgeQuestion(prompt?: string): boolean {
   return false;
 }
 
+const NON_PERSON_GREETING_TOKENS = new Set([
+  "uk",
+  "u.k",
+  "us",
+  "u.s",
+  "usa",
+  "uae",
+  "pk",
+  "pak",
+  "ind",
+  "ca",
+  "au",
+  "gb",
+  "nz",
+  "sa",
+  "ksa",
+  "eu",
+  "un",
+  "pakistan",
+  "india",
+  "america",
+  "britain",
+  "england",
+  "scotland",
+  "wales",
+  "united",
+  "kingdom",
+  "states",
+  "london",
+  "dubai",
+  "lahore",
+  "karachi",
+  "islamabad",
+  "rawalpindi",
+  "peshawar",
+  "quetta",
+  "multan",
+  "delhi",
+  "mumbai",
+  "toronto",
+  "sydney",
+  "guest",
+  "user",
+  "anonymous",
+  "anon",
+  "admin",
+  "unknown",
+  "none",
+  "null",
+  "undefined",
+  "test",
+]);
+
+/**
+ * Extracts a safe person first-name for greetings without ever echoing
+ * country codes, country/city names (e.g. "UK", "Pakistan"), or generic labels.
+ */
+export function sanitizeGreetingName(userName?: string): string {
+  const raw = (userName || "").trim();
+  if (!raw) return "";
+  const firstToken = raw.split(/\s+/)[0].replace(/^[^A-Za-z\u0600-\u06FF]+|[^A-Za-z\u0600-\u06FF'-]+$/g, "");
+  if (!firstToken || firstToken.length < 2) return "";
+  const normalized = firstToken.toLowerCase().replace(/\./g, "");
+  if (NON_PERSON_GREETING_TOKENS.has(normalized)) return "";
+  return firstToken;
+}
+
 export function getGracefulFallbackAnswer(prompt?: string, userName?: string): string {
-  const firstName = userName?.trim() ? userName.trim().split(" ")[0] : "";
+  const firstName = sanitizeGreetingName(userName);
   const trimmed = (prompt || "").trim();
   const savedQuestion = trimmed.length > 140 ? `${trimmed.slice(0, 140).trim()}…` : trimmed;
   const lang = detectLanguage(trimmed);
@@ -487,7 +554,8 @@ export function buildSystemInstruction(
   options?: SystemInstructionOptions
 ): string {
   const currentYear = new Date().getFullYear();
-  const displayName = userName?.trim() || "the user";
+  const safeName = sanitizeGreetingName(userName);
+  const displayName = safeName || "the user";
   const langDirective = detectLanguageDirective(latestPrompt, options?.languagePreference);
   const lengthRule =
     options?.responseLength === "concise"
@@ -517,6 +585,7 @@ export function buildSystemInstruction(
     `- Only give specific addresses, owner names, phone numbers, or counts when returned by a live/grounded source; mark unchecked or memory-based details honestly instead of inventing them.`,
     `Domain Knowledge: Meta ecosystem (Omni was created by M King, not Meta), Biology, Health general info (always include brief non-diagnostic disclaimer + advise emergency care for red-flag symptoms), Science/Math/History/Tech/Coding/Business/Sports, and respectful Islam/religion (never fabricate Quran verses or Surah/Ayah references).`,
     `No unsolicited capability lists: Without being asked, do NOT volunteer what Omni can do or list features/capabilities in greetings or replies.`,
+    `Location & Country Privacy Rule (STRICT): NEVER infer, assume, guess, or insert any country, region, or city name (such as "Welcome UK", "Welcome Pakistan", etc.) in greetings, clarifications, or replies unless the user explicitly states that place in their message.`,
     `${lengthRule} End your answer cleanly with the actual content. Do NOT add any extra summary line at the end, and do NOT add any closing helper line such as "More detail, or choose a next step:", "Mazeed tafseel chahiye to batayein, ya agla step chunein:", or any equivalent in any language.`,
     `Current year is ${currentYear}. Ground time-sensitive facts in ${currentYear} only when live-checked; otherwise label them "from memory, may be outdated, not live-checked". User: ${displayName}.`,
     `Formatting & Presentation (Compact, ChatGPT-like):`,

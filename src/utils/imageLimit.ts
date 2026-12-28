@@ -73,9 +73,10 @@ function detectSimpleLang(input: string): "urdu" | "roman-urdu" | "english" {
   const text = (input || "").trim();
   if (/[\u0600-\u06FF]/.test(text)) return "urdu";
   if (
-    /\b(ha|hai|hain|he|hy|hn|hoon|hun|banao|bnao|bana|bnana|banana|bnani|banani|banwana|banwao|tasveer|tasweer|karo|karein|kro|krna|karna|mujhe|mujha|mjhe|mje|mjy|mujy|aik|ek|aap|mein|chahiye|chaheye|chahie|chahye|chy|nahi|lagao|hatao|badlo|do|dein|liye|liya|kaisa|kya|kis)\b/i.test(
+    /\b(ha|hai|hain|he|hy|hn|ho|hoon|hun|hu|ik|aik|ek|banao|bnao|bana|bnana|banana|bnani|banani|banwana|banwao|karwana|karwani|karwao|karwa|krwana|chahta|chahti|chahte|tasveer|tasweer|karo|karein|kro|krna|karna|mujhe|mujha|mjhe|mje|mjy|mujy|aap|mein|chahiye|chaheye|chahie|chahye|chy|nahi|lagao|hatao|badlo|do|dein|liye|liya|kaisa|kya|kis|dunga|doonga)\b/i.test(
       text
-    )
+    ) ||
+    /\bma\s+(?:ik|aik|ek)\b/i.test(text)
   ) {
     return "roman-urdu";
   }
@@ -277,6 +278,7 @@ const VISUAL_CLARIFY_FILLER_TOKENS = new Set([
   "okay",
   "acha",
   "achha",
+  "accha",
   "listen",
   "suno",
   // Pronouns, possessives & prepositions
@@ -321,6 +323,9 @@ const VISUAL_CLARIFY_FILLER_TOKENS = new Set([
   "mein",
   "main",
   "mn",
+  "ma",
+  "m",
+  "man",
   "ko",
   "ke",
   "ka",
@@ -436,6 +441,12 @@ const VISUAL_CLARIFY_FILLER_TOKENS = new Set([
   "generating",
   "design",
   "designing",
+  "designed",
+  "created",
+  "made",
+  "generated",
+  "built",
+  "done",
   "draw",
   "drawing",
   "paint",
@@ -445,6 +456,10 @@ const VISUAL_CLARIFY_FILLER_TOKENS = new Set([
   "get",
   "give",
   "do",
+  "hv",
+  "have",
+  "has",
+  "got",
   "am",
   "is",
   "are",
@@ -456,6 +471,8 @@ const VISUAL_CLARIFY_FILLER_TOKENS = new Set([
   "hain",
   "hn",
   "ho",
+  "hu",
+  "h",
   "hun",
   "hoon",
   "tha",
@@ -475,7 +492,31 @@ const VISUAL_CLARIFY_FILLER_TOKENS = new Set([
   "bnade",
   "banwao",
   "banwana",
+  "banwani",
   "banwa",
+  "bnwana",
+  "karwana",
+  "karwani",
+  "karwao",
+  "karwa",
+  "karwaen",
+  "karwain",
+  "krwana",
+  "krwani",
+  "krwao",
+  "krwa",
+  "krwaen",
+  "chahta",
+  "chahti",
+  "chahte",
+  "chahtay",
+  "chahata",
+  "chahati",
+  "chahate",
+  "chahun",
+  "chahoon",
+  "chahunga",
+  "chahungi",
   "tayar",
   "taiyar",
   "ready",
@@ -504,6 +545,16 @@ const VISUAL_CLARIFY_FILLER_TOKENS = new Set([
   "zaroorat",
   "zarurat",
   "madad",
+  "phr",
+  "phir",
+  "toh",
+  "ya",
+  "or",
+  "and",
+  "aur",
+  "plzz",
+  "humne",
+  "hamne",
   // Visual artifact nouns themselves
   "image",
   "images",
@@ -631,11 +682,11 @@ export function detectVisualArtifactKind(text: string): VisualArtifactKind | nul
 
 function hasVisualCreationOrNeedVerb(rawText: string, normalized: string): boolean {
   if (/[\u0600-\u06FF]/.test(rawText)) {
-    if (/(بناؤ|بنا دو|بنا دیں|بنانا|بنانی|بنوانا|بنائیں|تیار کرو|تیار کریں|چاہیے|چاہیئے|بنا)/.test(rawText)) {
+    if (/(بناؤ|بنا دو|بنا دیں|بنانا|بنانی|بنوانا|بنوانی|بنواؤ|بنوا دیں|بنائیں|تیار کرو|تیار کریں|چاہیے|چاہیئے|بنا)/.test(rawText)) {
       return true;
     }
   }
-  return /\b(make|making|create|creating|generate|generating|design|designing|draw|drawing|paint|render|need|want|give|bana|banao|bnao|bnana|banana|bnani|banani|bna|bnado|banado|banade|bnade|banwao|banwana|banwa|tayar|taiyar|ready|chahiye|chaheye|chahie|chahye|chy|chaiye|chaye)\b/i.test(
+  return /\b(make|making|create|creating|generate|generating|design|designing|designed|draw|drawing|paint|render|need|want|give|bana|banao|bnao|bnana|banana|bnani|banani|bna|bnado|banado|banade|bnade|banwao|banwana|banwani|banwa|bnwana|karwana|karwani|karwao|karwa|krwana|krwani|krwao|krwa|chahta|chahti|chahte|tayar|taiyar|ready|chahiye|chaheye|chahie|chahye|chy|chaiye|chaye)\b/i.test(
     normalized
   );
 }
@@ -702,9 +753,9 @@ export function buildUnderspecifiedVisualReply(text: string): string {
         ? "فلائر"
         : "تصویر";
     return (
-      `بالکل! براہِ کرم تھوڑی تفصیل بتا دیں تاکہ درست **${nounUrdu}** بن سکے:\n` +
-      `- کس موضوع (topic) پر ${nounUrdu} چاہیے، اس پر کیا ٹیکسٹ لکھنا ہے، اور اسٹائل یا سائز کیسا ہو؟\n` +
-      `- آپ ان میں سے کوئی بھی مثال چن سکتے ہیں: **Poster** (ایونٹ/سیل)، **Image** (منظر/فوٹو)، **Thumbnail** (یوٹیوب 16:9)، یا **Logo** (برانڈ کا نام)۔`
+      `خوش آمدید! میں آپ کی کیا مدد کر سکتا ہوں؟\n\n` +
+      `آپ کو کیسا **${nounUrdu}** بنوانا ہے؟ کس موضوع (topic) پر ${nounUrdu} چاہیے، اس پر کیا ٹیکسٹ لکھنا ہے، رنگ/اسٹائل اور سائز بتا دیں، پھر میں بنا دوں گا۔\n` +
+      `- مثالیں: **Poster** (ایونٹ/سیل)، **Image** (منظر/فوٹو)، **Thumbnail** (یوٹیوب 16:9)، یا **Logo** (برانڈ کا نام)۔`
     );
   }
 
@@ -712,17 +763,17 @@ export function buildUnderspecifiedVisualReply(text: string): string {
     const nounRu =
       kind === "design" ? "design" : kind;
     return (
-      `Bilkul! Yeh details bata dein taa ke bilkul sahi **${nounRu}** ban sake:\n` +
-      `- Kis topic par ${nounRu} chahiye, us par kya text likhna hai, aur style ya size kaisa ho?\n` +
-      `- Examples / options: **Poster** (school/sale event), **Image** (koi scene/photo), **Thumbnail** (YouTube video 16:9), ya **Logo** (shop/brand ka naam).`
+      `Welcome! How can I help you?\n\n` +
+      `Aap ko kaisa **${nounRu}** design karwana hai? Topic/purpose, ${nounRu} par likha text, colors/style, aur size (jaise 3:4 ya 16:9) bata dein, phir main bana dunga.\n` +
+      `- Kis topic par ${nounRu} chahiye aur kya text likhna hai — examples: **Poster** (event/sale), **Image** (scene/photo), **Thumbnail** (YouTube 16:9), ya **Logo** (brand naam).`
     );
   }
 
   const nounEn = kind === "design" ? "visual" : kind;
   return (
-    `Sure! Share a few quick details so I can create the right **${nounEn}**:\n` +
-    `- What topic or subject should it show, what text (if any) goes on it, and what style or size do you want?\n` +
-    `- Quick examples to pick from: **Poster** (event/sale), **Image** (scene/photo), **Thumbnail** (YouTube 16:9), or **Logo** (brand name).`
+    `Welcome! How can I help you?\n\n` +
+    `What kind of **${nounEn}** would you like me to create? Share the topic/purpose, any text to put on it, colors/style, and size (like 3:4 or 16:9).\n` +
+    `- What topic or subject should it show and what text goes on it — examples: **Poster** (event/sale), **Image** (scene/photo), **Thumbnail** (YouTube 16:9), or **Logo** (brand name).`
   );
 }
 
@@ -731,6 +782,7 @@ export function isVisualClarificationAssistantMessage(text: string): boolean {
   if (!t) return false;
   return (
     /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
+    /aap ko kaisa .* design karwana hai/i.test(t) ||
     /کس موضوع \(topic\) پر .* چاہیے.*کیا ٹیکسٹ لکھنا ہے/.test(t) ||
     /what topic or subject should it show.*what text/i.test(t)
   );
@@ -824,7 +876,7 @@ export function isImageCreateIntent(text: string): boolean {
     // Roman Urdu creation request (strictly strong visual media noun + explicit make verb)
     const hasStrongMediaNoun = new RegExp(`\\b${STRONG_IMAGE_NOUN_PATTERN}\\b`, "i").test(n);
     const hasMakeVerbRu =
-      /\b(banao|bnao|bnana|banana|bnani|banani|bana\s*do|bana\s*de|bana\s*dein|bana\s*ke\s*do|bna\s*k\s*do|banado|banade|bnado|bna\s*do|banwao|banwa\s*do|banwana|tayar\s*karo|taiyar\s*karo|ready\s*karo|generate\s*karo|create\s*karo|design\s*karo|make\s*karo|draw\s*karo)\b/i.test(
+      /\b(banao|bnao|bnana|banana|bnani|banani|bana\s*do|bana\s*de|bana\s*dein|bana\s*ke\s*do|bna\s*k\s*do|banado|banade|bnado|bna\s*do|banwao|banwa\s*do|banwana|banwani|bnwana|karwana|karwani|karwao|karwa|krwana|krwani|krwao|krwa|tayar\s*karo|taiyar\s*karo|ready\s*karo|generate\s*karo|create\s*karo|design\s*karo|make\s*karo|draw\s*karo)\b/i.test(
         n
       );
     // Common direct requests in Roman Urdu and English, including "poster chahiye"
@@ -832,7 +884,7 @@ export function isImageCreateIntent(text: string): boolean {
     // continue to route to text chat.
     const directNeedRequest =
       /\b(?:i\s+want|i\s+need|make\s+me|please\s+make|please\s+create|can\s+you\s+(?:make|create|design)|generate\s+me)\s+(?:a|an|the|my|one)?\s*(?:[a-z0-9'-]+\s+){0,4}(?:image|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper|illustration|sketch|drawing|sticker)\b/i.test(n) ||
-      /\b(?:mujhe|mujha|mjhe|mje|mjy|mere\s+liye|humein|hamare\s+liye)\s+(?:ek\s+|aik\s+)?(?:[a-z0-9'-]+\s+){0,6}(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|chahye|chy|bana|bna|bnana|banana|banwa)\b/i.test(n) ||
+      /\b(?:mujhe|mujha|mjhe|mje|mjy|ma|main|mein|mere\s+liye|humein|hamare\s+liye)\s+(?:ek\s+|aik\s+|ik\s+)?(?:[a-z0-9'-]+\s+){0,6}(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|chahye|chy|bana|bna|bnana|banana|banwa|karwana|karwani|karwao|design)\b/i.test(n) ||
       /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|chahye|chy)\b/i.test(n) ||
       /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\s+(?:bana|bna|bnana|banana)(?:\s+(?:kar|ke))?\s*(?:do|de|dein|den|dijiye|ha|hai|hy)?\b/i.test(n) ||
       (/(?:مجھے|میرے لیے|ہمیں)/.test(clause) &&

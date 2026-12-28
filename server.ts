@@ -47,6 +47,7 @@ import {
   needsLiveSearch,
   needsPlaceOrLocalGrounding,
   normalizeSimpleText,
+  sanitizeGreetingName,
   sanitizeModelText,
   stripContinuationOverlap,
 } from "./src/utils/systemPrompt.ts";
@@ -685,7 +686,7 @@ export function isGreetingOrHowAreYou(text: string): boolean {
 }
 
 export function getGreetingOrHowAreYouReply(text: string, userName?: string): string {
-  const firstName = userName?.trim() ? userName.trim().split(" ")[0] : "";
+  const firstName = sanitizeGreetingName(userName);
   const trimmed = text.trim();
   const lower = trimmed.toLowerCase();
   const hasUrdu = /[\u0600-\u06FF]/.test(trimmed);
@@ -2118,10 +2119,7 @@ async function startServer() {
 
     const cleanPrompt = String(prompt || message || "").trim();
     const cleanContinuationPrefix = typeof continuationPrefix === "string" ? continuationPrefix : "";
-    const firstName =
-      typeof userName === "string" && userName.trim()
-        ? userName.trim().split(" ")[0]
-        : "";
+    const firstName = sanitizeGreetingName(typeof userName === "string" ? userName : "");
 
     // 0. Deterministic Very Dirty Language Guard (short-circuits BEFORE any AI call)
     const severeAbuseReply = getSevereAbuseReply(cleanPrompt);
@@ -2158,7 +2156,12 @@ async function startServer() {
     }
 
     // 2. Instant Warm Greeting & How-Are-You Check (deterministic, instant language-matched reply)
-    if (attachments.length === 0 && isGreetingOrHowAreYou(cleanPrompt)) {
+    if (
+      attachments.length === 0 &&
+      isGreetingOrHowAreYou(cleanPrompt) &&
+      !isUnderspecifiedVisualRequest(cleanPrompt, false) &&
+      !isImageCreateIntent(cleanPrompt)
+    ) {
       const greeting = getGreetingOrHowAreYouReply(cleanPrompt, firstName);
       sendEvent({
         type: "delta",

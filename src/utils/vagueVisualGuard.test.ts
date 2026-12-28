@@ -10,11 +10,18 @@ import {
 } from "./imageLimit.ts";
 import { detectOmniIntent } from "./omniBrainIntent.ts";
 import { createInitialReplyStatus } from "./replyStatus.ts";
-import { onRequestPost as chatOnRequestPost } from "../../functions/api/chat.ts";
+import { onRequestPost as chatOnRequestPost, getGreetingOrHowAreYouReply } from "../../functions/api/chat.ts";
 import { executeOmniImageRequest } from "../../functions/api/_shared/imageRoute.ts";
+import { buildSystemInstruction, sanitizeGreetingName } from "./systemPrompt.ts";
 
 describe("Underspecified visual request guard (client + shared + backend)", () => {
   const VAGUE_PROMPTS = [
+    "Acha ma ik poster design karwana Chahta ho",
+    "ma aik poster design karwana chahta hoon",
+    "mujhe poster design karwana hai",
+    "mein ek poster design karwana chahti hun",
+    "poster design chahiye",
+    "I want a poster designed",
     "hi mujha aik poster bnana ha",
     "poster bana do",
     "mujhe image chahiye",
@@ -27,12 +34,15 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     "ek banner bana do bhai",
     "hi, mujhe ek accha sa logo banwana hai",
     "مجھے ایک پوسٹر بنانا ہے",
+    "مجھے ایک پوسٹر بنوانا ہے",
     "پوسٹر بنا دو",
     "تصویر چاہیے",
     "لوگو بنا دیں",
   ];
 
   const SPECIFIC_PROMPTS = [
+    "school admission poster design karwana hai, blue color",
+    "I want a poster of a blue robot designed",
     "Make a poster of a blue robot drinking tea",
     "poster bna do school function ke liye",
     "mje thumbnail chahiye biology ki video ke liye",
@@ -63,11 +73,19 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
   });
 
   it("builds short, friendly replies in the user's language covering poster, image, thumbnail, and logo", () => {
-    const ruReply = buildUnderspecifiedVisualReply("hi mujha aik poster bnana ha");
+    const ruReply = buildUnderspecifiedVisualReply("Acha ma ik poster design karwana Chahta ho");
+    assert.ok(ruReply.includes("Welcome! How can I help you?"));
+    assert.ok(/kaisa\s+\*{0,2}poster\*{0,2}\s+design karwana hai/i.test(ruReply));
+    assert.ok(/topic\/purpose/i.test(ruReply) && /colors\/style/i.test(ruReply) && /size/i.test(ruReply));
     assert.ok(/kis topic par/i.test(ruReply) && /kya text likhna hai/i.test(ruReply) && /style/i.test(ruReply));
     assert.ok(/Poster/i.test(ruReply) && /Image/i.test(ruReply) && /Thumbnail/i.test(ruReply) && /Logo/i.test(ruReply));
+    assert.ok(!/\bUK\b/.test(ruReply));
     assert.equal(isVisualClarificationAssistantMessage(ruReply), true);
     assert.ok(ruReply.split("\n").length <= 4);
+
+    const ruReply2 = buildUnderspecifiedVisualReply("hi mujha aik poster bnana ha");
+    assert.ok(/kis topic par/i.test(ruReply2) && /Welcome! How can I help you\?/.test(ruReply2));
+    assert.equal(isVisualClarificationAssistantMessage(ruReply2), true);
 
     const enReply = buildUnderspecifiedVisualReply("make a poster");
     assert.ok(/what topic/i.test(enReply) && /Poster/i.test(enReply) && /Thumbnail/i.test(enReply) && /Logo/i.test(enReply));
@@ -170,8 +188,72 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.equal(isUnderspecifiedVisualRequest(resolved || ""), false);
     assert.equal(isImageCreateIntent(resolved || ""), true);
 
+    const designClarify = buildUnderspecifiedVisualReply("Acha ma ik poster design karwana Chahta ho");
+    const resolvedDesign = resolveVisualFollowUpPrompt(
+      "School admission 2026, blue and white theme, Admission Open text",
+      [
+        { role: "user", content: "Acha ma ik poster design karwana Chahta ho" },
+        { role: "assistant", content: designClarify },
+      ]
+    );
+    assert.ok(resolvedDesign?.startsWith("poster:"));
+    assert.equal(isUnderspecifiedVisualRequest(resolvedDesign || ""), false);
+    assert.equal(isImageCreateIntent(resolvedDesign || ""), true);
+
     // Switching topic to an unrelated question must stay chat
     assert.equal(resolveVisualFollowUpPrompt("What is the capital of Japan?", history), null);
     assert.equal(resolveVisualFollowUpPrompt("How to make a thumbnail?", history), null);
+  });
+
+  it("handles '/api/chat' directly for exact phrase 'Acha ma ik poster design karwana Chahta ho' without image error, Retry, or UK greeting", async () => {
+    let upstreamCalled = false;
+    const resp = await chatOnRequestPost(
+      {
+        request: new Request("https://example.com/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: "Acha ma ik poster design karwana Chahta ho",
+            userName: "UK",
+          }),
+        }),
+        env: { GEMINI_API_KEY: "test-key", GOOGLE_CLIENT_ID: "test-client" },
+      },
+      {
+        fetchFn: (async () => {
+          upstreamCalled = true;
+          throw new Error("Upstream must NOT be called for underspecified visual prompt");
+        }) as typeof fetch,
+      }
+    );
+
+    assert.equal(resp.status, 200);
+    assert.equal(upstreamCalled, false);
+    const body = await resp.text();
+    assert.ok(body.includes("Welcome! How can I help you?"));
+    assert.ok(/kaisa \*{0,2}poster\*{0,2} design karwana hai/i.test(body));
+    assert.ok(!body.includes('"type":"image"'));
+    assert.ok(!body.includes('"type":"login_required"'));
+    assert.ok(!/Could not create/i.test(body));
+    assert.ok(!/Try again/i.test(body));
+    assert.ok(!/\bUK\b/.test(body));
+    assert.ok(body.includes('"creditDeducted":0'));
+  });
+
+  it("never inserts inferred country or location names into greetings", () => {
+    assert.equal(sanitizeGreetingName("UK"), "");
+    assert.equal(sanitizeGreetingName("Pakistan"), "");
+    assert.equal(sanitizeGreetingName("Ali"), "Ali");
+
+    const hiUk = getGreetingOrHowAreYouReply("hi", "UK");
+    assert.ok(!/\bUK\b/.test(hiUk));
+    assert.equal(hiUk, "Welcome, how can I help you today?");
+
+    const salamPk = getGreetingOrHowAreYouReply("salam", "Pakistan");
+    assert.ok(!/Pakistan/i.test(salamPk));
+
+    const sys = buildSystemInstruction("UK", undefined, "hi");
+    assert.ok(!/User:\s*UK\b/i.test(sys));
+    assert.ok(/Location & Country Privacy Rule/i.test(sys));
   });
 });

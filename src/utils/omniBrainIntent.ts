@@ -17,7 +17,7 @@ export type OmniIntent =
   | { kind: "chat" };
 
 const IMAGE_ACTION =
-  /\b(create|generate|make|draw|design|edit|paint|render|need|want|banao|bnao|bnana|banana|bnani|banani|bana\s*do|bana\s*de|banado|bnado|banwao|banwana|chahiye|chaheye|chahie|chahye)\b|بناؤ|بنائیں|بنا\s*دو|بنانا|چاہیے|چاہیئے|تیار\s*کرو/i;
+  /\b(create|generate|make|draw|design|designed|edit|paint|render|need|want|banao|bnao|bnana|banana|bnani|banani|bana\s*do|bana\s*de|banado|bnado|banwao|banwana|banwani|karwana|karwani|karwao|karwa|krwana|chahta|chahti|chahiye|chaheye|chahie|chahye)\b|بناؤ|بنائیں|بنا\s*دو|بنانا|بنوانا|چاہیے|چاہیئے|تیار\s*کرو/i;
 const IMAGE_OBJECT =
   /\b(image|picture|pic|photo|photograph|poster|banner|flyer|thumbnail|wallpaper|logo|illustration|artwork|tasveer|tasweer)\b|تصویر|پوسٹر|بینر|لوگو|تھمب\s*نیل|تھمبنیل|وال\s*پیپر/i;
 const WEBSITE_ACTION = /\b(create|build|make|design|generate|banao|bana[o]?|launch|develop)\b|بناؤ|بنائیں|بنا\s*دو|تیار\s*کرو/i;

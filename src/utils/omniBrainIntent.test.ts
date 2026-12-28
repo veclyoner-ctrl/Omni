@@ -57,6 +57,10 @@ test("detectOmniIntent - normal chat & educational queries", () => {
 
 test("detectOmniIntent - underspecified visual requests ask for details instead of generating", () => {
   for (const vague of [
+    "Acha ma ik poster design karwana Chahta ho",
+    "ma aik poster design karwana chahta hoon",
+    "poster design chahiye",
+    "I want a poster designed",
     "hi mujha aik poster bnana ha",
     "poster bana do",
     "mujhe image chahiye",
@@ -71,6 +75,8 @@ test("detectOmniIntent - underspecified visual requests ask for details instead 
   }
 
   for (const specific of [
+    "school admission poster design karwana hai, blue color",
+    "I want a poster of a blue robot designed",
     "Make a poster of a blue robot drinking tea",
     "poster bna do school function ke liye",
     "mje thumbnail chahiye biology ki video ke liye",
