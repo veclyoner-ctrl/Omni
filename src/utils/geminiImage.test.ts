@@ -277,18 +277,12 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     assert.equal(new Set(seeds).size, 3);
   });
 
-  it("keeps Gemini edit first and falls back gracefully with preserved prompt when Gemini edit fails", async () => {
+  it("never substitutes a newly generated image when Gemini photo editing fails", async () => {
     const seen: string[] = [];
     const fetchFn: typeof fetch = async (input) => {
       const url = String(input);
       seen.push(url);
-      if (url.includes("generativelanguage.googleapis.com")) {
-        return new Response(JSON.stringify({ error: { status: "UNAVAILABLE" } }), { status: 503 });
-      }
-      return new Response(SAMPLE_WEBP_BYTES, {
-        status: 200,
-        headers: { "Content-Type": "image/webp" },
-      });
+      return new Response(JSON.stringify({ error: { status: "UNAVAILABLE" } }), { status: 503 });
     };
     const result = await generateOmniImage(
       "test-key",
@@ -299,13 +293,28 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
       "3:4",
       { fetchFn, backoffMs: 0 }
     );
-    assert.ok(seen[0].includes("generativelanguage.googleapis.com"));
-    assert.equal(result.ok, true);
-    if (!result.ok) return;
-    assert.equal(result.fallbackUsed, true);
-    assert.equal(result.mimeType, "image/webp");
-    const fallbackUrl = seen.find((u) => u.includes("image.pollinations.ai"));
-    assert.ok(fallbackUrl?.includes("make%20background%20a%20neon%20city"));
+    assert.ok(seen.length > 0 && seen.every((url) => url.includes("generativelanguage.googleapis.com")));
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.errorStatus, "HTTP_503");
+    assert.ok(!seen.some((url) => url.includes("image.pollinations.ai")));
+  });
+
+  it("does not call a text-to-image fallback for edits when GEMINI_API_KEY is missing", async () => {
+    let calls = 0;
+    const result = await generateOmniImage(
+      "",
+      [
+        { inlineData: { mimeType: "image/jpeg", data: "aW1hZ2U=" } },
+        { text: "User request: remove the background" },
+      ],
+      "3:4",
+      { fetchFn: (async () => { calls += 1; throw new Error("No remote call expected"); }) as typeof fetch }
+    );
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.errorStatus, "GEMINI_REQUIRED_FOR_IMAGE_EDIT");
+    assert.equal(calls, 0);
   });
 
   it("returns fallback image even when GEMINI_API_KEY is missing", async () => {
