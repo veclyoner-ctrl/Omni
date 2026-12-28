@@ -20,7 +20,7 @@ import {
   Film,
   Maximize2,
 } from "lucide-react";
-import type { Attachment, ChatMessage, VoiceLang, VoiceType, WorkflowTemplate } from "../types";
+import type { Attachment, ChatMessage, VoiceLang, VoiceType, WorkflowTemplate, WebsiteProject, WebsiteQuotaSnapshot, InChatWebsiteFlow, WebsiteIncomeResearch } from "../types";
 import { CodeBlock } from "./CodeBlock";
 import { DiagramCard } from "./DiagramCard";
 import { McqQuizCard } from "./McqQuizCard";
@@ -52,6 +52,13 @@ interface MessageListProps {
   voiceRate?: number;
   voiceRateCustomized?: boolean;
   readOnly?: boolean;
+  websiteQuota?: WebsiteQuotaSnapshot;
+  onUpdateWebsiteFlow?: (msgId: string, nextFlow: InChatWebsiteFlow) => void;
+  onSaveWebsiteToLibrary?: (site: WebsiteProject) => void;
+  onSelectClarificationOption?: (msgId: string, optionId: "poster" | "image" | "banner" | "website" | "chat") => void;
+  onStartWebsiteFromResearch?: (msgId: string, research: WebsiteIncomeResearch) => void;
+  onShowToast?: (message: string) => void;
+  idToken?: string | null;
 }
 
 function CopyButton({ text }: { text: string }) {
