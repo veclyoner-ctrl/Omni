@@ -17,7 +17,7 @@ const TRANSCRIBE_MODELS = [
   "gemini-flash-lite-latest",
   "gemini-2.5-flash-lite",
 ] as const;
-const MAX_AUDIO_BYTES = 12 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 
 function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
   const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/s);
@@ -105,12 +105,24 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   if (!parsed || !parsed.mimeType.startsWith("audio/")) {
     return jsonResponse({ error: "No valid audio received." }, 400, request);
   }
+  if (
+    !parsed.data ||
+    parsed.data.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(parsed.data)
+  ) {
+    return jsonResponse({ error: "The audio data is invalid." }, 400, request);
+  }
+  const padding = parsed.data.endsWith("==") ? 2 : parsed.data.endsWith("=") ? 1 : 0;
+  const estimatedBytes = Math.floor(parsed.data.length * 3 / 4) - padding;
+  if (estimatedBytes <= 0) {
+    return jsonResponse({ error: "The audio data is empty." }, 400, request);
+  }
+  if (estimatedBytes > MAX_AUDIO_BYTES) {
+    return jsonResponse({ error: "Audio must be 8 MB or smaller." }, 413, request);
+  }
   const audioBytes = decodeAudioBase64(parsed.data);
   if (!audioBytes?.byteLength) {
     return jsonResponse({ error: "The audio data is invalid." }, 400, request);
-  }
-  if (audioBytes.byteLength > MAX_AUDIO_BYTES) {
-    return jsonResponse({ error: "Audio must be 12 MB or smaller." }, 413, request);
   }
 
   const hint = body.languageHint || "auto";
