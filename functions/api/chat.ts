@@ -52,10 +52,22 @@ export {
   stripContinuationOverlap,
 };
 
+interface WorkersAIBinding {
+  run(
+    model: string,
+    input: {
+      messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+      max_tokens?: number;
+      temperature?: number;
+    }
+  ): Promise<unknown>;
+}
+
 interface Env extends OmniAllowanceEnv {
   GEMINI_API_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
+  AI?: WorkersAIBinding;
 }
 
 interface EventContext {
@@ -1539,10 +1551,152 @@ const { request, env } = context;
     }
 
     if (!apiKey) {
-      return errorNdjson(
-        "Omni is missing its GEMINI_API_KEY configuration on Cloudflare Pages. Please add it in project settings and redeploy.",
-        request
+      if (!env?.AI?.run) {
+        return errorNdjson(
+          "Omni's AI provider is not configured. Connect the Cloudflare AI binding or add GEMINI_API_KEY in Cloudflare Pages settings.",
+          request
+        );
+      }
+
+      // Cloudflare Workers AI is the production fallback when Gemini credentials
+      // are absent. Keep this path text-only; image understanding still requires Gemini.
+      const hasImageInput =
+        Boolean(body.image) ||
+        attachments.some(
+          (att) =>
+            att?.type === "image" ||
+            (typeof att?.mimeType === "string" && att.mimeType.startsWith("image/")) ||
+            (typeof att?.dataUrl === "string" && att.dataUrl.startsWith("data:image/"))
+        );
+      if (hasImageInput) {
+        return errorNdjson(
+          "Text chat is available through Cloudflare AI, but image understanding requires GEMINI_API_KEY on the server.",
+          request
+        );
+      }
+
+      const fallbackBaseInstruction =
+        typeof body.systemInstruction === "string"
+          ? body.systemInstruction
+          : typeof body.persona === "string"
+          ? body.persona
+          : "";
+      const fallbackToolContext =
+        typeof body.toolContext === "string" ? body.toolContext.trim().slice(0, 2400) : "";
+      const fallbackPluginContext =
+        Array.isArray(body.selectedPlugins) && body.selectedPlugins.length > 0
+          ? buildSelectedPluginsPromptAddon(body.selectedPlugins)
+          : typeof body.pluginContext === "string"
+          ? body.pluginContext.trim().slice(0, 2400)
+          : "";
+      const fallbackSystem = ensureEpistemicPolicyIncluded(
+        buildSystemInstruction(
+          userName,
+          [fallbackBaseInstruction.trim(), fallbackToolContext, fallbackPluginContext]
+            .filter(Boolean)
+            .join("\n\n"),
+          cleanPrompt,
+          {
+            languagePreference:
+              typeof body.languagePreference === "string" ? body.languagePreference : "auto",
+            childMode: isChildModeActive(cleanPrompt, Boolean(body.childMode)),
+            responseLength:
+              typeof body.responseLength === "string" ? body.responseLength : "balanced",
+            isPlaceQuery: needsPlaceOrLocalGrounding(cleanPrompt),
+            memoryContext: typeof body.memoryContext === "string" ? body.memoryContext : "",
+            intent: detectBrainIntent(cleanPrompt, attachments.length > 0),
+            liveSearchEnabled: false,
+          }
+        )
       );
+      const fallbackMessages: Array<{
+        role: "system" | "user" | "assistant";
+        content: string;
+      }> = [{ role: "system", content:
+        fallbackSystem +
+        "\n\nFallback-provider limits: You do not have live web search, external tools, or browser access in this request. Never claim to have searched the web, executed an action, or accessed a connected service. If current information is needed, say it needs a live search."
+      }];
+      for (const item of history.slice(-12)) {
+        const content = typeof item?.content === "string" ? item.content.trim().slice(0, 6000) : "";
+        if (!content) continue;
+        const role = item.role === "assistant" || item.role === "model" ? "assistant" : "user";
+        fallbackMessages.push({ role, content });
+      }
+      const extractedAttachmentText = attachments
+        .map((att) => typeof att?.extractedText === "string" ? att.extractedText.trim() : "")
+        .filter(Boolean)
+        .join("\n\n")
+        .slice(0, 12000);
+      fallbackMessages.push({
+        role: "user",
+        content: [cleanPrompt, extractedAttachmentText ? "Extracted attachment text:\n" + extractedAttachmentText : ""]
+          .filter(Boolean)
+          .join("\n\n"),
+      });
+
+      try {
+        const fallbackResult = await env.AI.run("@cf/openai/gpt-oss-20b", {
+          messages: fallbackMessages,
+          max_tokens: Math.min(
+            4096,
+            computeChatMaxOutputTokens({
+              prompt: cleanPrompt,
+              responseLength: typeof body.responseLength === "string" ? body.responseLength : "balanced",
+              hasThinking: Boolean(body.thinking),
+              hasAttachments: attachments.length > 0,
+            })
+          ),
+          temperature: 0.35,
+        });
+        const resultObject =
+          fallbackResult && typeof fallbackResult === "object"
+            ? (fallbackResult as Record<string, unknown>)
+            : {};
+        const choices = Array.isArray(resultObject.choices) ? resultObject.choices : [];
+        const firstChoice =
+          choices[0] && typeof choices[0] === "object"
+            ? (choices[0] as Record<string, unknown>)
+            : {};
+        const message =
+          firstChoice.message && typeof firstChoice.message === "object"
+            ? (firstChoice.message as Record<string, unknown>)
+            : {};
+        const rawAnswer =
+          typeof resultObject.response === "string"
+            ? resultObject.response
+            : typeof message.content === "string"
+            ? message.content
+            : "";
+        const guarded = guardEpistemicOutput(sanitizeModelText(rawAnswer).trim(), {
+          userPrompt: cleanPrompt,
+        });
+        if (!guarded.text) throw new Error("Workers AI returned an empty response");
+        return ndjsonResponse(
+          [
+            { type: "status", text: "Thinking..." },
+            { type: "delta", text: guarded.text },
+            {
+              type: "done",
+              text: guarded.text,
+              showNextStepLine: false,
+              creditDeducted: 0,
+              provider: "cloudflare-workers-ai",
+              ...(guarded.flaggedPhrases.length > 0
+                ? { epistemicFlags: guarded.flaggedPhrases }
+                : {}),
+            },
+          ],
+          request
+        );
+      } catch (fallbackError) {
+        console.error("[omni/chat] Cloudflare Workers AI fallback failed", {
+          errorStatus: fallbackError instanceof Error ? fallbackError.name : "AI_BINDING_ERROR",
+        });
+        return errorNdjson(
+          getGracefulFallbackAnswer(cleanPrompt, firstName),
+          request
+        );
+      }
     }
 
     const baseExtraInstruction =
