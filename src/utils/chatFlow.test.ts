@@ -121,6 +121,41 @@ test("returns constructive fallback answer with zero Maazrat/apology if all mode
   assert.doesNotMatch(result.text, /maazrat|sorry, i couldn't|dobara bhej/i);
 });
 
+test("uses the Cloudflare AI binding for text chat when Gemini key is absent", async () => {
+  let invokedModel = "";
+  const request = new Request("https://omni.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      prompt: "Explain photosynthesis in simple terms.",
+      languagePreference: "en",
+    }),
+  });
+  const response = await onRequestPost(
+    {
+      request,
+      env: {
+        AI: {
+          run: async (model, input) => {
+            invokedModel = model;
+            assert.ok(input.messages.some((message) => message.role === "system"));
+            assert.ok(input.messages.some((message) => message.role === "user"));
+            return { response: "Photosynthesis is how plants use sunlight to make food from water and carbon dioxide." };
+          },
+        },
+      },
+    },
+    { sleepFn: async () => {} }
+  );
+  const raw = await response.text();
+  const events = raw.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+  const done = events.find((event) => event.type === "done");
+  assert.equal(response.status, 200);
+  assert.equal(invokedModel, "@cf/openai/gpt-oss-20b");
+  assert.equal(done?.provider, "cloudflare-workers-ai");
+  assert.match(String(done?.text), /sunlight/i);
+});
+
 test("health endpoint returns HTTP 200 shape with public model list", async () => {
   const resp = await healthGet({
     request: new Request("https://omni.test/api/health"),
