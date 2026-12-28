@@ -296,7 +296,7 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     assert.ok(seen.length > 0 && seen.every((url) => url.includes("generativelanguage.googleapis.com")));
     assert.equal(result.ok, false);
     if (result.ok) return;
-    assert.equal(result.errorStatus, "HTTP_503");
+    assert.equal(result.errorStatus, "UNAVAILABLE");
     assert.ok(!seen.some((url) => url.includes("image.pollinations.ai")));
   });
 
