@@ -24,5 +24,7 @@ jobs:
         run: bun run lint
       - name: Production build
         run: bun run build
+      - name: Cloudflare Pages Functions bundle verification
+        run: bunx --yes wrangler pages functions build functions
       - name: Unit tests
         run: bunx tsx --test src/utils/*.test.ts
