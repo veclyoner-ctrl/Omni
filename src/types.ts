@@ -173,7 +173,7 @@ export interface InChatWebsiteFlow {
   category: WebsiteCategoryId;
   prompt: string;
   answers: Partial<WebsiteWizardAnswers>;
-  wizardStep: number;
+  wizardStep?: number;
   buildMode: WebsiteBuildMode;
   project: WebsiteProject;
 }
