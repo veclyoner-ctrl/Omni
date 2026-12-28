@@ -9,7 +9,11 @@ import {
   type GeminiImageOutcome,
   type WorkersAIBindingLike,
 } from "./geminiImage.ts";
-import { inferImageAspectRatio } from "../../../src/utils/imageLimit.ts";
+import {
+  buildUnderspecifiedVisualReply,
+  inferImageAspectRatio,
+  isUnderspecifiedVisualRequest,
+} from "../../../src/utils/imageLimit.ts";
 import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher.ts";
 
 export const MAX_SOURCE_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -201,6 +205,18 @@ export async function executeOmniImageRequest(
   }
 
   const isEdit = Boolean(sourceImageResult.image || editMode);
+  if (!isEdit && isUnderspecifiedVisualRequest(cleanPrompt, false)) {
+    return {
+      status: 400,
+      body: {
+        error: buildUnderspecifiedVisualReply(cleanPrompt),
+        code: "NEEDS_VISUAL_DETAILS",
+        needsDetails: true,
+        retryable: false,
+        creditDeducted: 0,
+      },
+    };
+  }
   const safeAspectRatio =
     typeof body.aspectRatio === "string" && VALID_ASPECT_RATIOS.has(body.aspectRatio)
       ? body.aspectRatio

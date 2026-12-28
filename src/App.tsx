@@ -117,13 +117,16 @@ import {
 } from "./utils/plugins";
 import { evaluateSafeMath } from "./utils/dataAnalysis";
 import {
+  buildUnderspecifiedVisualReply,
   clearImageLimit,
   inferImageAspectRatio,
   isClientImageIntent,
   isClientVideoIntent,
+  isUnderspecifiedVisualRequest,
   isVideoGenerationIntent,
   isMediaNegationOrExplainOnly,
   loadImageLimit,
+  resolveVisualFollowUpPrompt,
   saveImageLimit,
   type ImageLimitState,
 } from "./utils/imageLimit";
@@ -1965,9 +1968,38 @@ export default function App() {
     const explainOnly = isMediaNegationOrExplainOnly(text);
     const activeAuthToken = overrideToken ?? getValidIdToken();
     const isAuthenticated = Boolean(effectiveUser);
+    const followUpVisualPrompt =
+      !hasImgAttForBrain && !hasVideoAtt && !explainOnly
+        ? resolveVisualFollowUpPrompt(text, existingHistory)
+        : null;
+    const effectiveIntentInput = followUpVisualPrompt || text;
 
-    const omniIntent = detectOmniIntent(text, hasImgAttForBrain);
+    if (!hasImgAttForBrain && !hasVideoAtt && !explainOnly && isUnderspecifiedVisualRequest(effectiveIntentInput, false)) {
+      const clarifyText = buildUnderspecifiedVisualReply(text);
+      updateAssistantMessage(chatId, assistantId, (m) => ({
+        ...m,
+        statusText: undefined,
+        content: clarifyText,
+        showNextStepLine: false,
+      }));
+      sendLockRef.current = false;
+      return;
+    }
+
+    const omniIntent = detectOmniIntent(effectiveIntentInput, hasImgAttForBrain);
     if (!explainOnly) {
+      if (omniIntent.kind === "clarify_visual") {
+        const clarifyText = buildUnderspecifiedVisualReply(text);
+        updateAssistantMessage(chatId, assistantId, (m) => ({
+          ...m,
+          statusText: undefined,
+          content: clarifyText,
+          showNextStepLine: false,
+        }));
+        sendLockRef.current = false;
+        return;
+      }
+
       if (omniIntent.kind === "unclear") {
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
@@ -2186,7 +2218,7 @@ export default function App() {
 
     // App-level allowance limits disabled — chat, image, and video use are unlimited.
     const hasImgAtt = hasImgAttForBrain;
-    const isImgIntentNow = !explainOnly && isClientImageIntent(text, hasImgAtt);
+    const isImgIntentNow = !explainOnly && isClientImageIntent(effectiveIntentInput, hasImgAtt);
     if (!isImgIntentNow) {
       setExplicitMediaLimitJustHit(false);
       if (activeLimitPill) setActiveLimitPill(null);

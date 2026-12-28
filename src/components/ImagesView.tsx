@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Download, Bookmark, Check, Upload, X, RotateCw } from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
-import type { ImageLimitState } from "../utils/imageLimit";
+import {
+  buildUnderspecifiedVisualReply,
+  isUnderspecifiedVisualRequest,
+  type ImageLimitState,
+} from "../utils/imageLimit";
 import type { ActiveLimitPill } from "../utils/allowances";
 import type { StreamAllowanceSnapshot } from "../utils/chatStream";
 import { downloadImageDataUrl } from "../utils/imageDownload";
@@ -144,6 +148,11 @@ export function ImagesView({
     }
     if (mode === "edit" && !sourceImage) {
       setNotice("Please upload an image to edit first.");
+      return;
+    }
+    if (mode === "create" && isUnderspecifiedVisualRequest(prompt.trim(), false)) {
+      setCanRetry(false);
+      setNotice(buildUnderspecifiedVisualReply(prompt.trim()));
       return;
     }
 

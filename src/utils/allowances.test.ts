@@ -196,27 +196,23 @@ describe("Immediate image, poster, logo, icon & photo-edit intent (EN / Roman Ur
     assert.equal(isClientVideoIntent(p3), false);
   });
 
-  it("catches image, poster, wallpaper, logo, icon, sketch, sticker requests in EN, Roman Urdu, and Urdu", () => {
+  it("catches specific image, poster, wallpaper, logo, icon, sketch, sticker requests in EN, Roman Urdu, and Urdu", () => {
     const prompts = [
-      "make a poster",
-      "create image",
-      "image banao",
       "ek sale poster banao",
-      "poster banao",
-      "mujhe ek poster chahiye",
-      "mujhe image bana kar de do",
-      "poster bana kar do",
-      "wallpaper banao",
+      "poster bna do school function ke liye",
+      "mje thumbnail chahiye biology ki video ke liye",
+      "logo for a coffee shop called Moon",
+      "Make a poster of a blue robot drinking tea",
+      "phone wallpaper banao",
       "create a minimalist app icon",
       "draw a cute cat sticker",
       "make a pencil sketch of mountains",
       "I want a poster for my shop",
       "Please create a banner for my website",
-      "تصویر بناؤ",
-      "مجھے ایک پوسٹر چاہیے",
-      "میرے لیے تصویر بنا کر دیں",
-      "پوسٹر بنا دیں",
-      "آئیکن بنا دو",
+      "سکول فنکشن کا پوسٹر بنا دیں",
+      "مجھے ایک کافی شاپ کا پوسٹر چاہیے",
+      "میرے لیے پہاڑ کی تصویر بنا کر دیں",
+      "کافی شاپ کا لوگو بنا دو",
     ];
     for (const prompt of prompts) {
       assert.equal(isClientImageIntent(prompt), true, `Client missed image request: ${prompt}`);
@@ -347,7 +343,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
     exp: Math.floor(Date.now() / 1000) + 3600,
   });
 
-  it("generates immediately on brief requests like 'image banao' and 'poster banao' without asking options", async () => {
+  it("asks clarifying details on vague requests like 'hi mujha aik poster bnana ha' and generates immediately on specific requests", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -358,7 +354,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
     }) as typeof fetch;
 
     try {
-      for (const prompt of ["image banao", "create image", "poster banao", "تصویر بناؤ"]) {
+      for (const vaguePrompt of ["hi mujha aik poster bnana ha", "poster bana do", "make a poster", "تصویر بناؤ"]) {
         let providerCalls = 0;
         const response = await chatOnRequestPost(
           {
@@ -368,7 +364,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
                 "Content-Type": "application/json",
                 Authorization: "Bearer test-google-token",
               },
-              body: JSON.stringify({ prompt }),
+              body: JSON.stringify({ prompt: vaguePrompt }),
             }),
             env: {
               GEMINI_API_KEY: "test-gemini-key",
@@ -386,9 +382,47 @@ describe("Cloudflare Pages chat generates images immediately with no options men
           }
         );
         const body = await response.text();
-        assert.equal(providerCalls, 1, `Expected immediate generation for: ${prompt}`);
-        assert.ok(body.includes('"type":"image"'), `Missing image event for: ${prompt}`);
-        assert.ok(!/Kis tarah ki image|What kind of image/i.test(body), `Asked options for: ${prompt}`);
+        assert.equal(providerCalls, 0, `Must NOT call image provider for vague prompt: ${vaguePrompt}`);
+        assert.ok(!body.includes('"type":"image"'), `Must NOT emit image event for vague prompt: ${vaguePrompt}`);
+        assert.ok(!body.includes('"retryImagePrompt"'), `Must NOT show retry error for vague prompt: ${vaguePrompt}`);
+        assert.ok(body.includes('"type":"done"'), `Expected normal done reply for: ${vaguePrompt}`);
+      }
+
+      for (const specificPrompt of [
+        "Make a poster of a blue robot drinking tea",
+        "poster bna do school function ke liye",
+        "mje thumbnail chahiye biology ki video ke liye",
+        "برفیلے پہاڑ کی تصویر بناؤ",
+      ]) {
+        let providerCalls = 0;
+        const response = await chatOnRequestPost(
+          {
+            request: new Request("https://example.com/api/chat", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: "Bearer test-google-token",
+              },
+              body: JSON.stringify({ prompt: specificPrompt }),
+            }),
+            env: {
+              GEMINI_API_KEY: "test-gemini-key",
+              GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+            },
+          },
+          {
+            fetchFn: (async () => {
+              providerCalls++;
+              return new Response(
+                JSON.stringify({ output_image: { mime_type: "image/png", data: "aGVsbG8=" } }),
+                { status: 200 }
+              );
+            }) as typeof fetch,
+          }
+        );
+        const body = await response.text();
+        assert.equal(providerCalls, 1, `Expected immediate generation for: ${specificPrompt}`);
+        assert.ok(body.includes('"type":"image"'), `Missing image event for: ${specificPrompt}`);
         assert.ok(!body.includes('"type":"quota_exceeded"'));
         assert.ok(!body.includes('"type":"image_limit"'));
       }

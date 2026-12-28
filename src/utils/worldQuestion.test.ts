@@ -129,10 +129,11 @@ describe("World-knowledge short answer system prompt", () => {
       assert.equal(isClientVideoIntent(q, false), false, `Must NOT route to client video: ${q}`);
     }
 
-    // Real media creation requests still route properly
+    // Real media creation requests with subject still route properly
     assert.equal(isImageCreateIntent("create an image of a snowy mountain"), true);
     assert.equal(isImageCreateIntent("poster banao coffee shop ka"), true);
-    assert.equal(isImageCreateIntent("تصویر بناؤ"), true);
+    assert.equal(isImageCreateIntent("پہاڑ کی تصویر بناؤ"), true);
+    assert.equal(isImageCreateIntent("تصویر بناؤ"), false);
     assert.equal(isVideoIntent("make a video of ocean waves"), true);
   });
 });

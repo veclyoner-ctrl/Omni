@@ -27,12 +27,15 @@ import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv, type 
 import { generateOmniImage, type WorkersAIBindingLike } from "./_shared/geminiImage.ts";
 import { buildFriendlyImageFailureMessage } from "./_shared/imageRoute.ts";
 import {
+  buildUnderspecifiedVisualReply,
   inferImageAspectRatio,
   isImageCreateIntent,
   isImageEditIntent,
   isMediaNegationOrExplainOnly,
+  isUnderspecifiedVisualRequest,
   isVagueImageRequest,
   isVideoIntent,
+  resolveVisualFollowUpPrompt,
 } from "../../src/utils/imageLimit.ts";
 import {
   buildSelectedPluginsPromptAddon,
@@ -56,6 +59,7 @@ import { buildEnrichedImagePrompt } from "../../src/utils/imagePromptEnricher.ts
 export {
   type BrainIntent,
   buildSystemInstruction,
+  buildUnderspecifiedVisualReply,
   createStreamSanitizer,
   detectBrainIntent,
   detectLanguage,
@@ -63,8 +67,10 @@ export {
   isImageCreateIntent,
   isImageEditIntent,
   isMediaNegationOrExplainOnly,
+  isUnderspecifiedVisualRequest,
   isVagueImageRequest,
   isVideoIntent,
+  resolveVisualFollowUpPrompt,
   sanitizeModelText,
   stripContinuationOverlap,
 };
@@ -1427,9 +1433,27 @@ const { request, env } = context;
       );
     const hasPersonalAttachment = attachments.length > 0 || Boolean(body.image);
     const explainOnly = isMediaNegationOrExplainOnly(cleanPrompt);
-    const vagueImage = !explainOnly && !hasPersonalAttachment && isVagueImageRequest(cleanPrompt);
-    const imageEdit = isImageEditIntent(cleanPrompt, hasImageAttachment);
-    const imageCreate = !explainOnly && !imageEdit && (vagueImage || isImageCreateIntent(cleanPrompt));
+    const followUpVisualPrompt =
+      !explainOnly && !hasPersonalAttachment
+        ? resolveVisualFollowUpPrompt(cleanPrompt, history)
+        : null;
+    const effectiveMediaPrompt = followUpVisualPrompt || cleanPrompt;
+    const underspecifiedVisual =
+      !explainOnly &&
+      !hasPersonalAttachment &&
+      isUnderspecifiedVisualRequest(effectiveMediaPrompt, hasImageAttachment);
+    if (underspecifiedVisual) {
+      const clarifyText = buildUnderspecifiedVisualReply(cleanPrompt);
+      return ndjsonResponse(
+        [
+          { type: "delta", text: clarifyText },
+          { type: "done", text: clarifyText, showNextStepLine: false, creditDeducted: 0 },
+        ],
+        request
+      );
+    }
+    const imageEdit = isImageEditIntent(effectiveMediaPrompt, hasImageAttachment);
+    const imageCreate = !explainOnly && !imageEdit && isImageCreateIntent(effectiveMediaPrompt);
     const videoAction = !explainOnly && isVideoIntent(cleanPrompt);
     let verifiedMediaUserId: string | null = null;
     let verifiedChatUserId: string | null = null;
@@ -1496,9 +1520,9 @@ const { request, env } = context;
       }
 
       const isEditWithSource = imageEdit && imageParts.length > 0;
-      const inferredAspectRatio = inferImageAspectRatio(cleanPrompt);
-      const isBriefRequest = vagueImage || cleanPrompt.trim().split(/\s+/).length <= 3;
-      const instructionText = buildEnrichedImagePrompt(cleanPrompt, {
+      const inferredAspectRatio = inferImageAspectRatio(effectiveMediaPrompt);
+      const isBriefRequest = effectiveMediaPrompt.trim().split(/\s+/).length <= 3;
+      const instructionText = buildEnrichedImagePrompt(effectiveMediaPrompt, {
         aspectRatio: inferredAspectRatio,
         isEdit: isEditWithSource,
         brief: isBriefRequest,

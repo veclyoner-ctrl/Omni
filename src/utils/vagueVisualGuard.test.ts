@@ -1,0 +1,177 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildUnderspecifiedVisualReply,
+  isClientImageIntent,
+  isImageCreateIntent,
+  isUnderspecifiedVisualRequest,
+  isVisualClarificationAssistantMessage,
+  resolveVisualFollowUpPrompt,
+} from "./imageLimit.ts";
+import { detectOmniIntent } from "./omniBrainIntent.ts";
+import { createInitialReplyStatus } from "./replyStatus.ts";
+import { onRequestPost as chatOnRequestPost } from "../../functions/api/chat.ts";
+import { executeOmniImageRequest } from "../../functions/api/_shared/imageRoute.ts";
+
+describe("Underspecified visual request guard (client + shared + backend)", () => {
+  const VAGUE_PROMPTS = [
+    "hi mujha aik poster bnana ha",
+    "poster bana do",
+    "mujhe image chahiye",
+    "thumbnail bana do",
+    "logo chahiye",
+    "make a poster",
+    "create an image for me",
+    "I need a thumbnail",
+    "wallpaper banao",
+    "ek banner bana do bhai",
+    "hi, mujhe ek accha sa logo banwana hai",
+    "مجھے ایک پوسٹر بنانا ہے",
+    "پوسٹر بنا دو",
+    "تصویر چاہیے",
+    "لوگو بنا دیں",
+  ];
+
+  const SPECIFIC_PROMPTS = [
+    "Make a poster of a blue robot drinking tea",
+    "poster bna do school function ke liye",
+    "mje thumbnail chahiye biology ki video ke liye",
+    "logo for a coffee shop called Moon",
+    "16:9 banner for a gaming podcast",
+    "create an image of a snowy mountain at sunrise",
+    "کافی شاپ مون کا لوگو بنا دیں",
+    "اسکول فنکشن کا پوسٹر بنا دو",
+  ];
+
+  const EXPLAIN_PROMPTS = [
+    "How to make a thumbnail for YouTube?",
+    "Poster kaise banate hain?",
+    "What makes a good logo?",
+    "Explain in order how to design a poster without making an image",
+    "پوسٹر کیسے بنائیں؟",
+  ];
+
+  it("catches the exact live failure 'hi mujha aik poster bnana ha' and all vague variants", () => {
+    for (const prompt of VAGUE_PROMPTS) {
+      assert.equal(isUnderspecifiedVisualRequest(prompt), true, `Must catch vague: ${prompt}`);
+      assert.equal(isImageCreateIntent(prompt), false, `Must NOT route to image create: ${prompt}`);
+      assert.equal(isClientImageIntent(prompt), false, `Client must NOT mark image intent: ${prompt}`);
+      assert.equal(detectOmniIntent(prompt).kind, "clarify_visual", `detectOmniIntent must clarify: ${prompt}`);
+      const status = createInitialReplyStatus(prompt, false);
+      assert.ok(!/creating image|editing image/i.test(status.text), `Status must not say Creating image for: ${prompt}`);
+    }
+  });
+
+  it("builds short, friendly replies in the user's language covering poster, image, thumbnail, and logo", () => {
+    const ruReply = buildUnderspecifiedVisualReply("hi mujha aik poster bnana ha");
+    assert.ok(/kis topic par/i.test(ruReply) && /kya text likhna hai/i.test(ruReply) && /style/i.test(ruReply));
+    assert.ok(/Poster/i.test(ruReply) && /Image/i.test(ruReply) && /Thumbnail/i.test(ruReply) && /Logo/i.test(ruReply));
+    assert.equal(isVisualClarificationAssistantMessage(ruReply), true);
+    assert.ok(ruReply.split("\n").length <= 4);
+
+    const enReply = buildUnderspecifiedVisualReply("make a poster");
+    assert.ok(/what topic/i.test(enReply) && /Poster/i.test(enReply) && /Thumbnail/i.test(enReply) && /Logo/i.test(enReply));
+    assert.equal(isVisualClarificationAssistantMessage(enReply), true);
+
+    const urReply = buildUnderspecifiedVisualReply("مجھے ایک پوسٹر بنانا ہے");
+    assert.ok(/[\u0600-\u06FF]/.test(urReply));
+    assert.ok(/Poster/i.test(urReply) && /Logo/i.test(urReply));
+    assert.equal(isVisualClarificationAssistantMessage(urReply), true);
+  });
+
+  it("never blocks specific visual requests or how-to explanation questions", () => {
+    for (const prompt of SPECIFIC_PROMPTS) {
+      assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT block specific: ${prompt}`);
+      assert.equal(isImageCreateIntent(prompt), true, `Must route to image create: ${prompt}`);
+      assert.equal(isClientImageIntent(prompt), true, `Must route client image: ${prompt}`);
+      assert.equal(detectOmniIntent(prompt).kind, "image", `detectOmniIntent must return image: ${prompt}`);
+    }
+
+    for (const prompt of EXPLAIN_PROMPTS) {
+      assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT treat explain as vague visual: ${prompt}`);
+      assert.equal(isImageCreateIntent(prompt), false, `Must NOT generate image on how-to: ${prompt}`);
+      assert.equal(detectOmniIntent(prompt).kind, "chat", `How-to must stay chat: ${prompt}`);
+    }
+  });
+
+  it("handles '/api/chat' directly for 'hi mujha aik poster bnana ha' without calling image gen or login_required or Try again", async () => {
+    let upstreamCalled = false;
+    const resp = await chatOnRequestPost(
+      {
+        request: new Request("https://example.com/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: "hi mujha aik poster bnana ha" }),
+        }),
+        env: { GEMINI_API_KEY: "test-key", GOOGLE_CLIENT_ID: "test-client" },
+      },
+      {
+        fetchFn: (async () => {
+          upstreamCalled = true;
+          throw new Error("Upstream must NOT be called for underspecified visual prompt");
+        }) as typeof fetch,
+      }
+    );
+
+    assert.equal(resp.status, 200);
+    assert.equal(upstreamCalled, false);
+    const body = await resp.text();
+    assert.ok(!body.includes('"type":"image"'));
+    assert.ok(!body.includes('"type":"login_required"'));
+    assert.ok(!body.includes('"retryImagePrompt"'));
+    assert.ok(body.includes('"creditDeducted":0'));
+    assert.ok(/kis topic par/i.test(body));
+    assert.ok(/Poster/i.test(body) && /Thumbnail/i.test(body) && /Logo/i.test(body));
+  });
+
+  it("prevents direct '/api/image' from reserving quota or calling providers on vague requests without a source image", async () => {
+    let reserveCalled = false;
+    let generateCalled = false;
+
+    const res = await executeOmniImageRequest(
+      {
+        userId: "u-1",
+        apiKey: "test-key",
+        env: {},
+        body: { prompt: "hi mujha aik poster bnana ha" },
+      },
+      {
+        reserveAllowance: async () => {
+          reserveCalled = true;
+          throw new Error("Must not reserve quota");
+        },
+        generateImage: async () => {
+          generateCalled = true;
+          throw new Error("Must not generate");
+        },
+      }
+    );
+
+    assert.equal(res.status, 400);
+    assert.equal(res.body.needsDetails, true);
+    assert.equal(res.body.creditDeducted, 0);
+    assert.equal(reserveCalled, false);
+    assert.equal(generateCalled, false);
+    assert.ok(/kis topic par/i.test(String(res.body.error || "")));
+  });
+
+  it("allows follow-up answers supplying missing details after clarification without blocking", () => {
+    const clarifyReply = buildUnderspecifiedVisualReply("hi mujha aik poster bnana ha");
+    const history = [
+      { role: "user", content: "hi mujha aik poster bnana ha" },
+      { role: "assistant", content: clarifyReply },
+    ];
+
+    const resolved = resolveVisualFollowUpPrompt(
+      "School function ke liye, text: Annual Day 2026, bright festive colors",
+      history
+    );
+    assert.ok(resolved?.startsWith("poster:"));
+    assert.equal(isUnderspecifiedVisualRequest(resolved || ""), false);
+    assert.equal(isImageCreateIntent(resolved || ""), true);
+
+    // Switching topic to an unrelated question must stay chat
+    assert.equal(resolveVisualFollowUpPrompt("What is the capital of Japan?", history), null);
+    assert.equal(resolveVisualFollowUpPrompt("How to make a thumbnail?", history), null);
+  });
+});

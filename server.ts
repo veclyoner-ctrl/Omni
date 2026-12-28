@@ -77,12 +77,14 @@ import {
   detectAnswerTruncation,
 } from "./src/utils/answerCompleteness.ts";
 import {
+  buildUnderspecifiedVisualReply,
   inferImageAspectRatio,
   isImageCreateIntent,
   isImageEditIntent,
   isMediaNegationOrExplainOnly,
-  isVagueImageRequest,
+  isUnderspecifiedVisualRequest,
   isVideoIntent,
+  resolveVisualFollowUpPrompt,
 } from "./src/utils/imageLimit.ts";
 import { buildEnrichedImagePrompt } from "./src/utils/imagePromptEnricher.ts";
 import {
@@ -2216,9 +2218,29 @@ async function startServer() {
     );
     const hasPersonalAttachment = safeAttachments.length > 0;
     const explainOnly = isMediaNegationOrExplainOnly(cleanPrompt);
-    const vagueImage = !explainOnly && !hasPersonalAttachment && isVagueImageRequest(cleanPrompt);
-    const imageEdit = isImageEditIntent(cleanPrompt, hasImageAttachment);
-    const imageCreate = !explainOnly && !imageEdit && (vagueImage || isImageCreateIntent(cleanPrompt));
+    const followUpVisualPrompt =
+      !explainOnly && !hasPersonalAttachment
+        ? resolveVisualFollowUpPrompt(cleanPrompt, history)
+        : null;
+    const effectiveMediaPrompt = followUpVisualPrompt || cleanPrompt;
+    const underspecifiedVisual =
+      !explainOnly &&
+      !hasPersonalAttachment &&
+      isUnderspecifiedVisualRequest(effectiveMediaPrompt, hasImageAttachment);
+    if (underspecifiedVisual) {
+      const clarifyText = buildUnderspecifiedVisualReply(cleanPrompt);
+      sendEvent({ type: "delta", text: clarifyText });
+      sendEvent({
+        type: "done",
+        text: clarifyText,
+        showNextStepLine: false,
+        creditDeducted: 0,
+      });
+      res.end();
+      return;
+    }
+    const imageEdit = isImageEditIntent(effectiveMediaPrompt, hasImageAttachment);
+    const imageCreate = !explainOnly && !imageEdit && isImageCreateIntent(effectiveMediaPrompt);
     const videoAction = !explainOnly && isVideoIntent(cleanPrompt);
 
     let verifiedUser: VerifiedGoogleUser | null = null;
@@ -2297,9 +2319,9 @@ async function startServer() {
         return;
       }
 
-      const inferredAspectRatio = inferImageAspectRatio(cleanPrompt);
-      const isBriefRequest = vagueImage || cleanPrompt.trim().split(/\s+/).length <= 3;
-      const instructionText = buildEnrichedImagePrompt(cleanPrompt, {
+      const inferredAspectRatio = inferImageAspectRatio(effectiveMediaPrompt);
+      const isBriefRequest = effectiveMediaPrompt.trim().split(/\s+/).length <= 3;
+      const instructionText = buildEnrichedImagePrompt(effectiveMediaPrompt, {
         aspectRatio: inferredAspectRatio,
         isEdit: isEditWithSource,
         brief: isBriefRequest,

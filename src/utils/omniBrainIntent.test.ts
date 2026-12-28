@@ -50,4 +50,33 @@ test("detectOmniIntent - normal chat & educational queries", () => {
 
   const r3 = detectOmniIntent("please explain quantum physics without making an image");
   assert.strictEqual(r3.kind, "chat");
+
+  const r4 = detectOmniIntent("How to make a thumbnail for YouTube?");
+  assert.strictEqual(r4.kind, "chat");
+});
+
+test("detectOmniIntent - underspecified visual requests ask for details instead of generating", () => {
+  for (const vague of [
+    "hi mujha aik poster bnana ha",
+    "poster bana do",
+    "mujhe image chahiye",
+    "thumbnail bana do",
+    "logo chahiye",
+    "make a poster",
+    "create an image for me",
+    "I need a thumbnail",
+  ]) {
+    const res = detectOmniIntent(vague);
+    assert.strictEqual(res.kind, "clarify_visual", `Expected clarify_visual for: ${vague}`);
+  }
+
+  for (const specific of [
+    "Make a poster of a blue robot drinking tea",
+    "poster bna do school function ke liye",
+    "mje thumbnail chahiye biology ki video ke liye",
+    "logo for a coffee shop called Moon",
+  ]) {
+    const res = detectOmniIntent(specific);
+    assert.strictEqual(res.kind, "image", `Expected image for: ${specific}`);
+  }
 });

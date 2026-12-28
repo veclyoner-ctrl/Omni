@@ -73,7 +73,7 @@ function detectSimpleLang(input: string): "urdu" | "roman-urdu" | "english" {
   const text = (input || "").trim();
   if (/[\u0600-\u06FF]/.test(text)) return "urdu";
   if (
-    /\b(hai|hain|hoon|banao|bnao|bana|tasveer|tasweer|karo|karein|mujhe|aap|mein|chahiye|nahi|lagao|hatao|badlo|do|dein)\b/i.test(
+    /\b(ha|hai|hain|he|hy|hn|hoon|hun|banao|bnao|bana|bnana|banana|bnani|banani|banwana|banwao|tasveer|tasweer|karo|karein|kro|krna|karna|mujhe|mujha|mjhe|mje|mjy|mujy|aik|ek|aap|mein|chahiye|chaheye|chahie|chahye|chy|nahi|lagao|hatao|badlo|do|dein|liye|liya|kaisa|kya|kis)\b/i.test(
       text
     )
   ) {
@@ -116,8 +116,13 @@ const STRONG_IMAGE_NOUN_PATTERN =
  * direct visual generation directive (e.g. "generate an image of...").
  */
 export function hasTextMathCodeOrChallengeSignal(text: string): boolean {
-  const n = normalizeMediaText(text);
-  if (!n) return false;
+  const rawN = normalizeMediaText(text);
+  if (!rawN) return false;
+  // Exclude ceremony/event phrases like "school function" or "annual function" from code "function" matching
+  const n = rawN.replace(
+    /\b(?:school|college|university|annual|wedding|marriage|family|birthday|farewell|party|event|prize|community|corporate|office|charity)\s+functions?\b/gi,
+    "event"
+  );
   return (
     /\b(challenge|math|mathematics|algebra|calculus|geometry|trigonometry|arithmetic|equation|equations|formula|formulas|roots?|discriminant|quadratic|cubic|polynomial|recurrence|fibonacci|induction|inequality|inequalities|theorem|lemma|corollary|proof|prove|disprove|counterexample|monotonic|converge|divergence|sequence|series|integral|derivative|matrix|matrices|vector|probability|combinatorics|permutation|combination|puzzle|riddle|quiz|mcq|mcqs|test\s+question|exam|homework|assignment|solve|calculate|compute|evaluate|verify|simplify|factor|derive|deduce)\b/i.test(
       n
@@ -246,41 +251,554 @@ export function isImageEditIntent(text: string, hasImageAttachment = false): boo
   return false;
 }
 
+export type VisualArtifactKind =
+  | "poster"
+  | "image"
+  | "thumbnail"
+  | "logo"
+  | "banner"
+  | "wallpaper"
+  | "flyer";
+
+const VISUAL_CLARIFY_FILLER_TOKENS = new Set([
+  // Greetings & conversational openings
+  "hi",
+  "hii",
+  "hello",
+  "hey",
+  "salam",
+  "assalam",
+  "assalamualaikum",
+  "walaikum",
+  "alaikum",
+  "aoa",
+  "yo",
+  "ok",
+  "okay",
+  "acha",
+  "achha",
+  "listen",
+  "suno",
+  // Pronouns, possessives & prepositions
+  "i",
+  "me",
+  "my",
+  "mine",
+  "we",
+  "us",
+  "our",
+  "you",
+  "your",
+  "for",
+  "to",
+  "of",
+  "with",
+  "on",
+  "in",
+  "at",
+  "from",
+  "into",
+  "mujhe",
+  "mujha",
+  "mujhko",
+  "mjhe",
+  "mje",
+  "mjy",
+  "mj",
+  "mujy",
+  "mera",
+  "meri",
+  "mere",
+  "mare",
+  "hum",
+  "humein",
+  "hume",
+  "hamare",
+  "hamara",
+  "aap",
+  "ap",
+  "apne",
+  "mein",
+  "main",
+  "mn",
+  "ko",
+  "ke",
+  "ka",
+  "ki",
+  "k",
+  "liya",
+  "liye",
+  "laye",
+  "lie",
+  "par",
+  "pe",
+  "se",
+  "sa",
+  "si",
+  // Articles, quantifiers & polite/generic fluff
+  "a",
+  "an",
+  "the",
+  "one",
+  "some",
+  "any",
+  "something",
+  "anything",
+  "this",
+  "that",
+  "these",
+  "ek",
+  "ik",
+  "aik",
+  "ak",
+  "1",
+  "koi",
+  "kuch",
+  "kch",
+  "bhi",
+  "yeh",
+  "ye",
+  "wo",
+  "woh",
+  "please",
+  "plz",
+  "pls",
+  "kindly",
+  "just",
+  "only",
+  "also",
+  "too",
+  "right",
+  "now",
+  "today",
+  "here",
+  "asap",
+  "abhi",
+  "ab",
+  "zara",
+  "jara",
+  "thoda",
+  "thora",
+  "jaldi",
+  "bhai",
+  "bro",
+  "yar",
+  "yaar",
+  "dost",
+  "sir",
+  "madam",
+  "mam",
+  "ji",
+  "g",
+  "han",
+  "haan",
+  "nice",
+  "good",
+  "great",
+  "cool",
+  "best",
+  "awesome",
+  "amazing",
+  "pretty",
+  "beautiful",
+  "simple",
+  "new",
+  "accha",
+  "achha",
+  "acha",
+  "achy",
+  "achay",
+  "achi",
+  "pyara",
+  "pyari",
+  "khoobsurat",
+  "behtareen",
+  "zabardast",
+  "naya",
+  "nayi",
+  "hd",
+  "4k",
+  // Creation / need / auxiliary verbs
+  "need",
+  "want",
+  "would",
+  "like",
+  "can",
+  "could",
+  "will",
+  "would",
+  "help",
+  "make",
+  "making",
+  "create",
+  "creating",
+  "generate",
+  "generating",
+  "design",
+  "designing",
+  "draw",
+  "drawing",
+  "paint",
+  "render",
+  "produce",
+  "build",
+  "get",
+  "give",
+  "do",
+  "am",
+  "is",
+  "are",
+  "be",
+  "ha",
+  "hai",
+  "he",
+  "hy",
+  "hain",
+  "hn",
+  "ho",
+  "hun",
+  "hoon",
+  "tha",
+  "the",
+  "thay",
+  "bana",
+  "banao",
+  "bnao",
+  "bnana",
+  "banana",
+  "bnani",
+  "banani",
+  "bna",
+  "bnado",
+  "banado",
+  "banade",
+  "bnade",
+  "banwao",
+  "banwana",
+  "banwa",
+  "tayar",
+  "taiyar",
+  "ready",
+  "karna",
+  "krna",
+  "karni",
+  "krni",
+  "karo",
+  "kro",
+  "kr",
+  "kar",
+  "de",
+  "dein",
+  "den",
+  "dijiye",
+  "dena",
+  "dedo",
+  "chahiye",
+  "chaheye",
+  "chahie",
+  "chahye",
+  "chy",
+  "chaiye",
+  "chaye",
+  "mangta",
+  "zaroorat",
+  "zarurat",
+  "madad",
+  // Visual artifact nouns themselves
+  "image",
+  "images",
+  "picture",
+  "pictures",
+  "pic",
+  "pics",
+  "photo",
+  "photos",
+  "tasveer",
+  "tasweer",
+  "poster",
+  "posters",
+  "banner",
+  "banners",
+  "thumbnail",
+  "thumbnails",
+  "flyer",
+  "flyers",
+  "wallpaper",
+  "wallpapers",
+  "logo",
+  "logos",
+  "icon",
+  "icons",
+  "graphic",
+  "graphics",
+  "artwork",
+  "illustration",
+  "illustrations",
+  "sketch",
+  "sticker",
+  // Urdu script equivalents
+  "السلام",
+  "علیکم",
+  "ہیلو",
+  "ہائے",
+  "پلیز",
+  "مہربانی",
+  "بھائی",
+  "مجھے",
+  "میرے",
+  "میرا",
+  "میری",
+  "ہمیں",
+  "ہمارے",
+  "لیے",
+  "لئے",
+  "کا",
+  "کی",
+  "کے",
+  "کو",
+  "ایک",
+  "کوئی",
+  "کچھ",
+  "یہ",
+  "وہ",
+  "اچھا",
+  "اچھی",
+  "نیا",
+  "نئی",
+  "بناؤ",
+  "بنانا",
+  "بنانی",
+  "بنا",
+  "بنائیں",
+  "بنواؤ",
+  "بنوانا",
+  "تیار",
+  "کرو",
+  "کریں",
+  "کرنا",
+  "کرنی",
+  "کر",
+  "دو",
+  "دیں",
+  "دے",
+  "دیجیے",
+  "چاہیے",
+  "چاہیئے",
+  "ہے",
+  "ہیں",
+  "ہوں",
+  "تھا",
+  "میں",
+  "مدد",
+  "پر",
+  "پوسٹر",
+  "تصویر",
+  "فوٹو",
+  "پکچر",
+  "تھمب",
+  "نیل",
+  "تھمبنیل",
+  "لوگو",
+  "وال",
+  "پیپر",
+  "والپیپر",
+  "بینر",
+  "فلائر",
+  "آئیکن",
+  "امیج",
+  "گرافک",
+]);
+
+export function detectVisualArtifactKind(text: string): VisualArtifactKind | null {
+  const raw = (text || "").trim();
+  const n = normalizeMediaText(raw);
+  if (/\bposters?\b|پوسٹر/.test(n) || /پوسٹر/.test(raw)) return "poster";
+  if (/\bthumbnails?\b|تھمب\s*نیل|تھمبنیل/.test(n) || /تھمب\s*نیل|تھمبنیل/.test(raw)) return "thumbnail";
+  if (/\blogos?\b|لوگو/.test(n) || /لوگو/.test(raw)) return "logo";
+  if (/\bbanners?\b|بینر/.test(n) || /بینر/.test(raw)) return "banner";
+  if (/\bwallpapers?\b|وال\s*پیپر|والپیپر/.test(n) || /وال\s*پیپر|والپیپر/.test(raw)) return "wallpaper";
+  if (/\bflyers?\b|فلائر/.test(n) || /فلائر/.test(raw)) return "flyer";
+  if (
+    /\b(images?|pictures?|pics?|photos?|tasveer|tasweer|icons?|artworks?|illustrations?|sketches?|stickers?|drawings?)\b/.test(
+      n
+    ) ||
+    /(تصویر|فوٹو|پکچر|امیج|آئیکن)/.test(raw)
+  ) {
+    return "image";
+  }
+  return null;
+}
+
+function hasVisualCreationOrNeedVerb(rawText: string, normalized: string): boolean {
+  if (/[\u0600-\u06FF]/.test(rawText)) {
+    if (/(بناؤ|بنا دو|بنا دیں|بنانا|بنانی|بنوانا|بنائیں|تیار کرو|تیار کریں|چاہیے|چاہیئے|بنا)/.test(rawText)) {
+      return true;
+    }
+  }
+  return /\b(make|making|create|creating|generate|generating|design|designing|draw|drawing|paint|render|need|want|give|bana|banao|bnao|bnana|banana|bnani|banani|bna|bnado|banado|banade|bnade|banwao|banwana|banwa|tayar|taiyar|ready|chahiye|chaheye|chahie|chahye|chy|chaiye|chaye)\b/i.test(
+    normalized
+  );
+}
+
+/**
+ * Returns true when a message asks to make/create/get a visual artifact
+ * (poster, image, picture, thumbnail, logo, wallpaper, banner, flyer)
+ * WITHOUT providing any subject, topic, purpose, text, brand/name, or style details.
+ * Must NEVER catch specific prompts, explain/how-to questions, or photo edits.
+ */
+export function isUnderspecifiedVisualRequest(text: string, hasImageAttachment = false): boolean {
+  if (hasImageAttachment) return false;
+  const trimmed = (text || "").trim();
+  if (!trimmed) return false;
+  if (isMediaNegationOrExplainOnly(trimmed)) return false;
+  if (hasTextMathCodeOrChallengeSignal(trimmed)) return false;
+
+  // Aspect ratio numbers like 16:9 alone can sit outside filler; normalize preserves letters/numbers
+  if (/\b(21|16|9|4|3|5|2|1)\s*[:x×/]\s*(9|16|4|3|5|2|1)\b/i.test(trimmed)) {
+    return false;
+  }
+
+  const kind = detectVisualArtifactKind(trimmed);
+  const n = normalizeMediaText(trimmed);
+  if (!n) return false;
+
+  // Also catch ultra-vague "draw something" / "make something" when clearly image-less-noun
+  if (!kind) {
+    return n === "draw something" || n === "draw an image" || n === "draw image";
+  }
+
+  // Require either a creation/need verb OR a bare 1-2 word artifact mention like "poster" / "logo please"
+  const tokens = n.split(/\s+/).filter(Boolean);
+  const hasVerb = hasVisualCreationOrNeedVerb(trimmed, n);
+  const nonFillerTokens = tokens.filter((t) => !VISUAL_CLARIFY_FILLER_TOKENS.has(t));
+
+  if (!hasVerb && nonFillerTokens.length === 0 && tokens.length <= 3) {
+    return true;
+  }
+  if (!hasVerb) {
+    return false;
+  }
+
+  return nonFillerTokens.length === 0;
+}
+
+export function buildUnderspecifiedVisualReply(text: string): string {
+  const kind = detectVisualArtifactKind(text) || "design";
+  const lang = detectSimpleLang(text);
+
+  if (lang === "urdu") {
+    const nounUrdu =
+      kind === "poster"
+        ? "پوسٹر"
+        : kind === "thumbnail"
+        ? "تھمب نیل"
+        : kind === "logo"
+        ? "لوگو"
+        : kind === "banner"
+        ? "بینر"
+        : kind === "wallpaper"
+        ? "وال پیپر"
+        : kind === "flyer"
+        ? "فلائر"
+        : "تصویر";
+    return (
+      `بالکل! براہِ کرم تھوڑی تفصیل بتا دیں تاکہ درست **${nounUrdu}** بن سکے:\n` +
+      `- کس موضوع (topic) پر ${nounUrdu} چاہیے، اس پر کیا ٹیکسٹ لکھنا ہے، اور اسٹائل یا سائز کیسا ہو؟\n` +
+      `- آپ ان میں سے کوئی بھی مثال چن سکتے ہیں: **Poster** (ایونٹ/سیل)، **Image** (منظر/فوٹو)، **Thumbnail** (یوٹیوب 16:9)، یا **Logo** (برانڈ کا نام)۔`
+    );
+  }
+
+  if (lang === "roman-urdu") {
+    const nounRu =
+      kind === "design" ? "design" : kind;
+    return (
+      `Bilkul! Yeh details bata dein taa ke bilkul sahi **${nounRu}** ban sake:\n` +
+      `- Kis topic par ${nounRu} chahiye, us par kya text likhna hai, aur style ya size kaisa ho?\n` +
+      `- Examples / options: **Poster** (school/sale event), **Image** (koi scene/photo), **Thumbnail** (YouTube video 16:9), ya **Logo** (shop/brand ka naam).`
+    );
+  }
+
+  const nounEn = kind === "design" ? "visual" : kind;
+  return (
+    `Sure! Share a few quick details so I can create the right **${nounEn}**:\n` +
+    `- What topic or subject should it show, what text (if any) goes on it, and what style or size do you want?\n` +
+    `- Quick examples to pick from: **Poster** (event/sale), **Image** (scene/photo), **Thumbnail** (YouTube 16:9), or **Logo** (brand name).`
+  );
+}
+
+export function isVisualClarificationAssistantMessage(text: string): boolean {
+  const t = (text || "").trim();
+  if (!t) return false;
+  return (
+    /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
+    /کس موضوع \(topic\) پر .* چاہیے.*کیا ٹیکسٹ لکھنا ہے/.test(t) ||
+    /what topic or subject should it show.*what text/i.test(t)
+  );
+}
+
+/**
+ * When the immediately preceding assistant turn asked for missing visual details
+ * (poster/image/thumbnail/logo clarification) and the user replies with concrete details
+ * (without repeating the artifact noun), promote it cleanly to a specific visual prompt.
+ * Never promotes unrelated questions, negations, or bare yes/no messages.
+ */
+export function resolveVisualFollowUpPrompt(
+  currentText: string,
+  history?: Array<{ role?: string; content?: string }> | null
+): string | null {
+  const trimmed = (currentText || "").trim();
+  if (!trimmed || !Array.isArray(history) || history.length === 0) return null;
+  if (isMediaNegationOrExplainOnly(trimmed) || hasTextMathCodeOrChallengeSignal(trimmed)) return null;
+  if (isImageCreateIntent(trimmed) || isUnderspecifiedVisualRequest(trimmed)) return null;
+
+  // Locate the latest assistant message and optional preceding user message
+  let lastAssistantIdx = -1;
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i]?.role === "assistant") {
+      lastAssistantIdx = i;
+      break;
+    }
+  }
+  if (lastAssistantIdx < 0) return null;
+  const lastAssistantText = String(history[lastAssistantIdx]?.content || "");
+  if (!isVisualClarificationAssistantMessage(lastAssistantText)) return null;
+
+  // Don't hijack obvious new topic questions or bare greetings/acknowledgements
+  const n = normalizeMediaText(trimmed);
+  if (!n) return null;
+  if (/^(what|who|where|when|why|how|tell me|explain|can you explain|kya|kyun|kaise|kab|kaun)\b/i.test(n) || /\?$/.test(trimmed)) {
+    return null;
+  }
+  const tokens = n.split(/\s+/).filter(Boolean);
+  const meaningful = tokens.filter((t) => !VISUAL_CLARIFY_FILLER_TOKENS.has(t));
+  if (meaningful.length === 0) return null;
+
+  let priorUserText = "";
+  for (let i = lastAssistantIdx - 1; i >= 0; i--) {
+    if (history[i]?.role === "user") {
+      priorUserText = String(history[i]?.content || "");
+      break;
+    }
+  }
+  const kind = detectVisualArtifactKind(priorUserText) || detectVisualArtifactKind(lastAssistantText) || "poster";
+  return `${kind}: ${trimmed}`;
+}
+
 export function isVagueImageRequest(text: string): boolean {
-  const n = normalizeMediaText(text);
-  const vague = new Set([
-    "image banao",
-    "image bnao",
-    "ek image banao",
-    "aik image banao",
-    "tasveer banao",
-    "picture banao",
-    "pic banao",
-    "photo banao",
-    "make an image",
-    "make image",
-    "generate image",
-    "generate an image",
-    "create image",
-    "create an image",
-    "draw image",
-    "draw something",
-    "image generate karo",
-    "image create karo",
-  ]);
-  return vague.has(n);
+  return isUnderspecifiedVisualRequest(text);
 }
 
 /**
  * Strict, unambiguous image-creation classifier shared by client, Cloudflare Pages,
  * and Express. Defaults to TEXT when ambiguous or when math/logic/challenge/code/text
- * signals are present. Never matches bare words like "challenge", "card", "cover",
- * "post", "ad", "menu", "label", or generic "show/create ...".
+ * signals are present, and returns false for underspecified visual requests so Omni
+ * asks for details first instead of generating a random image.
  */
 export function isImageCreateIntent(text: string): boolean {
   const trimmed = (text || "").trim();
   if (!trimmed) return false;
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
+  if (isUnderspecifiedVisualRequest(trimmed)) return false;
 
   // Evaluate per-clause so "create" in sentence 1 cannot pair with a noun in sentence 2
   const clauses = trimmed
@@ -295,8 +813,8 @@ export function isImageCreateIntent(text: string): boolean {
     // Urdu script creation request (strictly visual media nouns + create verbs)
     if (
       /[\u0600-\u06FF]/.test(clause) &&
-      /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|آئیکن|ڈی پی|وال پیپر|امیج|فلائر|پکچر|اسکیچ|ڈرائنگ|سٹیکر)/.test(clause) &&
-      /(بناؤ|بنا دو|بنا دیں|بنانا|بنانی|بنوانا|تیار کرو|تیار کریں|تیار کر دو|بنا کر دو|بنا کر دیں|جنریٹ|تخلیق|بنا)/.test(
+      /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|تھمبنیل|لوگو|آئیکن|ڈی پی|وال پیپر|امیج|فلائر|پکچر|اسکیچ|ڈرائنگ|سٹیکر)/.test(clause) &&
+      /(بناؤ|بنا دو|بنا دیں|بنانا|بنانی|بنوانا|بنائیں|تیار کرو|تیار کریں|تیار کر دو|بنا کر دو|بنا کر دیں|جنریٹ|تخلیق|بنا|چاہیے|چاہیئے)/.test(
         clause
       )
     ) {
@@ -306,7 +824,7 @@ export function isImageCreateIntent(text: string): boolean {
     // Roman Urdu creation request (strictly strong visual media noun + explicit make verb)
     const hasStrongMediaNoun = new RegExp(`\\b${STRONG_IMAGE_NOUN_PATTERN}\\b`, "i").test(n);
     const hasMakeVerbRu =
-      /\b(banao|bnao|bana\s*do|bana\s*de|bana\s*dein|bana\s*ke\s*do|bna\s*k\s*do|banado|banade|bnado|bna\s*do|banwao|banwa\s*do|tayar\s*karo|taiyar\s*karo|ready\s*karo|generate\s*karo|create\s*karo|design\s*karo|make\s*karo|draw\s*karo)\b/i.test(
+      /\b(banao|bnao|bnana|banana|bnani|banani|bana\s*do|bana\s*de|bana\s*dein|bana\s*ke\s*do|bna\s*k\s*do|banado|banade|bnado|bna\s*do|banwao|banwa\s*do|banwana|tayar\s*karo|taiyar\s*karo|ready\s*karo|generate\s*karo|create\s*karo|design\s*karo|make\s*karo|draw\s*karo)\b/i.test(
         n
       );
     // Common direct requests in Roman Urdu and English, including "poster chahiye"
@@ -314,12 +832,12 @@ export function isImageCreateIntent(text: string): boolean {
     // continue to route to text chat.
     const directNeedRequest =
       /\b(?:i\s+want|i\s+need|make\s+me|please\s+make|please\s+create|can\s+you\s+(?:make|create|design)|generate\s+me)\s+(?:a|an|the|my|one)?\s*(?:[a-z0-9'-]+\s+){0,4}(?:image|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper|illustration|sketch|drawing|sticker)\b/i.test(n) ||
-      /\b(?:mujhe|mere\s+liye|humein|hamare\s+liye)\s+(?:ek\s+|aik\s+)?(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|bana|bna|banwa)\b/i.test(n) ||
-      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\b.*\b(?:chahiye|chaheye|chahie)\b/i.test(n) ||
-      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\s+(?:bana|bna)(?:\s+(?:kar|ke))?\s+(?:do|de|dein|den|dijiye)\b/i.test(n) ||
+      /\b(?:mujhe|mujha|mjhe|mje|mjy|mere\s+liye|humein|hamare\s+liye)\s+(?:ek\s+|aik\s+)?(?:[a-z0-9'-]+\s+){0,6}(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|chahye|chy|bana|bna|bnana|banana|banwa)\b/i.test(n) ||
+      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\b.*\b(?:chahiye|chaheye|chahie|chahye|chy)\b/i.test(n) ||
+      /\b(?:image|tasveer|tasweer|photo|picture|poster|banner|thumbnail|flyer|logo|icon|wallpaper)\s+(?:bana|bna|bnana|banana)(?:\s+(?:kar|ke))?\s*(?:do|de|dein|den|dijiye|ha|hai|hy)?\b/i.test(n) ||
       (/(?:مجھے|میرے لیے|ہمیں)/.test(clause) &&
-        /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|لوگو|آئیکن|فلائر|وال پیپر|پکچر)/.test(clause) &&
-        /(چاہیے|چاہیئے|بنا کر دیں|بنا دیں|بنا دو|تیار کر دیں|تیار کرو)/.test(clause));
+        /(تصویر|فوٹو|پوسٹر|بینر|تھمب نیل|تھمبنیل|لوگو|آئیکن|فلائر|وال پیپر|پکچر)/.test(clause) &&
+        /(چاہیے|چاہیئے|بنا کر دیں|بنا دیں|بنا دو|بنانا|تیار کر دیں|تیار کرو)/.test(clause));
     if (directNeedRequest && !hasTextMathCodeOrChallengeSignal(clause)) {
       return true;
     }
@@ -356,7 +874,7 @@ export function isImageCreateIntent(text: string): boolean {
     const wordCount = n.split(/\s+/).length;
     if (wordCount <= 14 && !hasTextMathCodeOrChallengeSignal(clause)) {
       const nounFirst = new RegExp(
-        `^(?:please\\s+|plz\\s+)?(?:a\\s+|an\\s+|my\\s+|ek\\s+|aik\\s+)?(?:(?:\\d+\\s+\\d+\\s+)|(?:[a-z0-9'-]+\\s+){0,2})${STRONG_IMAGE_NOUN_PATTERN}(?:\\s+(?:for|of|about|with|showing|featuring)\\b|\\s+[a-z0-9'-]{2,}|\\s*$)`,
+        `^(?:please\\s+|plz\\s+)?(?:a\\s+|an\\s+|my\\s+|ek\\s+|aik\\s+)?(?:(?:\\d+\\s+\\d+\\s+)|(?:[a-z0-9'-]+\\s+){0,2})${STRONG_IMAGE_NOUN_PATTERN}(?:\\s+(?:for|of|about|with|showing|featuring|:)\\b|\\s+[a-z0-9'-]{2,}|\\s*$)`,
         "i"
       ).test(n);
       if (nounFirst && !/\b(what|why|how|when|where|who|which|is|are|was|were|can\s+an|should|does|do|did|mean|meaning|makes|good|better|best)\b/i.test(n)) {
