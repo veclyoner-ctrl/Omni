@@ -1464,13 +1464,13 @@ export async function runAiHordeImageEdit(
       signal: submitController.signal,
       body: JSON.stringify({
         prompt,
-        source_image: sourceImage.data,
-        source_processing: "img2img",
+        ...(sourceImage ? { source_image: sourceImage.data } : {}),
+        ...(sourceImage ? { source_processing: "img2img" } : {}),
         params: {
           width: dims.width,
           height: dims.height,
           steps: 14,
-          denoising_strength: strength,
+          ...(sourceImage ? { denoising_strength: strength } : {}),
           cfg_scale: 7,
           n: 1,
         },
@@ -1833,6 +1833,8 @@ export async function generateFallbackImage(
   const randomFn = options?.randomFn ?? Math.random;
   const { width, height } = getImageDimensionsForAspectRatio(aspectRatio);
 
+  const horde = await runAiHordeImageEdit(enrichedPrompt, null, aspectRatio, "enhance", { fetchFn, timeoutMs: Math.max(timeoutMs, AI_HORDE_TIMEOUT_MS), onProgress: options?.onProgress });
+  return horde;
   let lastStatus = 0;
   let lastErrorStatus = "FALLBACK_IMAGE_FAILED";
   let lastRawText = "";
