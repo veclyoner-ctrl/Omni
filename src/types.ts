@@ -190,6 +190,7 @@ export interface ChatMessage {
   content: string;
   timestamp: number;
   model?: OmniModelId;
+  modelUsed?: string;
   attachments?: Attachment[];
   image?: MessageImage;
   mcq?: McqSet;
@@ -402,12 +403,15 @@ export interface WebsiteQuotaSnapshot {
 export interface LibraryItem {
   id: string;
   title: string;
-  type: "image" | "code" | "note" | "website";
+  type: "image" | "code" | "note" | "website" | "chat";
   dataUrl?: string;
   content?: string;
   prompt?: string;
   website?: WebsiteProject;
+  chatId?: string;
+  messageCount?: number;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface AppSettings {

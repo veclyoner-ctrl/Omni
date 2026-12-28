@@ -524,20 +524,23 @@ async function callPublicImageChain(
 function mapOmniModel(omniModel?: string, prompt?: string): {
   model: string;
   thinkingLevel?: "minimal" | "low" | "medium" | "high";
+  temperature: number;
 } {
   switch (omniModel) {
     case "omni-0.1":
-      return { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal" };
+      return { model: "gemini-flash-lite-latest", thinkingLevel: "minimal", temperature: 0.15 };
     case "omni-1.2":
       return {
         model: "gemini-4-hydrogen",
         thinkingLevel: typeof prompt === "string" && prompt.trim().length > 140 ? "low" : "minimal",
+        temperature: 0.4,
       };
     case "omni-0.5":
     default:
       return {
         model: "gemini-3.5-flash-lite",
-        thinkingLevel: "minimal",
+        thinkingLevel: "low",
+        temperature: 0.3,
       };
   }
 }
@@ -2908,6 +2911,8 @@ async function startServer() {
           showNextStepLine: false,
           creditDeducted: cost,
           credits: newCredits,
+          model: omniModel,
+          backendModel: winningModel || geminiModel,
           ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
           ...(finalTrunc.truncated
             ? {
@@ -2933,6 +2938,8 @@ async function startServer() {
           retryPrompt: cleanPrompt,
           showNextStepLine: false,
           creditDeducted: 0,
+          model: omniModel,
+          backendModel: winningModel || geminiModel,
         });
       }
       res.end();

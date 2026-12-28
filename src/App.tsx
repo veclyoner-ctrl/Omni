@@ -19,6 +19,7 @@ import type {
   DataChartSpec,
   LibraryItem,
   MemoryItem,
+  OmniModelId,
   ProjectItem,
   ReminderItem,
   ShareSnapshot,
@@ -30,7 +31,7 @@ import type {
   InChatWebsiteFlow,
   WebsiteWizardAnswers,
 } from "./types";
-import { COLOR_THEMES, DEFAULT_SETTINGS, INITIAL_CREDITS } from "./types";
+import { COLOR_THEMES, DEFAULT_SETTINGS, INITIAL_CREDITS, OMNI_MODELS } from "./types";
 import { Sidebar } from "./components/Sidebar";
 import { ComposerBar } from "./components/ComposerBar";
 import { MessageList } from "./components/MessageList";
@@ -154,6 +155,16 @@ import { detectOmniIntent } from "./utils/omniBrainIntent";
 import { applyWizardDefaults, buildDeterministicWebsiteSpec, buildFallbackIncomeResearch, inferCategoryFromPrompt } from "./utils/websiteBuilder";
 import { renderWebsiteHtml } from "./utils/websiteHtmlRenderer";
 import { detectAnswerTruncation } from "./utils/answerCompleteness";
+import {
+  deduplicateChats,
+  deleteLibraryFromIndexedDb,
+  hasUnsyncedItems,
+  loadLibraryFromIndexedDb,
+  mergeChats,
+  mergeLibraryItems,
+  saveLibraryToIndexedDb,
+  upsertLibraryItem,
+} from "./utils/libraryStore";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
@@ -257,19 +268,22 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => {
     const saved = loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {});
     const merged: AppSettings = { ...DEFAULT_SETTINGS, ...saved };
+    if (!OMNI_MODELS.some((m) => m.id === merged.model)) {
+      merged.model = DEFAULT_SETTINGS.model;
+    }
     if (!saved.voiceRateCustomized && (saved.voiceRate === 1.0 || saved.voiceRate === 0.85)) {
       merged.voiceRate = DEFAULT_SETTINGS.voiceRate;
     }
     return merged;
   });
   const [chats, setChats] = useState<ChatThread[]>(() =>
-    loadJson<ChatThread[]>(STORAGE_KEYS.chats, [])
+    deduplicateChats(loadJson<ChatThread[]>(STORAGE_KEYS.chats, []))
   );
   const [projects, setProjects] = useState<ProjectItem[]>(() =>
     loadJson<ProjectItem[]>(STORAGE_KEYS.projects, [])
   );
   const [library, setLibrary] = useState<LibraryItem[]>(() =>
-    loadJson<LibraryItem[]>(STORAGE_KEYS.library, [])
+    mergeLibraryItems(loadJson<LibraryItem[]>(STORAGE_KEYS.library, []), [])
   );
 
   const [activeView, setActiveView] = useState<AppView>("chat");
@@ -315,10 +329,12 @@ export default function App() {
   };
   const connectedPluginObjects = useMemo(
     () =>
-      pluginState.connectedIds
-        .map((id) => getPluginById(id))
-        .filter((p): p is PluginDefinition => Boolean(p)),
-    [pluginState.connectedIds]
+      user
+        ? pluginState.connectedIds
+            .map((id) => getPluginById(id))
+            .filter((p): p is PluginDefinition => Boolean(p))
+        : [],
+    [user, pluginState.connectedIds]
   );
   const [pendingCharts, setPendingCharts] = useState<DataChartSpec[]>([]);
   const [activeReminderAlert, setActiveReminderAlert] = useState<{
@@ -731,7 +747,23 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, sessionExpiresAt]);
 
-  // Hydrate server-persisted workspace state on mount / verified user switch
+  // Hydrate any locally saved IndexedDB library items (images/websites) on mount
+  useEffect(() => {
+    let active = true;
+    void loadLibraryFromIndexedDb().then((idbItems) => {
+      if (!active || idbItems.length === 0) return;
+      setLibrary((prev) => {
+        const merged = mergeLibraryItems(prev, idbItems);
+        saveJson(STORAGE_KEYS.library, merged);
+        return merged;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Hydrate server-persisted workspace state on mount / verified user switch (merging local + remote)
   useEffect(() => {
     if (!authReady) return;
     const token = getValidIdToken();
@@ -751,20 +783,46 @@ export default function App() {
         if (data.profile && token && sessionExpiresAt > Date.now()) {
           persistSession(data.profile, token, sessionExpiresAt);
         }
-        if (Array.isArray(data.chats) && data.chats.length > 0) {
-          setChats(data.chats);
-          saveJson(STORAGE_KEYS.chats, data.chats);
+        if (Array.isArray(data.chats)) {
+          const remoteChats = deduplicateChats(data.chats as ChatThread[]);
+          setChats((prev) => {
+            const merged = mergeChats(prev, remoteChats);
+            saveJson(STORAGE_KEYS.chats, merged);
+            if (user && serverStateAvailableRef.current && hasUnsyncedItems(merged, remoteChats)) {
+              fetch("/api/state/chats", {
+                method: "PUT",
+                headers: buildAuthHeaders(true),
+                body: JSON.stringify({ chats: merged }),
+              }).catch(() => {});
+            }
+            return merged;
+          });
         }
         if (Array.isArray(data.projects) && data.projects.length > 0) {
           setProjects(data.projects);
           saveJson(STORAGE_KEYS.projects, data.projects);
         }
-        if (Array.isArray(data.library) && data.library.length > 0) {
-          setLibrary(data.library);
-          saveJson(STORAGE_KEYS.library, data.library);
+        if (Array.isArray(data.library)) {
+          const remoteLibrary = data.library as LibraryItem[];
+          setLibrary((prev) => {
+            const merged = mergeLibraryItems(prev, remoteLibrary);
+            saveJson(STORAGE_KEYS.library, merged);
+            void saveLibraryToIndexedDb(merged);
+            if (user && serverStateAvailableRef.current && hasUnsyncedItems(merged, remoteLibrary)) {
+              fetch("/api/state/library", {
+                method: "PUT",
+                headers: buildAuthHeaders(true),
+                body: JSON.stringify({ library: merged }),
+              }).catch(() => {});
+            }
+            return merged;
+          });
         }
         if (data.settings) {
           const merged: AppSettings = { ...DEFAULT_SETTINGS, ...data.settings };
+          if (!OMNI_MODELS.some((m) => m.id === merged.model)) {
+            merged.model = DEFAULT_SETTINGS.model;
+          }
           if (
             !data.settings.voiceRateCustomized &&
             (data.settings.voiceRate === 1.0 || data.settings.voiceRate === 0.85)
@@ -798,13 +856,14 @@ export default function App() {
   };
 
   const persistChats = (next: ChatThread[]) => {
-    setChats(next);
-    saveJson(STORAGE_KEYS.chats, next);
+    const deduped = deduplicateChats(next);
+    setChats(deduped);
+    saveJson(STORAGE_KEYS.chats, deduped);
     if (serverStateAvailableRef.current) {
       fetch("/api/state/chats", {
         method: "PUT",
         headers: buildAuthHeaders(true),
-        body: JSON.stringify({ chats: next }),
+        body: JSON.stringify({ chats: deduped }),
       }).catch(() => {});
     }
   };
@@ -822,15 +881,33 @@ export default function App() {
   };
 
   const persistLibrary = (next: LibraryItem[]) => {
-    setLibrary(next);
-    saveJson(STORAGE_KEYS.library, next);
+    const deduped = mergeLibraryItems(next, []);
+    setLibrary(deduped);
+    saveJson(STORAGE_KEYS.library, deduped);
+    void saveLibraryToIndexedDb(deduped);
     if (serverStateAvailableRef.current) {
       fetch("/api/state/library", {
         method: "PUT",
         headers: buildAuthHeaders(true),
-        body: JSON.stringify({ library: next }),
+        body: JSON.stringify({ library: deduped }),
       }).catch(() => {});
     }
+  };
+
+  const addLibraryItem = (item: LibraryItem) => {
+    setLibrary((prev) => {
+      const next = upsertLibraryItem(prev, item);
+      saveJson(STORAGE_KEYS.library, next);
+      void saveLibraryToIndexedDb(next);
+      if (serverStateAvailableRef.current) {
+        fetch("/api/state/library", {
+          method: "PUT",
+          headers: buildAuthHeaders(true),
+          body: JSON.stringify({ library: next }),
+        }).catch(() => {});
+      }
+      return next;
+    });
   };
 
   const updateSettings = (patch: Partial<AppSettings>) => {
@@ -914,17 +991,40 @@ export default function App() {
       clearPendingProfileSync();
     }
 
-    if (Array.isArray(data.chats) && data.chats.length > 0) {
-      setChats(data.chats as ChatThread[]);
-      saveJson(STORAGE_KEYS.chats, data.chats);
+    if (Array.isArray(data.chats)) {
+      const remoteChats = deduplicateChats(data.chats as ChatThread[]);
+      setChats((prev) => {
+        const merged = mergeChats(prev, remoteChats);
+        saveJson(STORAGE_KEYS.chats, merged);
+        if (hasUnsyncedItems(merged, remoteChats)) {
+          fetch("/api/state/chats", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${credential}` },
+            body: JSON.stringify({ chats: merged }),
+          }).catch(() => {});
+        }
+        return merged;
+      });
     }
     if (Array.isArray(data.projects) && data.projects.length > 0) {
       setProjects(data.projects as ProjectItem[]);
       saveJson(STORAGE_KEYS.projects, data.projects);
     }
-    if (Array.isArray(data.library) && data.library.length > 0) {
-      setLibrary(data.library as LibraryItem[]);
-      saveJson(STORAGE_KEYS.library, data.library);
+    if (Array.isArray(data.library)) {
+      const remoteLibrary = data.library as LibraryItem[];
+      setLibrary((prev) => {
+        const merged = mergeLibraryItems(prev, remoteLibrary);
+        saveJson(STORAGE_KEYS.library, merged);
+        void saveLibraryToIndexedDb(merged);
+        if (hasUnsyncedItems(merged, remoteLibrary)) {
+          fetch("/api/state/library", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${credential}` },
+            body: JSON.stringify({ library: merged }),
+          }).catch(() => {});
+        }
+        return merged;
+      });
     }
     if (!isSilent) {
       showToast(`Welcome, ${profile.name}`);
@@ -981,11 +1081,10 @@ export default function App() {
   };
 
   const handleNavigate = (view: AppView) => {
-    const gated: AppView[] = ["images", "library", "plugins", "tools"];
+    const gated: AppView[] = ["images", "plugins", "tools"];
     if (gated.includes(view) && !user) {
       const labelMap: Record<string, string> = {
         images: "create or edit images",
-        library: "access your Library",
         plugins: "use Plugins",
         tools: "use Smart Tools",
       };
@@ -1151,9 +1250,6 @@ export default function App() {
   };
 
   const handleSaveWebsiteToLibrary = (site: WebsiteProject) => {
-    const existingIndex = library.findIndex(
-      (item) => item.type === "website" && item.id === site.id
-    );
     const newItem: LibraryItem = {
       id: site.id,
       type: "website",
@@ -1162,14 +1258,9 @@ export default function App() {
       content: site.html,
       website: site,
       createdAt: site.createdAt,
+      updatedAt: site.updatedAt || Date.now(),
     };
-    if (existingIndex >= 0) {
-      const updated = [...library];
-      updated[existingIndex] = newItem;
-      persistLibrary(updated);
-    } else {
-      persistLibrary([newItem, ...library]);
-    }
+    addLibraryItem(newItem);
     try {
       const raw = localStorage.getItem("omni_websites_v1");
       const prev = raw ? (JSON.parse(raw) as WebsiteProject[]) : [];
@@ -1359,6 +1450,14 @@ export default function App() {
         const updatedUser = { ...effectiveUser, credits: data.credits };
         persistSession(updatedUser, token, sessionExpiresAt);
       }
+      addLibraryItem({
+        id: `img-${assistantId}`,
+        title: imgPrompt.slice(0, 60) || "Omni image",
+        type: "image",
+        dataUrl: data.dataUrl as string,
+        prompt: imgPrompt,
+        createdAt: Date.now(),
+      });
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
@@ -1372,7 +1471,7 @@ export default function App() {
           prompt: imgPrompt,
           aspectRatio: typeof data.aspectRatio === "string" ? data.aspectRatio : inferImageAspectRatio(imgPrompt),
           edited: Boolean(sourceImageAtt),
-          savedToLibrary: false,
+          savedToLibrary: true,
         },
         showNextStepLine: false,
       }));
@@ -1766,6 +1865,16 @@ export default function App() {
           updatedAt: Date.now(),
         };
 
+        addLibraryItem({
+          id: initialProj.id,
+          type: "website",
+          title: initialProj.plan.siteName,
+          prompt: initialProj.prompt,
+          content: initialProj.html,
+          website: initialProj,
+          createdAt: initialProj.createdAt,
+          updatedAt: initialProj.updatedAt,
+        });
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
@@ -1953,7 +2062,7 @@ export default function App() {
           toolContext: buildToolPromptAddon(resolvedTool),
           toolCreditCost: resolvedTool?.creditCost,
           selectedPlugins: pluginState.selectedForChatIds,
-          pluginContext: buildSelectedPluginsPromptAddon(pluginState.selectedForChatIds),
+          pluginContext: buildSelectedPluginsPromptAddon(user ? pluginState.selectedForChatIds : []),
           location,
         },
         callbacks: {
@@ -2175,6 +2284,11 @@ export default function App() {
                 isRetryingImage: false,
                 timestamp: m.timestamp || Date.now(),
                 content: finalContent,
+                model:
+                  ev.model && OMNI_MODELS.some((o) => o.id === ev.model)
+                    ? (ev.model as OmniModelId)
+                    : m.model || settings.model,
+                modelUsed: ev.backendModel || m.modelUsed,
                 truncated: isTrunc || undefined,
                 truncationReasons: isTrunc ? ev.truncationReasons : undefined,
                 retryImagePrompt: m.image ? undefined : (ev.retryImagePrompt || m.retryImagePrompt),
@@ -2493,19 +2607,15 @@ export default function App() {
 
   const handleSaveImageFromChat = (msg: ChatMessage) => {
     if (!msg.image) return;
-    if (!user) {
-      handleRequireAuth("Sign in with Google to save images to your Library.");
-      return;
-    }
     const item: LibraryItem = {
-      id: crypto.randomUUID(),
+      id: `img-${msg.id}`,
       title: msg.image.prompt.slice(0, 60) || "Omni image",
       type: "image",
       dataUrl: msg.image.dataUrl,
       prompt: msg.image.prompt,
       createdAt: Date.now(),
     };
-    persistLibrary([item, ...library]);
+    addLibraryItem(item);
     updateAssistantMessage(msg.chatId, msg.id, (m) =>
       m.image ? { ...m, image: { ...m.image, savedToLibrary: true } } : m
     );
@@ -2966,7 +3076,7 @@ export default function App() {
               onRequireAuth={(reason) => handleRequireAuth(reason, "images")}
               onRefreshToken={trySilentGoogleRefresh}
               onSaveToLibrary={(item) => {
-                persistLibrary([item, ...library]);
+                addLibraryItem(item);
                 showToast("Saved to Library");
               }}
               onCreditsUpdated={(credits) => {
@@ -2994,6 +3104,7 @@ export default function App() {
               onClearInitialWebsite={() => setActiveWebsiteToOpen(null)}
               onSaveWebsiteToLibrary={handleSaveWebsiteToLibrary}
               onDeleteWebsiteFromLibrary={(siteId) => {
+                void deleteLibraryFromIndexedDb(siteId);
                 persistLibrary(library.filter((item) => !(item.type === "website" && item.id === siteId)));
               }}
               onShowToast={showToast}
@@ -3005,7 +3116,16 @@ export default function App() {
             <LibraryView
               user={user}
               items={library}
-              onDelete={(id) => persistLibrary(library.filter((i) => i.id !== id))}
+              chats={chats}
+              onDelete={(id) => {
+                void deleteLibraryFromIndexedDb(id);
+                persistLibrary(library.filter((i) => i.id !== id));
+              }}
+              onDeleteChat={handleDeleteChat}
+              onOpenChat={(chatId) => {
+                setActiveChatId(chatId);
+                setActiveView("chat");
+              }}
               onRequireAuth={(reason) => handleRequireAuth(reason, "library")}
               onOpenWebsite={(site) => {
                 setActiveView("chat");
@@ -3043,7 +3163,7 @@ export default function App() {
                   updatedAt: now,
                   messages: [userMsg, assistantMsg],
                 };
-                const updatedChats = [newThread, ...chats];
+                const updatedChats = deduplicateChats([newThread, ...chats]);
                 setChats(updatedChats);
                 setActiveChatId(newChatId);
                 saveJson(STORAGE_KEYS.chats, updatedChats);

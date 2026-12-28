@@ -173,11 +173,22 @@ export function ImagesView({
         return;
       }
       setCanRetry(false);
+      const generatedPrompt = String(data.prompt || prompt.trim());
+      const generatedAspect = String(data.aspectRatio || aspectRatio);
+      const generatedId = crypto.randomUUID();
       setResult({
         dataUrl: data.dataUrl,
-        prompt: String(data.prompt || prompt.trim()),
-        aspectRatio: String(data.aspectRatio || aspectRatio),
-        saved: false,
+        prompt: generatedPrompt,
+        aspectRatio: generatedAspect,
+        saved: true,
+      });
+      onSaveToLibrary({
+        id: generatedId,
+        title: generatedPrompt.slice(0, 60) || "Omni image",
+        type: "image",
+        dataUrl: data.dataUrl,
+        prompt: generatedPrompt,
+        createdAt: Date.now(),
       });
       if (typeof data.credits === "number") {
         onCreditsUpdated(data.credits);

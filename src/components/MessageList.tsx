@@ -21,6 +21,7 @@ import {
   Maximize2,
 } from "lucide-react";
 import type { Attachment, ChatMessage, VoiceLang, VoiceType, WorkflowTemplate, WebsiteProject, WebsiteQuotaSnapshot, InChatWebsiteFlow, WebsiteIncomeResearch } from "../types";
+import { OMNI_MODELS } from "../types";
 import { CodeBlock } from "./CodeBlock";
 import { DiagramCard } from "./DiagramCard";
 import { McqQuizCard } from "./McqQuizCard";
@@ -1112,8 +1113,16 @@ export function MessageList({
               {/* Copy/Speak actions & subtle timestamp under assistant reply */}
               {!msg.statusText && (msg.content || msg.image) && (
                 <div className="mt-1.5 flex items-center justify-between text-xs text-zinc-400 dark:text-zinc-500">
-                  <span className="text-[11px] font-normal tracking-tight select-none opacity-85">
-                    {formatReplyTime(msg.timestamp)}
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-normal tracking-tight select-none opacity-85">
+                    <span>{formatReplyTime(msg.timestamp)}</span>
+                    {msg.model && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span title={msg.modelUsed ? `Backend: ${msg.modelUsed}` : undefined}>
+                          {(OMNI_MODELS.find((o) => o.id === msg.model) ?? { name: msg.model }).name}
+                        </span>
+                      </>
+                    )}
                   </span>
                   <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                     {msg.content && (

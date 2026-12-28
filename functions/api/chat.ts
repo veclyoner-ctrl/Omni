@@ -1003,21 +1003,58 @@ function getImageErrorReply(latestPrompt: string, _status: number, _errorStatus:
   return buildImageLimitErrorReply(latestPrompt);
 }
 
-function resolveModel(requested?: string): string {
+interface ResolvedOmniTier {
+  omniModel: string;
+  model: string;
+  temperature: number;
+  thinkingBudget: number;
+}
+
+function resolveOmniTier(requested?: string): ResolvedOmniTier {
   const clean = (requested || "").trim();
   switch (clean) {
-    case "omni-1.2":
-      return "gemini-3.5-flash";
     case "omni-0.1":
+      return {
+        omniModel: "omni-0.1",
+        model: "gemini-flash-lite-latest",
+        temperature: 0.15,
+        thinkingBudget: 0,
+      };
+    case "omni-1.2":
+      return {
+        omniModel: "omni-1.2",
+        model: "gemini-3.5-flash",
+        temperature: 0.4,
+        thinkingBudget: 256,
+      };
     case "omni-0.5":
     case "":
-      return "gemini-flash-lite-latest";
+      return {
+        omniModel: "omni-0.5",
+        model: "gemini-3.5-flash-lite",
+        temperature: 0.3,
+        thinkingBudget: 0,
+      };
     default:
       if ((PUBLIC_GEMINI_CHAIN as readonly string[]).includes(clean)) {
-        return clean;
+        return {
+          omniModel: clean,
+          model: clean,
+          temperature: 0.25,
+          thinkingBudget: 0,
+        };
       }
-      return "gemini-flash-lite-latest";
+      return {
+        omniModel: "omni-0.5",
+        model: "gemini-3.5-flash-lite",
+        temperature: 0.3,
+        thinkingBudget: 0,
+      };
   }
+}
+
+function resolveModel(requested?: string): string {
+  return resolveOmniTier(requested).model;
 }
 
 export function getFinalExhaustedReply(latestPrompt?: string, userName?: string): string {
@@ -1681,6 +1718,8 @@ const { request, env } = context;
               showNextStepLine: false,
               creditDeducted: 0,
               provider: "cloudflare-workers-ai",
+              model: (typeof body.model === "string" && body.model.trim()) || "omni-0.5",
+              backendModel: "@cf/google/gemma-4-26b-a4b-it",
               ...(guarded.flaggedPhrases.length > 0
                 ? { epistemicFlags: guarded.flaggedPhrases }
                 : {}),
@@ -1778,12 +1817,14 @@ const { request, env } = context;
       body.imageMimeType
     );
 
-    const requestedModel = resolveModel(body.model);
+    const omniTier = resolveOmniTier(body.model);
+    const requestedModel = omniTier.model;
     const modelCandidates = buildModelCandidates(requestedModel);
     const attemptModels = buildAttemptSchedule(modelCandidates, 4);
 
     const hasThinking = Boolean(
-      body.thinking && (body.thinkingLevel === "high" || body.thinkingLevel === "medium")
+      (body.thinking && (body.thinkingLevel === "high" || body.thinkingLevel === "medium")) ||
+        omniTier.thinkingBudget > 0
     );
     const maxOutputTokens = computeChatMaxOutputTokens({
       prompt: cleanPrompt,
@@ -1816,7 +1857,7 @@ const { request, env } = context;
         : contents;
 
       const generationConfig: Record<string, unknown> = {
-        temperature: isTranslationRequest(cleanPrompt) ? 0 : 0.25,
+        temperature: isTranslationRequest(cleanPrompt) ? 0 : omniTier.temperature,
         maxOutputTokens,
       };
 
@@ -1825,6 +1866,10 @@ const { request, env } = context;
       if (body.thinking && (body.thinkingLevel === "high" || body.thinkingLevel === "medium")) {
         generationConfig.thinkingConfig = {
           thinkingBudget: body.thinkingLevel === "high" ? 512 : 128,
+        };
+      } else if (omniTier.thinkingBudget > 0 && modelName === omniTier.model) {
+        generationConfig.thinkingConfig = {
+          thinkingBudget: omniTier.thinkingBudget,
         };
       }
 
@@ -2224,6 +2269,8 @@ const { request, env } = context;
               text: finalGuarded.text,
               showNextStepLine: false,
               creditDeducted: 0,
+              model: omniTier.omniModel,
+              backendModel: winningModel || requestedModel,
               ...(lastFinishReason ? { finishReason: lastFinishReason } : {}),
               ...(finalTrunc.truncated
                 ? {
@@ -2249,6 +2296,8 @@ const { request, env } = context;
               retryPrompt: cleanPrompt,
               showNextStepLine: false,
               creditDeducted: 0,
+              model: omniTier.omniModel,
+              backendModel: winningModel || requestedModel,
             });
           }
         } catch (unexpectedErr) {

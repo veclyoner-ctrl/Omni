@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { AppView, ChatThread, ProjectItem, UserAllowances, UserProfile } from "../types";
 import { shouldShowInstallOption } from "../utils/pwaInstall";
+import { deduplicateChats } from "../utils/libraryStore";
 import { OmniLogo } from "./OmniLogo";
 
 interface SidebarProps {
@@ -98,9 +99,10 @@ export function Sidebar({
     { id: "tools", label: "More", icon: <LayoutGrid className="w-[18px] h-[18px]" /> },
   ];
 
+  const uniqueChats = React.useMemo(() => deduplicateChats(chats), [chats]);
   const visibleChats = activeProjectId
-    ? chats.filter((c) => c.projectId === activeProjectId)
-    : chats;
+    ? uniqueChats.filter((c) => c.projectId === activeProjectId)
+    : uniqueChats;
 
   const content = (
     <div className="flex flex-col h-full omni-theme-sidebar border-r border-zinc-200/50 dark:border-zinc-800/60 select-none">

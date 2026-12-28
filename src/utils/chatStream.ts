@@ -39,6 +39,8 @@ export interface ChatStreamCallbacks {
     fallback?: boolean;
     retryPrompt?: string;
     retryImagePrompt?: string;
+    model?: string;
+    backendModel?: string;
     allowance?: StreamAllowanceSnapshot;
   }) => void;
 }
@@ -66,6 +68,8 @@ export interface StreamChatResult {
   fallback?: boolean;
   retryPrompt?: string;
   retryImagePrompt?: string;
+  model?: string;
+  backendModel?: string;
 }
 
 const ROMAN_URDU_FALLBACK_STRONG =
@@ -179,6 +183,8 @@ export async function streamChatWithRetry(
     fallback?: boolean;
     retryPrompt?: string;
     retryImagePrompt?: string;
+    model?: string;
+    backendModel?: string;
   } = {};
 
   const extractDonePayload = (ev: Record<string, unknown>) => {
@@ -191,6 +197,8 @@ export async function streamChatWithRetry(
     const retryPrompt = typeof ev.retryPrompt === "string" ? ev.retryPrompt : undefined;
     const retryImagePrompt =
       typeof ev.retryImagePrompt === "string" ? ev.retryImagePrompt : undefined;
+    const model = typeof ev.model === "string" ? ev.model : undefined;
+    const backendModel = typeof ev.backendModel === "string" ? ev.backendModel : undefined;
     lastDoneMeta = {
       truncated,
       finishReason,
@@ -198,6 +206,8 @@ export async function streamChatWithRetry(
       fallback,
       retryPrompt,
       retryImagePrompt,
+      model,
+      backendModel,
     };
     return {
       credits: typeof ev.credits === "number" ? ev.credits : undefined,
@@ -211,6 +221,8 @@ export async function streamChatWithRetry(
       fallback,
       retryPrompt,
       retryImagePrompt,
+      model,
+      backendModel,
       allowance:
         ev.allowance &&
         typeof ev.allowance === "object" &&

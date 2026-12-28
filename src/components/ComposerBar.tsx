@@ -354,8 +354,8 @@ export function ComposerBar({
         }}
       />
 
-      {/* Connected plugins selector chips (hidden when none are connected) */}
-      {connectedPlugins.length > 0 && onTogglePluginForChat && (
+      {/* Connected plugins selector chips (only when signed in and genuinely connected) */}
+      {isLoggedIn && connectedPlugins.length > 0 && onTogglePluginForChat && (
         <div
           className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 px-1"
           aria-label="Select connected plugins for this message"
@@ -551,7 +551,7 @@ export function ComposerBar({
           className="flex-1 min-w-0 resize-none bg-transparent py-1.5 px-1 text-[15px] leading-snug text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none max-h-40"
         />
 
-        {/* Think label (model picker) */}
+        {/* Selected model label (model picker) */}
         <div className="relative shrink-0" ref={thinkMenuRef}>
           <button
             type="button"
@@ -561,9 +561,9 @@ export function ComposerBar({
                 ? "text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60"
                 : "text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
             }`}
-            aria-label="Select thinking model"
+            aria-label={`Select Omni model (current: ${(OMNI_MODELS.find((o) => o.id === model) ?? OMNI_MODELS[1]).name})`}
           >
-            Think
+            {(OMNI_MODELS.find((o) => o.id === model) ?? OMNI_MODELS[1]).name}
           </button>
 
           {thinkOpen && (
