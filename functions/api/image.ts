@@ -144,6 +144,17 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     return jsonResponse({ error: "Upload an image before applying an edit.", creditDeducted: 0 }, 400, request);
   }
   const isEdit = Boolean(sourceImageResult.image || editMode);
+  if (isEdit && !apiKey) {
+    return jsonResponse(
+      {
+        error: "Photo editing needs the Gemini image API key. Text-to-image fallback is available, but it cannot edit your uploaded photo.",
+        retryable: false,
+        creditDeducted: 0,
+      },
+      503,
+      request
+    );
+  }
   const enrichedPrompt = buildEnrichedImagePrompt(rawPromptForModel, {
     aspectRatio: safeAspectRatio,
     isEdit,
