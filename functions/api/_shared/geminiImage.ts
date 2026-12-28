@@ -1475,8 +1475,8 @@ export async function runAiHordeImageEdit(
           n: 1,
         },
         models: [
-          "Deliberate",
-          "ICBINP - I Can't Believe It's Not Photography",
+          "Flux.1-Schnell fp8 (Compact)",
+          "AlbedoBase XL (SDXL)",
           "Lyriel",
           "AbsoluteReality",
           "Dreamshaper",
@@ -1833,7 +1833,7 @@ export async function generateFallbackImage(
   const randomFn = options?.randomFn ?? Math.random;
   const { width, height } = getImageDimensionsForAspectRatio(aspectRatio);
 
-  const horde = await runAiHordeImageEdit(enrichedPrompt, null, aspectRatio, "enhance", { fetchFn, timeoutMs: Math.max(timeoutMs, AIHORDE_IMAGE_TIMEOUT_MS), onProgress: options?.onProgress });
+  const horde = await runAiHordeImageEdit(null, enrichedPrompt, aspectRatio, { timeoutMs: Math.max(timeoutMs, AIHORDE_IMAGE_TIMEOUT_MS), onProgress: options?.onProgress });
   return horde;
   let lastStatus = 0;
   let lastErrorStatus = "FALLBACK_IMAGE_FAILED";
