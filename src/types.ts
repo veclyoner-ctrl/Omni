@@ -168,6 +168,21 @@ export interface DataChartSpec {
   fileName?: string;
 }
 
+export interface InChatWebsiteFlow {
+  step: "plan" | "design" | "content" | "build" | "preview";
+  category: WebsiteCategoryId;
+  prompt: string;
+  answers: Partial<WebsiteWizardAnswers>;
+  wizardStep: number;
+  buildMode: WebsiteBuildMode;
+  project: WebsiteProject;
+}
+
+export interface IntentClarification {
+  originalPrompt: string;
+  options: Array<{ id: "poster" | "image" | "banner" | "website" | "chat"; label: string }>;
+}
+
 export interface ChatMessage {
   id: string;
   chatId: string;
@@ -195,6 +210,9 @@ export interface ChatMessage {
   truncated?: boolean;
   truncationReasons?: string[];
   isContinuing?: boolean;
+  intentClarification?: IntentClarification;
+  websiteFlow?: InChatWebsiteFlow;
+  incomeResearch?: WebsiteIncomeResearch;
 }
 
 export interface ChatThread {
