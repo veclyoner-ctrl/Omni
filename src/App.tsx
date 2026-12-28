@@ -27,6 +27,7 @@ import type {
   WorkflowTemplate,
   WebsiteIncomeResearch,
   WebsiteCategoryId,
+  InChatWebsiteFlow,
   WebsiteWizardAnswers,
 } from "./types";
 import { COLOR_THEMES, DEFAULT_SETTINGS, INITIAL_CREDITS } from "./types";
