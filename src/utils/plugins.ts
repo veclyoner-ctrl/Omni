@@ -1219,12 +1219,420 @@ export function buildConnectAllQueue(
 export function buildSelectedPluginsPromptAddon(selectedIds?: readonly string[] | null): string {
   const validIds = sanitizePluginIds(selectedIds);
   if (validIds.length === 0) return "";
-  const list = validIds
-    .slice(0, 20)
-    .map((id) => {
+
+  const builtInIds = validIds.filter((id) => isBuiltInPlugin(id));
+  const externalIds = validIds.filter((id) => !isBuiltInPlugin(id));
+  const parts: string[] = [];
+
+  if (builtInIds.length > 0) {
+    const lines = builtInIds.map((id) => {
       const meta = PLUGIN_MAP.get(id);
-      return meta ? `${meta.name} (${meta.category})` : id;
-    })
-    .join(", ");
-  return `Selected connected plugins for this message (user-confirmed in Plugins hub): ${list}. Tailor workflows, drafts, links, formulas, scripts, and step-by-step instructions to these selected apps whenever relevant. Honesty rule: you do NOT have live OAuth API read/write tokens for these external accounts inside this chat, so never fabricate reading their inbox/files/calendar/database or claim an action was sent automatically — provide ready-to-use drafts, links, or exact steps they can paste/run right there.`;
+      const cap = BUILTIN_PLUGIN_CAPABILITIES[id];
+      return `- ${meta?.name || id}: ${cap?.promptGuidance || ""}`;
+    });
+    parts.push(
+      `Enabled built-in Omni plugins for this message:\n${lines.join("\n")}\nHonesty rule: only cite live facts actually returned by web/search grounding; if no live results are available, say so clearly instead of guessing.`
+    );
+  }
+
+  if (externalIds.length > 0) {
+    const list = externalIds
+      .slice(0, 20)
+      .map((id) => {
+        const meta = PLUGIN_MAP.get(id);
+        return meta ? `${meta.name} (${meta.category})` : id;
+      })
+      .join(", ");
+    parts.push(
+      `Selected connected plugins for this message (user-confirmed in Plugins hub): ${list}. Tailor workflows, drafts, links, formulas, scripts, and step-by-step instructions to these selected apps whenever relevant. Honesty rule: you do NOT have live OAuth API read/write tokens for these external accounts inside this chat, so never fabricate reading their inbox/files/calendar/database or claim an action was sent automatically — provide ready-to-use drafts, links, or exact steps they can paste/run right there.`
+    );
+  }
+
+  return parts.join("\n\n");
 }
+
+export type PluginKind = "builtin" | "oauth";
+
+export interface BuiltInPluginCapability {
+  id: string;
+  label: string;
+  whatItDoes: string;
+  forceLiveSearch?: boolean;
+  forcePlaceGrounding?: boolean;
+  forceLowTemp?: boolean;
+  promptGuidance: string;
+}
+
+/**
+ * Built-in plugins genuinely backed by Omni's existing chat tools/routes today
+ * (live Google Search grounding, Google News RSS fallback, public place/maps
+ * grounding, and strict-script low-temperature translation). Zero external OAuth
+ * secrets or private account scopes required.
+ */
+export const BUILTIN_PLUGIN_CAPABILITIES: Readonly<Record<string, BuiltInPluginCapability>> = {
+  weather: {
+    id: "weather",
+    label: "Live lookup",
+    whatItDoes: "Enables live web search grounding for weather, temperature, and forecast questions.",
+    forceLiveSearch: true,
+    promptGuidance:
+      "When asked about weather, temperature, rain, humidity, or forecasts, rely on live search grounding results for the requested city/location, include concise current conditions and forecast highlights, and state honestly if live data could not be retrieved.",
+  },
+  news: {
+    id: "news",
+    label: "Live headlines",
+    whatItDoes: "Triggers live web & news search grounding for breaking stories and current events.",
+    forceLiveSearch: true,
+    promptGuidance:
+      "When asked about news, headlines, sports scores, or current events, use live search grounding results, summarize the key verified points concisely, and cite source names/links returned by search.",
+  },
+  wikipedia: {
+    id: "wikipedia",
+    label: "Knowledge + search",
+    whatItDoes: "Uses encyclopedic knowledge with live search grounding for factual lookups and citations.",
+    forceLiveSearch: true,
+    promptGuidance:
+      "Prioritize concise, encyclopedic, fact-checked explanations backed by live search results when available. Distinguish verified facts from uncertain details and include source links returned by search.",
+  },
+  translate: {
+    id: "translate",
+    label: "Translation mode",
+    whatItDoes: "Runs low-temperature, strict-script translation across English, Urdu, Roman Urdu, Hindi, Arabic, and more.",
+    forceLowTemp: true,
+    promptGuidance:
+      "Treat translation requests with strict precision: translate faithfully into the exact requested language and script (English, Urdu Arabic-Persian script, Roman Urdu, Hindi, Arabic, etc.), preserve names/numbers/meaning, and avoid mixing scripts or adding unnecessary commentary.",
+  },
+  "google-maps": {
+    id: "google-maps",
+    label: "Public places",
+    whatItDoes: "Uses public place/maps grounding for locations, nearby spots, distances, and public map links.",
+    forceLiveSearch: true,
+    forcePlaceGrounding: true,
+    promptGuidance:
+      "For places, addresses, distances, directions, or nearby recommendations, use public place/maps grounding results and share helpful public Google Maps search links. Never claim access to private saved Google Maps history, lists, or account data.",
+  },
+};
+
+export const BUILTIN_PLUGIN_IDS: readonly string[] = Object.keys(BUILTIN_PLUGIN_CAPABILITIES);
+const BUILTIN_PLUGIN_SET = new Set<string>(BUILTIN_PLUGIN_IDS);
+
+export function isBuiltInPlugin(pluginId: string): boolean {
+  return BUILTIN_PLUGIN_SET.has(pluginId);
+}
+
+export function getPluginKind(pluginId: string): PluginKind {
+  return isBuiltInPlugin(pluginId) ? "builtin" : "oauth";
+}
+
+export function getBuiltInPluginCapability(pluginId: string): BuiltInPluginCapability | undefined {
+  return BUILTIN_PLUGIN_CAPABILITIES[pluginId];
+}
+
+export const OMNI_BUILTIN_PLUGINS_KEY = "omni_builtin_plugins_v1";
+
+export function sanitizeBuiltInPluginIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (!id || seen.has(id) || !BUILTIN_PLUGIN_SET.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+export function loadBuiltInPluginIds(storage?: StorageLike | null): string[] {
+  const store =
+    storage ??
+    (typeof window !== "undefined" && typeof window.localStorage !== "undefined"
+      ? window.localStorage
+      : null);
+  if (!store) return [];
+  try {
+    const raw = store.getItem(OMNI_BUILTIN_PLUGINS_KEY);
+    if (!raw) return [];
+    return sanitizeBuiltInPluginIds(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function saveBuiltInPluginIds(
+  ids: readonly string[],
+  storage?: StorageLike | null
+): void {
+  const store =
+    storage ??
+    (typeof window !== "undefined" && typeof window.localStorage !== "undefined"
+      ? window.localStorage
+      : null);
+  if (!store) return;
+  try {
+    store.setItem(OMNI_BUILTIN_PLUGINS_KEY, JSON.stringify(sanitizeBuiltInPluginIds(ids)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function toggleBuiltInPluginId(
+  current: readonly string[],
+  pluginId: string
+): string[] {
+  if (!BUILTIN_PLUGIN_SET.has(pluginId)) return sanitizeBuiltInPluginIds(current);
+  const clean = sanitizeBuiltInPluginIds(current);
+  return clean.includes(pluginId)
+    ? clean.filter((id) => id !== pluginId)
+    : [...clean, pluginId];
+}
+
+export interface ActiveBuiltInFlags {
+  ids: string[];
+  forceLiveSearch: boolean;
+  forcePlaceGrounding: boolean;
+  forceLowTemp: boolean;
+}
+
+export function getActiveBuiltInPluginFlags(
+  selectedIds?: readonly string[] | null
+): ActiveBuiltInFlags {
+  const ids = sanitizeBuiltInPluginIds(selectedIds);
+  let forceLiveSearch = false;
+  let forcePlaceGrounding = false;
+  let forceLowTemp = false;
+  for (const id of ids) {
+    const cap = BUILTIN_PLUGIN_CAPABILITIES[id];
+    if (!cap) continue;
+    if (cap.forceLiveSearch) forceLiveSearch = true;
+    if (cap.forcePlaceGrounding) forcePlaceGrounding = true;
+    if (cap.forceLowTemp) forceLowTemp = true;
+  }
+  return { ids, forceLiveSearch, forcePlaceGrounding, forceLowTemp };
+}
+
+export type PluginServerState =
+  | "connected"
+  | "expired"
+  | "disconnected"
+  | "coming-soon";
+
+export interface PluginRuntimeRecord {
+  id: string;
+  kind?: PluginKind;
+  available: boolean;
+  status: PluginServerState;
+  provider?: string;
+  accountLabel?: string;
+  connectedAt?: number;
+  expiresAt?: number;
+  error?: string;
+}
+
+export interface PluginOAuthProviderSpec {
+  pluginId: string;
+  provider: string;
+  clientIdEnv: string;
+  clientSecretEnv: string;
+  scopes: readonly string[];
+  authorizeUrl: string;
+}
+
+/**
+ * External plugins that have a real standard OAuth 2.0 provider spec ready.
+ * Availability is strictly gated at runtime on server-side env credentials
+ * being configured — never hardcoded, never faked.
+ */
+export const PLUGIN_OAUTH_PROVIDERS: Readonly<Record<string, PluginOAuthProviderSpec>> = {
+  github: {
+    pluginId: "github",
+    provider: "github",
+    clientIdEnv: "GITHUB_CLIENT_ID",
+    clientSecretEnv: "GITHUB_CLIENT_SECRET",
+    scopes: ["read:user", "repo"],
+    authorizeUrl: "https://github.com/login/oauth/authorize",
+  },
+  discord: {
+    pluginId: "discord",
+    provider: "discord",
+    clientIdEnv: "DISCORD_CLIENT_ID",
+    clientSecretEnv: "DISCORD_CLIENT_SECRET",
+    scopes: ["identify", "email"],
+    authorizeUrl: "https://discord.com/api/oauth2/authorize",
+  },
+  slack: {
+    pluginId: "slack",
+    provider: "slack",
+    clientIdEnv: "SLACK_CLIENT_ID",
+    clientSecretEnv: "SLACK_CLIENT_SECRET",
+    scopes: ["identity.basic", "identity.email"],
+    authorizeUrl: "https://slack.com/oauth/v2/authorize",
+  },
+  notion: {
+    pluginId: "notion",
+    provider: "notion",
+    clientIdEnv: "NOTION_CLIENT_ID",
+    clientSecretEnv: "NOTION_CLIENT_SECRET",
+    scopes: [],
+    authorizeUrl: "https://api.notion.com/v1/oauth/authorize",
+  },
+  spotify: {
+    pluginId: "spotify",
+    provider: "spotify",
+    clientIdEnv: "SPOTIFY_CLIENT_ID",
+    clientSecretEnv: "SPOTIFY_CLIENT_SECRET",
+    scopes: ["user-read-email", "playlist-read-private"],
+    authorizeUrl: "https://accounts.spotify.com/authorize",
+  },
+};
+
+export const PLUGIN_OAUTH_READY_IDS: readonly string[] = Object.keys(PLUGIN_OAUTH_PROVIDERS);
+
+export interface StorageWithRemove extends StorageLike {
+  removeItem?(key: string): void;
+}
+
+/**
+ * Removes locally cached OAuth account plugin selection state (used on sign-out
+ * so no stale account chips survive across sessions). Built-in local tool
+ * preferences are stored separately under OMNI_BUILTIN_PLUGINS_KEY.
+ */
+export function clearLocalPluginState(storage?: StorageWithRemove | null): void {
+  const store =
+    storage ??
+    (typeof window !== "undefined" && typeof window.localStorage !== "undefined"
+      ? window.localStorage
+      : null);
+  if (!store) return;
+  try {
+    if (typeof store.removeItem === "function") {
+      store.removeItem(OMNI_PLUGINS_STATE_KEY);
+    } else {
+      store.setItem(OMNI_PLUGINS_STATE_KEY, JSON.stringify(createEmptyPluginState()));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Builds the default honest status map:
+ * - Real built-in capabilities (Weather, News, Wikipedia, Translate, Google Maps)
+ *   are marked available (kind: "builtin", status: "disconnected" until enabled).
+ * - External OAuth integrations remain honestly "coming-soon" (unavailable)
+ *   until real server OAuth credentials are configured.
+ */
+export function buildDefaultPluginRecords(
+  catalog: readonly PluginDefinition[] = PLUGIN_REGISTRY
+): Record<string, PluginRuntimeRecord> {
+  const out: Record<string, PluginRuntimeRecord> = {};
+  for (const p of catalog) {
+    if (isBuiltInPlugin(p.id)) {
+      out[p.id] = {
+        id: p.id,
+        kind: "builtin",
+        available: true,
+        status: "disconnected",
+      };
+      continue;
+    }
+    const spec = PLUGIN_OAUTH_PROVIDERS[p.id];
+    out[p.id] = {
+      id: p.id,
+      kind: "oauth",
+      available: false,
+      status: "coming-soon",
+      ...(spec ? { provider: spec.provider } : {}),
+    };
+  }
+  return out;
+}
+
+/**
+ * Returns strictly verified connected plugin IDs:
+ * - Built-in plugins (`kind === "builtin"`) when enabled locally or in records.
+ * - Account OAuth plugins (`kind === "oauth"`) ONLY when signed in AND server-confirmed connected.
+ */
+export function getVerifiedConnectedPluginIds(
+  records: Readonly<Record<string, PluginRuntimeRecord | undefined>> | null | undefined,
+  isSignedIn: boolean
+): string[] {
+  if (!records) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const p of PLUGIN_REGISTRY) {
+    if (seen.has(p.id)) continue;
+    const rec = records[p.id];
+    if (!rec || !rec.available || rec.status !== "connected") continue;
+    const isBuiltIn = rec.kind === "builtin" || isBuiltInPlugin(p.id);
+    if (!isBuiltIn && !isSignedIn) continue;
+    seen.add(p.id);
+    out.push(p.id);
+  }
+  return out;
+}
+
+export type PluginFilterTab = "All" | "Connected" | "Built-in" | PluginCategory;
+
+export interface PluginFilterParams {
+  query?: string;
+  category?: PluginFilterTab;
+  connectedIds?: readonly string[] | ReadonlySet<string>;
+}
+
+/**
+ * Filters plugin catalogue entries cleanly by search query (name, description,
+ * category, or id) and category tab ("All", "Connected", "Built-in", or a PluginCategory).
+ * Deduplicates by plugin id to guarantee no duplicate cards ever appear.
+ */
+export function filterPlugins<T extends PluginDefinition>(
+  catalog: readonly T[],
+  { query = "", category = "All", connectedIds }: PluginFilterParams
+): T[] {
+  const q = query.trim().toLowerCase();
+  const connectedSet =
+    connectedIds instanceof Set ? connectedIds : new Set(connectedIds ?? []);
+  const seen = new Set<string>();
+  const out: T[] = [];
+
+  for (const plugin of catalog) {
+    if (seen.has(plugin.id)) continue;
+    seen.add(plugin.id);
+
+    if (category === "Connected" && !connectedSet.has(plugin.id)) continue;
+    if (category === "Built-in" && !isBuiltInPlugin(plugin.id)) continue;
+    if (
+      category !== "All" &&
+      category !== "Connected" &&
+      category !== "Built-in" &&
+      plugin.category !== category
+    ) {
+      continue;
+    }
+
+    if (q) {
+      const capText = BUILTIN_PLUGIN_CAPABILITIES[plugin.id]?.whatItDoes ?? "";
+      const hay = `${plugin.name} ${plugin.description} ${capText} ${plugin.category} ${plugin.id}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+    }
+
+    out.push(plugin);
+  }
+
+  return out;
+}
+
+/**
+ * Maps Settings Tools built-in connector IDs to their canonical plugin IDs so
+ * Plugins page, Composer chips, and Settings agree on real connection status.
+ */
+export const CONNECTOR_TO_PLUGIN_ID: Readonly<Record<string, string>> = {
+  email: "gmail",
+  calendar: "calendar",
+  cloud_storage: "drive",
+  browser_automation: "playwright",
+  database: "supabase",
+};
+
+

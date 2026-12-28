@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   PanelLeftOpen,
   SquarePen,
@@ -99,18 +99,21 @@ import {
 } from "./utils/workflows";
 import { loadCustomTools, saveCustomTools } from "./utils/connectors";
 import {
-  beginPluginConnect,
+  buildDefaultPluginRecords,
   buildSelectedPluginsPromptAddon,
-  cancelPluginPending,
-  confirmPluginConnected,
+  clearLocalPluginState,
+  createEmptyPluginState,
   disconnectPluginState,
   getPluginById,
-  loadPluginConnectionState,
+  getVerifiedConnectedPluginIds,
+  isBuiltInPlugin,
+  loadBuiltInPluginIds,
+  saveBuiltInPluginIds,
   savePluginConnectionState,
-  togglePluginEnabled,
   togglePluginSelectedForChat,
   type PluginConnectionState,
   type PluginDefinition,
+  type PluginRuntimeRecord,
 } from "./utils/plugins";
 import { evaluateSafeMath } from "./utils/dataAnalysis";
 import {
@@ -172,6 +175,7 @@ interface PendingRequest {
   text?: string;
   attachments?: Attachment[];
   view?: AppView;
+  pluginId?: string;
 }
 
 const STORAGE_KEYS = {
@@ -317,9 +321,28 @@ export default function App() {
   const [memories, setMemories] = useState<MemoryItem[]>(() => loadMemories());
   const [workflows, setWorkflows] = useState<WorkflowTemplate[]>(() => loadWorkflows());
   const [customTools, setCustomTools] = useState<CustomApiTool[]>(() => loadCustomTools());
-  const [pluginState, setPluginState] = useState<PluginConnectionState>(() =>
-    loadPluginConnectionState()
+  const [pluginState, setPluginState] = useState<PluginConnectionState>(() => {
+    const initialBuiltIns = loadBuiltInPluginIds();
+    return {
+      connectedIds: initialBuiltIns,
+      pendingIds: [],
+      selectedForChatIds: initialBuiltIns,
+      updatedAt: Date.now(),
+    };
+  });
+  const [enabledBuiltInIds, setEnabledBuiltInIds] = useState<string[]>(() =>
+    loadBuiltInPluginIds()
   );
+  const [pluginRecords, setPluginRecords] = useState<Record<string, PluginRuntimeRecord>>(() =>
+    buildDefaultPluginRecords()
+  );
+  const [pluginStatusLoading, setPluginStatusLoading] = useState(false);
+  const [pluginStatusError, setPluginStatusError] = useState<string | null>(null);
+  const [connectingPluginId, setConnectingPluginId] = useState<string | null>(null);
+  const [disconnectingPluginId, setDisconnectingPluginId] = useState<string | null>(null);
+  const [pluginErrors, setPluginErrors] = useState<Record<string, string>>({});
+  const [pendingConnectPluginId, setPendingConnectPluginId] = useState<string | null>(null);
+
   const updatePluginState = (updater: (prev: PluginConnectionState) => PluginConnectionState) => {
     setPluginState((prev) => {
       const next = updater(prev);
@@ -327,14 +350,144 @@ export default function App() {
       return next;
     });
   };
+
+  const syncCombinedPluginState = useCallback(
+    (
+      nextOAuthRecords: Readonly<Record<string, PluginRuntimeRecord>>,
+      nextBuiltIns: readonly string[],
+      isSignedInNow: boolean
+    ) => {
+      const builtInSet = new Set(nextBuiltIns);
+      const oauthConnected = isSignedInNow
+        ? getVerifiedConnectedPluginIds(nextOAuthRecords, true).filter(
+            (id) => !isBuiltInPlugin(id)
+          )
+        : [];
+      const combinedConnected = Array.from(new Set([...nextBuiltIns, ...oauthConnected]));
+      const combinedSet = new Set(combinedConnected);
+      setPluginState((prev) => {
+        const preservedSelected = prev.selectedForChatIds.filter((id) => combinedSet.has(id));
+        const next: PluginConnectionState = {
+          connectedIds: combinedConnected,
+          pendingIds: [],
+          selectedForChatIds: preservedSelected.length > 0 || prev.selectedForChatIds.length === 0
+            ? preservedSelected
+            : Array.from(builtInSet),
+          updatedAt: Date.now(),
+        };
+        if (isSignedInNow) {
+          savePluginConnectionState(next);
+        } else {
+          clearLocalPluginState();
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const applyPluginStatusPayload = useCallback(
+    (
+      list: PluginRuntimeRecord[] | undefined,
+      isSignedInNow: boolean
+    ) => {
+      const nextRecords = buildDefaultPluginRecords();
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          if (item && typeof item.id === "string" && !isBuiltInPlugin(item.id)) {
+            nextRecords[item.id] = item;
+          }
+        }
+      }
+      setPluginRecords(nextRecords);
+      syncCombinedPluginState(nextRecords, enabledBuiltInIds, isSignedInNow);
+    },
+    [enabledBuiltInIds, syncCombinedPluginState]
+  );
+
+  const fetchPluginStatus = useCallback(
+    async (overrideToken?: string, overrideSignedIn?: boolean) => {
+      setPluginStatusLoading(true);
+      setPluginStatusError(null);
+      try {
+        const token = overrideToken ?? idToken;
+        const res = await fetch("/api/plugins/status", {
+          method: "GET",
+          credentials: "same-origin",
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        if (!res.ok) {
+          throw new Error("Could not load plugin connection status. Please try again.");
+        }
+        const data = (await res.json()) as {
+          authenticated?: boolean;
+          plugins?: PluginRuntimeRecord[];
+        };
+        const signedIn =
+          typeof overrideSignedIn === "boolean"
+            ? overrideSignedIn
+            : Boolean(data.authenticated && (overrideToken || latestUserRef.current));
+        applyPluginStatusPayload(data.plugins, signedIn);
+      } catch (err) {
+        setPluginStatusError(
+          err instanceof Error
+            ? err.message
+            : "Could not load plugin connection status. Please try again."
+        );
+      } finally {
+        setPluginStatusLoading(false);
+      }
+    },
+    [idToken, applyPluginStatusPayload]
+  );
+
+  useEffect(() => {
+    void fetchPluginStatus(idToken || undefined, Boolean(user));
+  }, [user?.id, fetchPluginStatus]);
+
+  // Combined records passed to PluginsView & SettingsView so all surfaces match 100%
+  const effectivePluginRecords = useMemo(() => {
+    const merged: Record<string, PluginRuntimeRecord> = { ...pluginRecords };
+    const builtInSet = new Set(enabledBuiltInIds);
+    for (const id of Object.keys(merged)) {
+      if (isBuiltInPlugin(id)) {
+        merged[id] = {
+          id,
+          kind: "builtin",
+          available: true,
+          status: builtInSet.has(id) ? "connected" : "disconnected",
+        };
+      }
+    }
+    return merged;
+  }, [pluginRecords, enabledBuiltInIds]);
+
+  const builtInEnabledObjects = useMemo(
+    () =>
+      enabledBuiltInIds
+        .map((id) => getPluginById(id))
+        .filter((p): p is PluginDefinition => Boolean(p)),
+    [enabledBuiltInIds]
+  );
+
+  const verifiedOAuthConnectedIds = useMemo(
+    () =>
+      user
+        ? getVerifiedConnectedPluginIds(pluginRecords, true).filter(
+            (id) => !isBuiltInPlugin(id)
+          )
+        : [],
+    [pluginRecords, user]
+  );
+
   const connectedPluginObjects = useMemo(
     () =>
       user
-        ? pluginState.connectedIds
+        ? verifiedOAuthConnectedIds
             .map((id) => getPluginById(id))
             .filter((p): p is PluginDefinition => Boolean(p))
         : [],
-    [user, pluginState.connectedIds]
+    [user, verifiedOAuthConnectedIds]
   );
   const [pendingCharts, setPendingCharts] = useState<DataChartSpec[]>([]);
   const [activeReminderAlert, setActiveReminderAlert] = useState<{
@@ -1029,12 +1182,16 @@ export default function App() {
     if (!isSilent) {
       showToast(`Welcome, ${profile.name}`);
     }
+    void fetchPluginStatus(credential, true);
 
     // Auto-resume any pending gated request or navigation right after sign-in
     // Pass overrideToken AND overrideUser so stale React closures never re-open login.
     const pending = pendingRequestRef.current;
     pendingRequestRef.current = null;
     if (pending) {
+      if (pending.pluginId) {
+        setPendingConnectPluginId(pending.pluginId);
+      }
       if (pending.view) {
         setActiveView(pending.view);
       } else if (pending.text || (pending.attachments && pending.attachments.length > 0)) {
@@ -1056,6 +1213,25 @@ export default function App() {
   const handleLogout = () => {
     fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
     clearSession();
+    clearLocalPluginState();
+    setPluginRecords(buildDefaultPluginRecords());
+    // Keep guest-local built-in plugins active, clear all account OAuth connections
+    setPluginState({
+      connectedIds: enabledBuiltInIds,
+      pendingIds: [],
+      selectedForChatIds: pluginState.selectedForChatIds.filter((id) =>
+        isBuiltInPlugin(id) && enabledBuiltInIds.includes(id)
+      ),
+      updatedAt: Date.now(),
+    });
+    setPluginErrors({});
+    setPluginStatusError(null);
+    setConnectingPluginId(null);
+    setDisconnectingPluginId(null);
+    setPendingConnectPluginId(null);
+    if (settings.enabledPlugins.length > 0) {
+      updateSettings({ enabledPlugins: [] });
+    }
     pendingRequestRef.current = null;
     try {
       window.google?.accounts?.id?.disableAutoSelect?.();
@@ -1067,25 +1243,27 @@ export default function App() {
     showToast("Logged out");
   };
 
-  const handleRequireAuth = (reason: string, pendingView?: AppView) => {
+  const handleRequireAuth = (reason: string, pendingView?: AppView, pendingPluginId?: string) => {
     // Once signed in, NEVER show a login modal or prompt
     if (latestUserRef.current || user) {
       trySilentGoogleRefresh();
       return;
     }
-    if (pendingView) {
-      pendingRequestRef.current = { view: pendingView };
+    if (pendingView || pendingPluginId) {
+      pendingRequestRef.current = {
+        ...(pendingView ? { view: pendingView } : {}),
+        ...(pendingPluginId ? { pluginId: pendingPluginId } : {}),
+      };
     }
     setAuthReason(reason);
     setAuthOpen(true);
   };
 
   const handleNavigate = (view: AppView) => {
-    const gated: AppView[] = ["images", "plugins", "tools"];
+    const gated: AppView[] = ["images", "tools"];
     if (gated.includes(view) && !user) {
       const labelMap: Record<string, string> = {
         images: "create or edit images",
-        plugins: "use Plugins",
         tools: "use Smart Tools",
       };
       handleRequireAuth(`Sign in with Google to ${labelMap[view] || "continue"}.`, view);
@@ -2062,7 +2240,11 @@ export default function App() {
           toolContext: buildToolPromptAddon(resolvedTool),
           toolCreditCost: resolvedTool?.creditCost,
           selectedPlugins: pluginState.selectedForChatIds,
-          pluginContext: buildSelectedPluginsPromptAddon(user ? pluginState.selectedForChatIds : []),
+          pluginContext: buildSelectedPluginsPromptAddon(
+            user
+              ? pluginState.selectedForChatIds
+              : pluginState.selectedForChatIds.filter((id) => isBuiltInPlugin(id))
+          ),
           location,
         },
         callbacks: {
@@ -2680,6 +2862,11 @@ export default function App() {
   };
 
   const handleTogglePlugin = (pluginId: string) => {
+    const rec = pluginRecords[pluginId];
+    if (!user || !rec?.available || rec.status !== "connected") {
+      showToast("Connect this plugin first before enabling it.");
+      return;
+    }
     const exists = settings.enabledPlugins.includes(pluginId);
     const next = exists
       ? settings.enabledPlugins.filter((p) => p !== pluginId)
@@ -2687,17 +2874,138 @@ export default function App() {
     updateSettings({ enabledPlugins: next });
   };
 
-  const handleToggleEnabledPlugin = (pluginId: string) => {
-    const wasEnabled =
-      pluginState.connectedIds.includes(pluginId) &&
-      pluginState.selectedForChatIds.includes(pluginId);
-    updatePluginState((prev) => togglePluginEnabled(prev, pluginId));
-    const nextSettingsPlugins = wasEnabled
-      ? settings.enabledPlugins.filter((p) => p !== pluginId)
-      : Array.from(new Set([...settings.enabledPlugins, pluginId]));
-    updateSettings({ enabledPlugins: nextSettingsPlugins });
+  const handleClearPluginError = (pluginId: string) => {
+    setPluginErrors((prev) => {
+      if (!(pluginId in prev)) return prev;
+      const next = { ...prev };
+      delete next[pluginId];
+      return next;
+    });
+  };
+
+  const handleConnectPlugin = (pluginId: string) => {
+    const meta = getPluginById(pluginId);
+    const name = meta?.name || pluginId;
+
+    // Built-in plugins work immediately for both guests and signed-in users (persisted locally).
+    if (isBuiltInPlugin(pluginId)) {
+      handleClearPluginError(pluginId);
+      setPendingConnectPluginId(null);
+      const nextBuiltIns = Array.from(new Set([...enabledBuiltInIds, pluginId]));
+      setEnabledBuiltInIds(nextBuiltIns);
+      saveBuiltInPluginIds(nextBuiltIns);
+      setPluginState((prev) => {
+        const next: PluginConnectionState = {
+          connectedIds: Array.from(new Set([...prev.connectedIds, pluginId])),
+          pendingIds: prev.pendingIds.filter((id) => id !== pluginId),
+          selectedForChatIds: Array.from(new Set([...prev.selectedForChatIds, pluginId])),
+          updatedAt: Date.now(),
+        };
+        if (user) savePluginConnectionState(next);
+        return next;
+      });
+      showToast(`${name} enabled for chat`);
+      return;
+    }
+
+    const rec = pluginRecords[pluginId];
+
+    // Never allow fake connections for unavailable/coming-soon plugins.
+    if (!rec || !rec.available) {
+      setPluginErrors((prev) => ({
+        ...prev,
+        [pluginId]: `${name} is coming soon — external account OAuth isn't configured yet.`,
+      }));
+      return;
+    }
+
+    // Only prompt sign-in when a guest actually clicks Connect on an OAuth plugin.
+    if (!user) {
+      handleRequireAuth(`Sign in with Google to connect ${name}.`, "plugins", pluginId);
+      return;
+    }
+
+    handleClearPluginError(pluginId);
+    setPendingConnectPluginId(null);
+    setConnectingPluginId(pluginId);
+    // Honest fail-closed guard: never claim Connected without a real completed OAuth exchange.
+    window.setTimeout(() => {
+      setConnectingPluginId((curr) => (curr === pluginId ? null : curr));
+      setPluginErrors((prev) => ({
+        ...prev,
+        [pluginId]: `Couldn't start ${name} authorization yet. The server OAuth callback isn't active in this environment.`,
+      }));
+    }, 250);
+  };
+
+  const handleCancelPluginConnect = (pluginId: string) => {
+    if (connectingPluginId === pluginId) {
+      setConnectingPluginId(null);
+    }
     const name = getPluginById(pluginId)?.name || pluginId;
-    showToast(`${name} ${wasEnabled ? "disabled" : "enabled"} for chat & tools`);
+    setPluginErrors((prev) => ({
+      ...prev,
+      [pluginId]: `${name} connection was cancelled. Nothing was connected.`,
+    }));
+  };
+
+  const handleDisconnectPlugin = async (pluginId: string) => {
+    const name = getPluginById(pluginId)?.name || pluginId;
+
+    // Built-in plugins disable immediately locally (works for guests & signed-in users).
+    if (isBuiltInPlugin(pluginId)) {
+      handleClearPluginError(pluginId);
+      const nextBuiltIns = enabledBuiltInIds.filter((id) => id !== pluginId);
+      setEnabledBuiltInIds(nextBuiltIns);
+      saveBuiltInPluginIds(nextBuiltIns);
+      setPluginState((prev) => {
+        const next = disconnectPluginState(prev, pluginId);
+        if (user) savePluginConnectionState(next);
+        return next;
+      });
+      showToast(`${name} disabled`);
+      return;
+    }
+
+    if (!user) {
+      handleRequireAuth(`Sign in with Google to manage ${name}.`, "plugins", pluginId);
+      return;
+    }
+    setDisconnectingPluginId(pluginId);
+    handleClearPluginError(pluginId);
+    try {
+      const res = await fetch("/api/plugins/disconnect", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify({ pluginId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        plugins?: PluginRuntimeRecord[];
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to disconnect ${name}. Please try again.`);
+      }
+      applyPluginStatusPayload(data.plugins, true);
+      updatePluginState((prev) => disconnectPluginState(prev, pluginId));
+      if (settings.enabledPlugins.includes(pluginId)) {
+        updateSettings({
+          enabledPlugins: settings.enabledPlugins.filter((id) => id !== pluginId),
+        });
+      }
+      showToast(`${name} disconnected`);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : `Failed to disconnect ${name}. Please try again.`;
+      setPluginErrors((prev) => ({ ...prev, [pluginId]: msg }));
+      showToast(msg);
+    } finally {
+      setDisconnectingPluginId(null);
+    }
   };
 
   const isEmptyHome = activeView === "chat" && (!activeChat || activeChat.messages.length === 0);
@@ -2968,6 +3276,13 @@ export default function App() {
                   explicitMediaLimitJustHit={explicitMediaLimitJustHit}
                   activeTool={activeTool}
                   onClearActiveTool={() => setActiveTool(null)}
+                  builtInPlugins={builtInEnabledObjects}
+                  connectedPlugins={connectedPluginObjects}
+                  selectedPluginIds={pluginState.selectedForChatIds}
+                  onTogglePluginForChat={(id) =>
+                    updatePluginState((prev) => togglePluginSelectedForChat(prev, id))
+                  }
+                  onOpenPlugins={() => handleNavigate("plugins")}
                 />
               </div>
             </>
@@ -3058,6 +3373,7 @@ export default function App() {
                   explicitMediaLimitJustHit={explicitMediaLimitJustHit}
                   activeTool={activeTool}
                   onClearActiveTool={() => setActiveTool(null)}
+                  builtInPlugins={builtInEnabledObjects}
                   connectedPlugins={connectedPluginObjects}
                   selectedPluginIds={pluginState.selectedForChatIds}
                   onTogglePluginForChat={(id) =>
@@ -3171,56 +3487,39 @@ export default function App() {
             />
           )}
 
-          {activeView === "plugins" &&
-            (user ? (
-              <PluginsView
-                connectedPlugins={pluginState.connectedIds}
-                pendingPlugins={pluginState.pendingIds}
-                selectedForChat={pluginState.selectedForChatIds}
-                onTogglePlugin={handleToggleEnabledPlugin}
-                onStartConnect={(id) =>
-                  updatePluginState((prev) => beginPluginConnect(prev, id))
-                }
-                onConfirmConnect={(id) => {
-                  updatePluginState((prev) => confirmPluginConnected(prev, id));
-                  const name = getPluginById(id)?.name || id;
-                  showToast(`${name} enabled`);
-                }}
-                onCancelPending={(id) =>
-                  updatePluginState((prev) => cancelPluginPending(prev, id))
-                }
-                onDisconnectPlugin={(id) => {
-                  updatePluginState((prev) => disconnectPluginState(prev, id));
-                  const name = getPluginById(id)?.name || id;
-                  showToast(`${name} disabled`);
-                }}
-                onToggleChatPlugin={(id) =>
-                  updatePluginState((prev) => togglePluginSelectedForChat(prev, id))
-                }
-                onOpenChat={() => handleNavigate("chat")}
-                onOpenBrainTools={() => {
-                  setSmartToolsTab("brain");
-                  setActiveView("tools");
-                }}
-              />
-            ) : (
-              <div className="h-full flex flex-col items-center justify-center px-6 text-center">
-                <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
-                  Plugins
-                </h1>
-                <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 max-w-sm">
-                  Sign in with Google to enable and manage plugins.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleRequireAuth("Sign in with Google to use Plugins.", "plugins")}
-                  className="mt-5 inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
-                >
-                  <GoogleGIcon className="w-4 h-4 bg-white rounded-full p-0.5 shrink-0" />
-                  <span>Continue with Google</span>
-                </button>
-              </div>
-            ))}
+          {activeView === "plugins" && (
+            <PluginsView
+              isSignedIn={Boolean(user)}
+              pluginRecords={effectivePluginRecords}
+              selectedForChat={pluginState.selectedForChatIds}
+              statusLoading={pluginStatusLoading}
+              statusError={pluginStatusError}
+              onRetryStatus={() => void fetchPluginStatus(idToken || undefined, Boolean(user))}
+              connectingPluginId={connectingPluginId}
+              disconnectingPluginId={disconnectingPluginId}
+              pluginErrors={pluginErrors}
+              onClearPluginError={handleClearPluginError}
+              pendingConnectPluginId={pendingConnectPluginId}
+              onDismissPendingConnect={() => setPendingConnectPluginId(null)}
+              onConnectPlugin={handleConnectPlugin}
+              onCancelConnect={handleCancelPluginConnect}
+              onDisconnectPlugin={(id) => void handleDisconnectPlugin(id)}
+              onToggleChatPlugin={(id) =>
+                updatePluginState((prev) => togglePluginSelectedForChat(prev, id))
+              }
+              onRequestSignIn={(reason, pluginId) =>
+                handleRequireAuth(
+                  reason || "Sign in with Google to connect plugins to your account.",
+                  "plugins",
+                  pluginId
+                )
+              }
+              onOpenBrainTools={() => {
+                setSmartToolsTab("brain");
+                handleNavigate("tools");
+              }}
+            />
+          )}
 
           {activeView === "tools" &&
             (user ? (
@@ -3335,6 +3634,9 @@ export default function App() {
                 persistCustomTools(customTools.filter((t) => t.id !== id))
               }
               onTogglePlugin={handleTogglePlugin}
+              pluginRecords={effectivePluginRecords}
+              onDisconnectPlugin={(id) => void handleDisconnectPlugin(id)}
+              onOpenPlugins={() => setActiveView("plugins")}
               onOpenAuth={() => {
                 setAuthReason(undefined);
                 setAuthOpen(true);

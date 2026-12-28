@@ -45,7 +45,16 @@ import {
   sanitizeModelText,
   stripContinuationOverlap,
 } from "./src/utils/systemPrompt.ts";
-import { buildSelectedPluginsPromptAddon } from "./src/utils/plugins.ts";
+import {
+  buildSelectedPluginsPromptAddon,
+  getActiveBuiltInPluginFlags,
+  getPluginById,
+} from "./src/utils/plugins.ts";
+import {
+  buildPluginStatusResponse,
+  disconnectUserPluginConnection,
+  loadUserPluginConnections,
+} from "./functions/api/_shared/pluginOAuth.ts";
 import {
   computeChatMaxOutputTokens,
   detectAnswerTruncation,
@@ -1813,6 +1822,40 @@ async function startServer() {
     res.json({ ok: true, workspaceSource: "local-store" });
   });
 
+  // --- Plugins OAuth status & disconnect (never fakes connected state) ---
+  app.get("/api/plugins/status", async (req, res) => {
+    const { user } = await verifyRequestAuth(req);
+    const stored = user
+      ? await loadUserPluginConnections(process.env, user.sub)
+      : {};
+    const payload = buildPluginStatusResponse(process.env, Boolean(user), stored);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(payload);
+  });
+
+  app.post("/api/plugins/disconnect", async (req, res) => {
+    const { user } = await verifyRequestAuth(req);
+    if (!user) {
+      res.status(401).json({ error: "Please sign in with Google to manage plugin connections." });
+      return;
+    }
+    const pluginId = typeof req.body?.pluginId === "string" ? req.body.pluginId.trim() : "";
+    if (!pluginId || !getPluginById(pluginId)) {
+      res.status(400).json({ error: "Unknown plugin ID." });
+      return;
+    }
+    const result = await disconnectUserPluginConnection(process.env, user.sub, pluginId);
+    if (!result.ok) {
+      res.status(result.status || 503).json({
+        error: result.error || "Failed to disconnect plugin.",
+      });
+      return;
+    }
+    const payload = buildPluginStatusResponse(process.env, true, result.connections);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, pluginId, ...payload });
+  });
+
   // --- Website Builder APIs (quota, grounded income research, phased/one-go generation) ---
   async function loadWebsiteQuotaForReq(req: express.Request, tzOffsetMinutes?: number) {
     const { user } = await verifyRequestAuth(req);
@@ -2279,10 +2322,16 @@ async function startServer() {
       return;
     }
 
-    const isPlaceQuery = needsPlaceOrLocalGrounding(cleanPrompt);
+    const builtInFlags = getActiveBuiltInPluginFlags(selectedPlugins);
+    const isPlaceQuery =
+      needsPlaceOrLocalGrounding(cleanPrompt) || builtInFlags.forcePlaceGrounding;
     const childMode = isChildModeActive(cleanPrompt, Boolean(childModeFlag));
-    const useMaps = attachments.length === 0 && isMapsQuery(cleanPrompt);
-    const useSearch = !useMaps && attachments.length === 0 && needsLiveSearch(cleanPrompt);
+    const useMaps =
+      attachments.length === 0 && (isMapsQuery(cleanPrompt) || builtInFlags.forcePlaceGrounding);
+    const useSearch =
+      !useMaps &&
+      attachments.length === 0 &&
+      (needsLiveSearch(cleanPrompt) || builtInFlags.forceLiveSearch);
     const resolvedPluginContext =
       Array.isArray(selectedPlugins) && selectedPlugins.length > 0
         ? buildSelectedPluginsPromptAddon(selectedPlugins)

@@ -55,6 +55,7 @@ interface ComposerBarProps {
   explicitMediaLimitJustHit?: boolean;
   activeTool?: OmniBrainTool | null;
   onClearActiveTool?: () => void;
+  builtInPlugins?: PluginDefinition[];
   connectedPlugins?: PluginDefinition[];
   selectedPluginIds?: string[];
   onTogglePluginForChat?: (id: string) => void;
@@ -99,6 +100,7 @@ export function ComposerBar({
   explicitMediaLimitJustHit = false,
   activeTool = null,
   onClearActiveTool,
+  builtInPlugins = [],
   connectedPlugins = [],
   selectedPluginIds = [],
   onTogglePluginForChat,
@@ -354,7 +356,7 @@ export function ComposerBar({
         }}
       />
 
-      {/* Connected plugins selector chips (only when signed in and genuinely connected) */}
+      {/* Connected OAuth account plugins (strictly gated on signed-in + verified) */}
       {isLoggedIn && connectedPlugins.length > 0 && onTogglePluginForChat && (
         <div
           className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 px-1"
@@ -371,6 +373,43 @@ export function ComposerBar({
                 className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                }`}
+              >
+                {active && <Check className="w-3 h-3 shrink-0" />}
+                <span>{plugin.name}</span>
+              </button>
+            );
+          })}
+          {onOpenPlugins && (
+            <button
+              type="button"
+              onClick={onOpenPlugins}
+              className="min-h-[32px] inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Manage
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Enabled built-in Omni plugins (available to both guests and signed-in users) */}
+      {builtInPlugins.length > 0 && onTogglePluginForChat && (
+        <div
+          className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 px-1"
+          aria-label="Enabled built-in plugins for this message"
+        >
+          {builtInPlugins.map((plugin) => {
+            const active = selectedPluginIds.includes(plugin.id);
+            return (
+              <button
+                key={`builtin-${plugin.id}`}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onTogglePluginForChat(plugin.id)}
+                className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? "border-emerald-600 bg-emerald-600 text-white"
                     : "border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
                 }`}
               >

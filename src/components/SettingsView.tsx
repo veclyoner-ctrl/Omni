@@ -23,7 +23,7 @@ import {
   Download,
 } from "lucide-react";
 import { getInstallActionLabel, shouldShowInstallOption } from "../utils/pwaInstall";
-import { CONNECTOR_OFFICIAL_URLS } from "../utils/plugins";
+import { CONNECTOR_TO_PLUGIN_ID, type PluginRuntimeRecord } from "../utils/plugins";
 import type {
   AppSettings,
   ColorTheme,
@@ -88,6 +88,9 @@ interface SettingsViewProps {
   onToggleCustomTool: (id: string) => void;
   onDeleteCustomTool: (id: string) => void;
   onTogglePlugin: (id: string) => void;
+  pluginRecords?: Readonly<Record<string, PluginRuntimeRecord>>;
+  onDisconnectPlugin?: (id: string) => void;
+  onOpenPlugins?: () => void;
   onOpenAuth: () => void;
   onLogout: () => void;
   onClearHistory: () => void;
@@ -139,6 +142,9 @@ export function SettingsView({
   onToggleCustomTool,
   onDeleteCustomTool,
   onTogglePlugin,
+  pluginRecords,
+  onDisconnectPlugin,
+  onOpenPlugins,
   onOpenAuth,
   onLogout,
   onClearHistory,
@@ -898,8 +904,10 @@ export function SettingsView({
                   </div>
                   <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                     {BUILT_IN_CONNECTORS.map((c) => {
-                      const enabled = settings.enabledPlugins.includes(c.id);
-                      const officialUrl = CONNECTOR_OFFICIAL_URLS[c.id];
+                      const mappedPluginId = CONNECTOR_TO_PLUGIN_ID[c.id];
+                      const rec = mappedPluginId ? pluginRecords?.[mappedPluginId] : undefined;
+                      const isConnected = Boolean(user && rec?.available && rec.status === "connected");
+                      const isExpired = Boolean(user && rec?.available && rec.status === "expired");
                       return (
                         <div key={c.id} className="p-3.5 bg-white dark:bg-zinc-900/40 space-y-1.5">
                           <div className="flex items-center justify-between gap-3">
@@ -912,32 +920,56 @@ export function SettingsView({
                               </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
-                              {officialUrl && (
-                                <a
-                                  href={officialUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                              {isConnected && mappedPluginId ? (
+                                <>
+                                  <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                    Connected
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onDisconnectPlugin?.(mappedPluginId)}
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:border-red-300 hover:text-red-600 dark:hover:border-red-800 dark:hover:text-red-400 cursor-pointer"
+                                  >
+                                    Disconnect
+                                  </button>
+                                </>
+                              ) : isExpired ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPlugins?.()}
+                                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-amber-600 text-white hover:bg-amber-700 cursor-pointer"
                                 >
-                                  <span>Connect</span>
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
-                              )}
-                              {renderToggle(
-                                enabled,
-                                () => onTogglePlugin(c.id),
-                                `Toggle ${c.name} planning helper`
+                                  Reconnect
+                                </button>
+                              ) : (
+                                <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                                  Coming soon
+                                </span>
                               )}
                             </div>
                           </div>
-                          <div className="text-[11px] text-amber-700 dark:text-amber-400 flex items-start gap-1.5 pt-1">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                            <span>{c.connectInstructions}</span>
-                          </div>
+                          {!isConnected && (
+                            <div className="text-[11px] text-amber-700 dark:text-amber-400 flex items-start gap-1.5 pt-1">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <span>{c.connectInstructions}</span>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
                   </div>
+                  {onOpenPlugins && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={onOpenPlugins}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+                      >
+                        <span>Manage all plugins</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Custom HTTP API tools */}

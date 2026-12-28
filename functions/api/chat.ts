@@ -33,7 +33,10 @@ import {
   isVagueImageRequest,
   isVideoIntent,
 } from "../../src/utils/imageLimit.ts";
-import { buildSelectedPluginsPromptAddon } from "../../src/utils/plugins.ts";
+import {
+  buildSelectedPluginsPromptAddon,
+  getActiveBuiltInPluginFlags,
+} from "../../src/utils/plugins.ts";
 import { buildEnrichedImagePrompt } from "../../src/utils/imagePromptEnricher.ts";
 
 export {
@@ -1754,12 +1757,14 @@ const { request, env } = context;
     const childMode = isChildModeActive(cleanPrompt, Boolean(body.childMode));
     const responseLength =
       typeof body.responseLength === "string" ? body.responseLength : "balanced";
-    const isPlaceQuery = needsPlaceOrLocalGrounding(cleanPrompt);
+    const builtInFlags = getActiveBuiltInPluginFlags(body.selectedPlugins);
+    const isPlaceQuery =
+      needsPlaceOrLocalGrounding(cleanPrompt) || builtInFlags.forcePlaceGrounding;
     const shouldTryGrounding =
       attachments.length === 0 &&
       !body.image &&
-      !isTranslationRequest(cleanPrompt) &&
-      (isPlaceQuery || needsLiveSearch(cleanPrompt));
+      (builtInFlags.forceLiveSearch ||
+        (!isTranslationRequest(cleanPrompt) && (isPlaceQuery || needsLiveSearch(cleanPrompt))));
 
     const brainIntent = detectBrainIntent(cleanPrompt, hasPersonalAttachment);
     const unconnectedReply = getUnconnectedServiceReply(brainIntent, cleanPrompt);
@@ -1857,7 +1862,10 @@ const { request, env } = context;
         : contents;
 
       const generationConfig: Record<string, unknown> = {
-        temperature: isTranslationRequest(cleanPrompt) ? 0 : omniTier.temperature,
+        temperature:
+          isTranslationRequest(cleanPrompt) || builtInFlags.forceLowTemp
+            ? 0
+            : omniTier.temperature,
         maxOutputTokens,
       };
 
