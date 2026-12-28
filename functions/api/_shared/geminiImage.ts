@@ -538,6 +538,19 @@ export async function generateOmniImage(
   }
 
   const isEdit = options?.isEdit ?? hasInlineImagePart(parts);
+  // Pollinations is a text-to-image provider: it cannot edit or preserve the
+  // uploaded source image. Never return a newly generated image as an edit.
+  if (isEdit) {
+    return geminiFailure || {
+      ok: false,
+      status: 503,
+      errorStatus: "GEMINI_REQUIRED_FOR_IMAGE_EDIT",
+      rawText: "Image editing requires the Gemini image provider.",
+      retryAfterHeader: null,
+      quotaHit: false,
+    };
+  }
+
   const fallbackResult = await generateFallbackImage(cleanPrompt, aspectRatio, {
     fetchFn,
     timeoutMs: options?.fallbackTimeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS,

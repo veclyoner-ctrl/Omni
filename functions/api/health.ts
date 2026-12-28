@@ -71,18 +71,30 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
     time: Date.now(),
     checks: {
       chat: hasKey || hasWorkersAI ? "configured" : "not-configured",
+      chatProvider: hasKey ? "gemini-primary" : hasWorkersAI ? "cloudflare-workers-ai" : "not-configured",
       workersAiChat: hasWorkersAI ? "configured" : "not-configured",
-      imageGeneration: hasKey ? "configured" : "not-configured",
+      imageGeneration: hasKey ? "gemini-primary" : "pollinations-fallback",
+      imageEditing: hasKey ? "gemini" : "not-configured",
       imageFallback: "configured",
       imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
       imageFallbackModels: IMAGE_FALLBACK_MODELS,
       imageModels: PUBLIC_IMAGE_MODELS,
+      voiceOutput: hasKey ? "gemini-cloud-tts" : "browser-speech-fallback",
+      transcription: hasKey ? "gemini-primary" : hasWorkersAI ? "cloudflare-whisper" : "not-configured",
+      videoGeneration: hasKey ? "configured" : "not-configured",
+      websiteBuilder: hasKey ? "configured" : "not-configured",
       models: PUBLIC_MODELS,
       googleAuth: Boolean(env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID) ? "configured" : "not-configured",
       profileSyncMode: "non-blocking",
       supabaseSync: supabaseStatus,
       supabaseUrlValid,
     },
+    warnings: [
+      ...(!hasKey ? ["GEMINI_API_KEY is missing: Gemini-specific image editing, cloud TTS, video generation, and Website Builder are unavailable."] : []),
+      ...(!hasWorkersAI ? ["Cloudflare AI binding is missing: Workers AI chat and Whisper transcription are unavailable."] : []),
+      ...(!env?.GOOGLE_CLIENT_ID && !env?.VITE_GOOGLE_CLIENT_ID ? ["Google Client ID is missing: Google sign-in and authenticated media endpoints are unavailable."] : []),
+      ...(supabaseStatus !== "configured" ? ["Supabase server credentials are incomplete: authenticated cloud profile/workspace sync is unavailable."] : []),
+    ],
   };
 
   return new Response(JSON.stringify(payload, null, 2), {
