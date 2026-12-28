@@ -33,7 +33,7 @@ const WILD_FLORA_RE =
   /\b(trees?|forest|darakht|drakht|darakhton|drakhton|ped|podhe|jungle|pine|pines|cedar|cedars|alpine)\b|درخت|جنگل/i;
 
 export const PHOTOREALISTIC_BAN_CLAUSE =
-  "Strictly no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo.";
+  "Clean image with absolutely no watermark, no logo, no branding, no signature, no badge or overlay text (unless the user explicitly asks for visible text/logo). Follow the user's prompt exactly, including its colors and style; do not force dark or golden colors into the image. Strictly no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo.";
 
 export function hasExplicitNonPhotoStyle(prompt: string): boolean {
   const clean = (prompt || "").trim();
@@ -95,7 +95,7 @@ export function buildEnrichedImagePrompt(
       );
     }
     if (options.forFallbackProvider) {
-      return `${clean}, real DSLR photograph, photorealistic, ultra-detailed 8k, natural daylight, sharp focus on subject, authentic realistic textures, cinematic depth of field, balanced exposure and rich natural color grading, no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo`;
+      return `${clean}, no watermark, no logo, no branding, no signature, no badge or overlay text unless the user explicitly asks for it, follow the user's prompt colors exactly, real DSLR photograph, photorealistic, ultra-detailed 8k, natural daylight, sharp focus on subject, authentic realistic textures, cinematic depth of field, balanced exposure and rich natural color grading, no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo`;
     }
     return (
       `Edit the attached photo accurately and photorealistically according to the user's request. ` +
@@ -107,8 +107,8 @@ export function buildEnrichedImagePrompt(
 
   if (nonPhotoRequested) {
     return options.forFallbackProvider
-      ? `${clean}, ultra-detailed, crisp professional composition, clean legible text space, rich color grading`
-      : `Create a high-craft professional graphic designer artwork matching the user's exact request with balanced ${ratio} composition, rich color grading, and crisp detail. User request: ${clean}`;
+      ? `${clean}, ultra-detailed, crisp professional composition, clean legible text space, rich color grading, no watermark, no logo, no branding, no signature`
+      : `Create a high-craft professional graphic designer artwork matching the user's exact request with balanced ${ratio} composition, rich color grading, crisp detail, no watermark, no logo, no branding, no signature. User request: ${clean}`;
   }
 
   let natureSpecFull = "";
@@ -135,7 +135,7 @@ export function buildEnrichedImagePrompt(
     : "";
 
   if (options.forFallbackProvider) {
-    return `${clean}, real DSLR photograph, photorealistic, ultra-detailed 8k, natural cinematic lighting, sharp focus, authentic realistic textures, depth of field, rich color grading${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo`;
+    return `${clean}, no watermark, no logo, no branding, no signature, no badge or overlay text unless the user explicitly asks for it, follow the user's prompt colors exactly, real DSLR photograph, photorealistic, ultra-detailed 8k, natural cinematic lighting, sharp focus, authentic realistic textures, depth of field, rich color grading${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo`;
   }
 
   const lead = options.brief

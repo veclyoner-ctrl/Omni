@@ -477,7 +477,7 @@ export const COLOR_THEMES: Array<{
   accent: string;
 }> = [
   { id: "light", label: "Light", isDark: false, swatch: "#FFFFFF", accent: "#2563EB" },
-  { id: "dark", label: "Midnight", isDark: true, swatch: "#212121", accent: "#60A5FA" },
+  { id: "dark", label: "Dark Golden", isDark: true, swatch: "#0B0906", accent: "#D4AF37" },
   { id: "ocean", label: "Ocean Blue", isDark: true, swatch: "#0B192C", accent: "#38BDF8" },
   { id: "emerald", label: "Emerald Green", isDark: true, swatch: "#091E19", accent: "#34D399" },
   { id: "purple", label: "Royal Purple", isDark: true, swatch: "#1A102B", accent: "#C084FC" },
@@ -509,7 +509,7 @@ export const LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: "light",
+  theme: "dark",
   model: "omni-0.5",
   thinking: false,
   languagePreference: "auto",
