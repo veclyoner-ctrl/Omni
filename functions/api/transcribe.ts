@@ -1,5 +1,10 @@
+interface WorkersAIBinding {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
 interface Env {
   GEMINI_API_KEY?: string;
+  AI?: WorkersAIBinding;
 }
 
 interface EventContext {
@@ -12,11 +17,24 @@ const TRANSCRIBE_MODELS = [
   "gemini-flash-lite-latest",
   "gemini-2.5-flash-lite",
 ] as const;
+const MAX_AUDIO_BYTES = 12 * 1024 * 1024;
 
 function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
   const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/s);
   if (!match) return null;
-  return { mimeType: match[1].trim(), data: match[2].trim() };
+  return { mimeType: match[1].trim().toLowerCase(), data: match[2].trim() };
+}
+
+function decodeAudioBase64(data: string): Uint8Array | null {
+  if (!data || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return null;
+  try {
+    const binary = atob(data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
+  }
 }
 
 function getCorsHeaders(request: Request): Record<string, string> {
@@ -42,9 +60,30 @@ function jsonResponse(body: Record<string, unknown>, status: number, request: Re
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
       ...getCorsHeaders(request),
     },
   });
+}
+
+async function transcribeWithWorkersAI(
+  env: Env,
+  audioBytes: Uint8Array
+): Promise<string> {
+  if (typeof env?.AI?.run !== "function") return "";
+  try {
+    const result = await env.AI.run("@cf/openai/whisper", {
+      audio: Array.from(audioBytes),
+    });
+    if (!result || typeof result !== "object") return "";
+    const record = result as Record<string, unknown>;
+    return typeof record.text === "string" ? record.text.trim() : "";
+  } catch (error) {
+    console.error("[omni/transcribe] Workers AI Whisper failed", {
+      error: error instanceof Error ? error.name : "AI_BINDING_ERROR",
+    });
+    return "";
+  }
 }
 
 export async function onRequestOptions(context: EventContext): Promise<Response> {
@@ -53,10 +92,7 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
 
 export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
-  const apiKey = env?.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    return jsonResponse({ error: "Missing GEMINI_API_KEY." }, 500, request);
-  }
+  const apiKey = env?.GEMINI_API_KEY?.trim() || "";
 
   let body: { audioDataUrl?: string; languageHint?: string };
   try {
@@ -66,8 +102,15 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
 
   const parsed = typeof body?.audioDataUrl === "string" ? parseDataUrl(body.audioDataUrl) : null;
-  if (!parsed) {
-    return jsonResponse({ error: "No audio received." }, 400, request);
+  if (!parsed || !parsed.mimeType.startsWith("audio/")) {
+    return jsonResponse({ error: "No valid audio received." }, 400, request);
+  }
+  const audioBytes = decodeAudioBase64(parsed.data);
+  if (!audioBytes?.byteLength) {
+    return jsonResponse({ error: "The audio data is invalid." }, 400, request);
+  }
+  if (audioBytes.byteLength > MAX_AUDIO_BYTES) {
+    return jsonResponse({ error: "Audio must be 12 MB or smaller." }, 413, request);
   }
 
   const hint = body.languageHint || "auto";
@@ -78,45 +121,57 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       ? "Transcribe the spoken audio verbatim in Roman Urdu or English as spoken. Output ONLY the transcribed words, nothing else."
       : "Transcribe the spoken audio accurately in its spoken language (English, Urdu, or Roman Urdu). Output ONLY the transcribed words, nothing else.";
 
-  for (const model of TRANSCRIBE_MODELS) {
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  { inlineData: { mimeType: parsed.mimeType, data: parsed.data } },
-                  { text: instruction },
-                ],
-              },
-            ],
-            generationConfig: { temperature: 0, maxOutputTokens: 512 },
-          }),
-        }
-      );
-      if (!resp.ok) continue;
-      const data = (await resp.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const text = (data.candidates?.[0]?.content?.parts ?? [])
-        .map((p) => p.text ?? "")
-        .join("")
-        .trim();
-      if (text) {
-        return jsonResponse({ text }, 200, request);
+  if (apiKey) {
+    for (const model of TRANSCRIBE_MODELS) {
+      try {
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    { inlineData: { mimeType: parsed.mimeType, data: parsed.data } },
+                    { text: instruction },
+                  ],
+                },
+              ],
+              generationConfig: { temperature: 0, maxOutputTokens: 512 },
+            }),
+          }
+        );
+        if (!resp.ok) continue;
+        const data = (await resp.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = (data.candidates?.[0]?.content?.parts ?? [])
+          .map((p) => p.text ?? "")
+          .join("")
+          .trim();
+        if (text) return jsonResponse({ text, provider: "gemini" }, 200, request);
+      } catch {
+        // Try the next Gemini model before using the Cloudflare fallback.
       }
-    } catch {
-      // retry next model
     }
   }
 
-  return jsonResponse({ error: "Could not transcribe audio right now." }, 502, request);
+  const workersAiText = await transcribeWithWorkersAI(env, audioBytes);
+  if (workersAiText) {
+    return jsonResponse({ text: workersAiText, provider: "cloudflare-workers-ai-whisper" }, 200, request);
+  }
+
+  if (!apiKey && typeof env?.AI?.run !== "function") {
+    return jsonResponse(
+      { error: "Voice transcription is not configured. Add GEMINI_API_KEY or enable the Cloudflare AI binding." },
+      503,
+      request
+    );
+  }
+  return jsonResponse({ error: "Could not transcribe audio right now. Please try again." }, 502, request);
 }
