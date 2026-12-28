@@ -42,6 +42,7 @@ async function getHmacKey(env: WebsiteQuotaEnv): Promise<CryptoKey | null> {
   if (typeof crypto === "undefined" || !crypto.subtle) return null;
   const seed = (
     env.WEBSITE_QUOTA_SECRET ||
+    env.SUPABASE_SERVICE_ROLE_KEY ||
     env.GOOGLE_CLIENT_ID ||
     env.VITE_GOOGLE_CLIENT_ID ||
     env.GEMINI_API_KEY ||
