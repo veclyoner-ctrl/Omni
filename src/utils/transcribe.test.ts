@@ -58,7 +58,7 @@ describe("Cloudflare Pages voice transcription", () => {
     assert.equal(invalid.status, 400);
     assert.equal(called, false);
 
-    const tooLargeData = "A".repeat(16 * 1024 * 1024);
+    const tooLargeData = "A".repeat(16 * 1024 * 1024 + 4);
     const oversized = await onRequestPost({
       request: new Request("https://omni.test/api/transcribe", {
         method: "POST",
