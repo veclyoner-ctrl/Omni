@@ -487,3 +487,15 @@ body, body * {
   --accent: #d4af37 !important;
   --accent-soft: rgba(212, 175, 55, 0.16) !important;
 }
+
+body, body * {
+  --omni-bg: #0b0906 !important;
+  --omni-surface: #171208 !important;
+  --omni-surface-2: #211809 !important;
+  --omni-text: #f5d98b !important;
+  --omni-muted: #c9a959 !important;
+  --omni-border: rgba(212, 175, 55, 0.35) !important;
+  --omni-accent: #d4af37 !important;
+  --omni-accent-soft: rgba(212, 175, 55, 0.16) !important;
+  font-family: "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
