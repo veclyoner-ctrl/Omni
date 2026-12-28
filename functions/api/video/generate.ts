@@ -1,5 +1,6 @@
 import { handleGeminiVideoRequest, type GeminiVideoEnv } from "../_shared/geminiVideo.ts";
 import { verifyOmniGoogleRequest, type OmniGoogleAuthEnv } from "../_shared/google.ts";
+import { isSameOriginRequest } from "../_shared/security.ts";
 
 interface Env extends GeminiVideoEnv, OmniGoogleAuthEnv {}
 interface EventContext { request: Request; env: Env; }
@@ -27,6 +28,12 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
 
 export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
+  if (!isSameOriginRequest(request)) {
+    return new Response(JSON.stringify({ error: "Cross-origin request blocked." }), {
+      status: 403,
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors(request) },
+    });
+  }
   const verifiedUser = await verifyOmniGoogleRequest(request, env);
   if (!verifiedUser) {
     return new Response(JSON.stringify({

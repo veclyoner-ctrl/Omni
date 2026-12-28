@@ -41,6 +41,15 @@ import {
   gatherLivePluginData,
   looksLikeDisconnectedSearchRefusal,
 } from "./_shared/livePluginData.ts";
+import { verifyOmniGoogleRequest } from "./_shared/google.ts";
+import { loadUserPluginConnections } from "./_shared/pluginOAuth.ts";
+import {
+  isSameOriginRequest,
+  resolveThinkingForModel,
+  sanitizeSelectedPluginsForUser,
+  validateModelId,
+  wrapUntrustedContext,
+} from "./_shared/security.ts";
 import { buildEnrichedImagePrompt } from "../../src/utils/imagePromptEnricher.ts";
 
 export {
@@ -185,11 +194,12 @@ function getCorsHeaders(request: Request): Record<string, string> {
 
 function ndjsonResponse(
   events: Array<Record<string, unknown>>,
-  request: Request
+  request: Request,
+  status = 200
 ): Response {
   const body = events.map((ev) => JSON.stringify(ev)).join("\n") + "\n";
   return new Response(body, {
-    status: 200,
+    status,
     headers: {
       ...NDJSON_HEADERS,
       ...getCorsHeaders(request),
@@ -197,7 +207,7 @@ function ndjsonResponse(
   });
 }
 
-function errorNdjson(message: string, request: Request): Response {
+function errorNdjson(message: string, request: Request, status = 200): Response {
   return ndjsonResponse(
     [
       { type: "delta", text: message },
@@ -208,7 +218,8 @@ function errorNdjson(message: string, request: Request): Response {
         creditDeducted: 0,
       },
     ],
-    request
+    request,
+    status
   );
 }
 
@@ -1018,8 +1029,8 @@ interface ResolvedOmniTier {
 }
 
 function resolveOmniTier(requested?: string): ResolvedOmniTier {
-  const clean = (requested || "").trim();
-  switch (clean) {
+  const safeId = validateModelId(requested);
+  switch (safeId) {
     case "omni-0.1":
       return {
         omniModel: "omni-0.1",
@@ -1035,22 +1046,7 @@ function resolveOmniTier(requested?: string): ResolvedOmniTier {
         thinkingBudget: 256,
       };
     case "omni-0.5":
-    case "":
-      return {
-        omniModel: "omni-0.5",
-        model: "gemini-3.5-flash-lite",
-        temperature: 0.3,
-        thinkingBudget: 0,
-      };
     default:
-      if ((PUBLIC_GEMINI_CHAIN as readonly string[]).includes(clean)) {
-        return {
-          omniModel: clean,
-          model: clean,
-          temperature: 0.25,
-          thinkingBudget: 0,
-        };
-      }
       return {
         omniModel: "omni-0.5",
         model: "gemini-3.5-flash-lite",
@@ -1312,6 +1308,9 @@ let chatReservationSettled = false;
 try {
 
 const { request, env } = context;
+  if (!isSameOriginRequest(request)) {
+    return errorNdjson("Cross-origin request blocked.", request, 403);
+  }
   const fetchFn = deps.fetchFn ?? fetch;
   const sleepFn = deps.sleepFn ?? DEFAULT_SLEEP;
   const attemptTimeoutMs = deps.attemptTimeoutMs ?? 18000;
@@ -1322,6 +1321,15 @@ const { request, env } = context;
     } catch {
       return errorNdjson("Invalid request body. Please try sending your message again.", request);
     }
+    const verifiedUserForPolicy = await verifyOmniGoogleRequest(request, env).catch(() => null);
+    const verifiedOAuthIds = verifiedUserForPolicy
+      ? Object.keys(await loadUserPluginConnections(env as Record<string, string | undefined>, verifiedUserForPolicy.sub).catch(() => ({})))
+      : [];
+    body.model = validateModelId(body.model);
+    body.selectedPlugins = sanitizeSelectedPluginsForUser(body.selectedPlugins, {
+      isSignedIn: Boolean(verifiedUserForPolicy),
+      verifiedOAuthPluginIds: verifiedOAuthIds,
+    });
 
     const rawPrompt =
       typeof body.prompt === "string"
@@ -1815,14 +1823,17 @@ const { request, env } = context;
     }
 
     const memoryContext =
-      typeof body.memoryContext === "string" ? body.memoryContext : "";
+      typeof body.memoryContext === "string" && body.memoryContext.trim()
+        ? wrapUntrustedContext("user_memory", body.memoryContext, 2400)
+        : "";
     const basePluginContext =
       Array.isArray(body.selectedPlugins) && body.selectedPlugins.length > 0
         ? buildSelectedPluginsPromptAddon(body.selectedPlugins)
-        : typeof body.pluginContext === "string"
-        ? body.pluginContext.trim().slice(0, 2400)
         : "";
-    const pluginContext = [basePluginContext, liveBundle.combinedContext]
+    const safeLiveContext = liveBundle.combinedContext
+      ? wrapUntrustedContext("live_plugin_data", liveBundle.combinedContext, 6000)
+      : "";
+    const pluginContext = [basePluginContext, safeLiveContext]
       .filter(Boolean)
       .join("\n\n");
     const systemText = ensureEpistemicPolicyIncluded(
@@ -1857,11 +1868,13 @@ const { request, env } = context;
     const requestedModel = omniTier.model;
     const modelCandidates = buildModelCandidates(requestedModel);
     const attemptModels = buildAttemptSchedule(modelCandidates, 4);
-
-    const hasThinking = Boolean(
-      (body.thinking && (body.thinkingLevel === "high" || body.thinkingLevel === "medium")) ||
-        omniTier.thinkingBudget > 0
+    const resolvedThinking = resolveThinkingForModel(
+      validateModelId(body.model),
+      body.thinking,
+      body.thinkingLevel
     );
+
+    const hasThinking = Boolean(resolvedThinking.enabled || omniTier.thinkingBudget > 0);
     const maxOutputTokens = computeChatMaxOutputTokens({
       prompt: cleanPrompt,
       responseLength,
@@ -1901,10 +1914,10 @@ const { request, env } = context;
       };
 
       // Never send thinkingBudget: 0 because Gemini v1beta rejects it with 400 INVALID_ARGUMENT.
-      // Only include thinkingConfig if thinking is explicitly requested and positive.
-      if (body.thinking && (body.thinkingLevel === "high" || body.thinkingLevel === "medium")) {
+      // Only include thinkingConfig when server-validated thinking is enabled for a capable model.
+      if (resolvedThinking.enabled && resolvedThinking.budget > 0) {
         generationConfig.thinkingConfig = {
-          thinkingBudget: body.thinkingLevel === "high" ? 512 : 128,
+          thinkingBudget: resolvedThinking.budget,
         };
       } else if (omniTier.thinkingBudget > 0 && modelName === omniTier.model) {
         generationConfig.thinkingConfig = {

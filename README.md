@@ -33,3 +33,7 @@ npx tsx --test src/utils/*.test.ts
 - Authenticated chat and image generation now reserve quota on the server through Supabase's atomic `consume_omni_allowance` RPC. Failed provider requests are refunded through a service-role-only RPC, and the client reconciles server-returned balances instead of locally debiting authenticated requests.
 - Guest chat and the in-browser Video Studio still use local-only allowance state; they are not authoritative server-side billing/security limits. Both Express and Cloudflare Pages provide the server-side `/api/chat` route; Cloudflare Pages also provides the dedicated image function.
 - Authenticated workspace data (chats, projects, library, and settings) now syncs through the Supabase `omni_workspace_state` table from Express and Cloudflare Pages. Guest state remains local. See [`SUPABASE.md`](./SUPABASE.md) for exact runtime boundaries and required environment variables.
+
+## Omni Rules Bundle
+- All product, navigation, UI/UX, code parity, permission, security, and release standards live in [`docs/omni-rules/README.md`](./docs/omni-rules/README.md) (`v1.0.0`).
+

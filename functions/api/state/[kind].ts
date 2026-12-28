@@ -1,4 +1,5 @@
 import { verifyOmniGoogleRequest } from "../_shared/google.ts";
+import { isSameOriginRequest } from "../_shared/security.ts";
 import {
   writeOmniWorkspacePart,
   type OmniWorkspaceKind,
@@ -48,6 +49,9 @@ export async function onRequestOptions({ request }: EventContext): Promise<Respo
 }
 
 export async function onRequestPut({ request, env, params }: EventContext): Promise<Response> {
+  if (!isSameOriginRequest(request)) {
+    return jsonResponse(request, { error: "Cross-origin request blocked." }, 403);
+  }
   const user = await verifyOmniGoogleRequest(request, env);
   if (!user) {
     return jsonResponse(request, { error: "Please sign in with Google." }, 401);
@@ -58,6 +62,7 @@ export async function onRequestPut({ request, env, params }: EventContext): Prom
     return jsonResponse(request, { error: "Invalid workspace resource." }, 404);
   }
 
+  const maxBytes = 8 * 1024 * 1024;
   const length = Number(request.headers.get("Content-Length") || 0);
   if (length > 9 * 1024 * 1024) {
     return jsonResponse(request, { error: "Workspace update exceeds the 8 MiB limit." }, 413);
@@ -65,7 +70,12 @@ export async function onRequestPut({ request, env, params }: EventContext): Prom
 
   let body: Record<string, unknown>;
   try {
-    const parsed = await request.json();
+    const rawBody = await request.text();
+    const actualBytes = new TextEncoder().encode(rawBody).byteLength;
+    if (actualBytes > maxBytes) {
+      return jsonResponse(request, { error: "Workspace update exceeds the 8 MiB limit." }, 413);
+    }
+    const parsed = JSON.parse(rawBody);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return jsonResponse(request, { error: "Invalid workspace update." }, 400);
     }

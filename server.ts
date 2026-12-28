@@ -60,6 +60,14 @@ import {
   looksLikeDisconnectedSearchRefusal,
 } from "./functions/api/_shared/livePluginData.ts";
 import {
+  isLegitimateWebsiteRefinement,
+  isSameOriginRequest,
+  resolveThinkingForModel,
+  sanitizeSelectedPluginsForUser,
+  validateModelId,
+  wrapUntrustedContext,
+} from "./functions/api/_shared/security.ts";
+import {
   computeChatMaxOutputTokens,
   detectAnswerTruncation,
 } from "./src/utils/answerCompleteness.ts";
@@ -534,25 +542,32 @@ async function callPublicImageChain(
   return { ok: false, status: result.status, errorStatus: result.errorStatus };
 }
 
-function mapOmniModel(omniModel?: string, prompt?: string): {
+function mapOmniModel(
+  omniModel?: string,
+  _prompt?: string,
+  rawThinking?: unknown,
+  rawThinkingLevel?: unknown
+): {
   model: string;
   thinkingLevel?: "minimal" | "low" | "medium" | "high";
   temperature: number;
 } {
-  switch (omniModel) {
+  const safeId = validateModelId(omniModel);
+  const resolvedThinking = resolveThinkingForModel(safeId, rawThinking, rawThinkingLevel);
+  switch (safeId) {
     case "omni-0.1":
-      return { model: "gemini-flash-lite-latest", thinkingLevel: "minimal", temperature: 0.15 };
+      return { model: "gemini-flash-lite-latest", thinkingLevel: undefined, temperature: 0.15 };
     case "omni-1.2":
       return {
         model: "gemini-4-hydrogen",
-        thinkingLevel: typeof prompt === "string" && prompt.trim().length > 140 ? "low" : "minimal",
+        thinkingLevel: resolvedThinking.enabled ? resolvedThinking.level ?? "high" : "low",
         temperature: 0.4,
       };
     case "omni-0.5":
     default:
       return {
         model: "gemini-3.5-flash-lite",
-        thinkingLevel: "low",
+        thinkingLevel: resolvedThinking.enabled ? resolvedThinking.level ?? "medium" : undefined,
         temperature: 0.3,
       };
   }
@@ -1356,6 +1371,24 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: "25mb" }));
 
+  // Same-origin CSRF guard on mutating /api/* routes (mirrors Cloudflare Functions parity)
+  app.use("/api", (req, res, next) => {
+    if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH" || req.method === "DELETE") {
+      const fullUrl = `${req.protocol}://${req.get("host") || "localhost"}${req.originalUrl}`;
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (typeof v === "string") headers.set(k, v);
+        else if (Array.isArray(v)) headers.set(k, v.join(", "));
+      }
+      const webReq = new Request(fullUrl, { method: req.method, headers });
+      if (!isSameOriginRequest(webReq)) {
+        res.status(403).json({ error: "Cross-origin request blocked." });
+        return;
+      }
+    }
+    next();
+  });
+
   // --- Persistence APIs (profiles, chats, projects, library, settings, credits) ---
   app.get("/api/state", async (req, res) => {
     const store = readStore();
@@ -1950,7 +1983,7 @@ async function startServer() {
       typeof body.tzOffsetMinutes === "number" && Number.isFinite(body.tzOffsetMinutes)
         ? body.tzOffsetMinutes
         : undefined;
-    const isRefinement = stage === "refine" || Boolean(body.isRefinement);
+    const isRefinement = isLegitimateWebsiteRefinement(body, stage);
     const consumesSlotNow = !isRefinement && (stage === "full" || stage === "build");
 
     if (!prompt && !refineInstruction && !body.existingProject) {
@@ -2013,16 +2046,20 @@ async function startServer() {
   // --- Share link APIs ---
   app.post("/api/share", (req, res) => {
     const { title, messages } = req.body ?? {};
-    if (!Array.isArray(messages)) {
+    if (!Array.isArray(messages) || messages.length === 0) {
       res.status(400).json({ error: "Nothing to share yet." });
+      return;
+    }
+    if (messages.length > 200) {
+      res.status(413).json({ error: "Conversation is too large to share." });
       return;
     }
     const id = crypto.randomBytes(6).toString("base64url");
     const store = readStore();
     store.shares[id] = {
       id,
-      title: typeof title === "string" && title.trim() ? title.trim() : "Shared Omni chat",
-      messages,
+      title: typeof title === "string" && title.trim() ? title.trim().slice(0, 160) : "Shared Omni chat",
+      messages: messages.slice(0, 200),
       createdAt: Date.now(),
     };
     writeStore(store);
@@ -2073,7 +2110,9 @@ async function startServer() {
       message = "",
       history = [],
       attachments = [],
-      model: omniModel = "omni-0.5",
+      model: rawOmniModel = "omni-0.5",
+      thinking: rawThinking = false,
+      thinkingLevel: rawThinkingLevel = undefined,
       userName = "",
       location = null,
       languagePreference = "auto",
@@ -2084,10 +2123,18 @@ async function startServer() {
       activeToolId = "",
       toolContext = "",
       toolCreditCost = undefined,
-      selectedPlugins = [],
-      pluginContext: rawPluginContext = "",
+      selectedPlugins: rawSelectedPlugins = [],
+      pluginContext: _rawPluginContext = "",
       isVoiceNote = false,
     } = req.body ?? {};
+    const omniModel = validateModelId(rawOmniModel);
+    const verifiedOAuthIds = chatUser
+      ? Object.keys(await loadUserPluginConnections(process.env, chatUser.sub).catch(() => ({})))
+      : [];
+    const selectedPlugins = sanitizeSelectedPluginsForUser(rawSelectedPlugins, {
+      isSignedIn: Boolean(chatUser),
+      verifiedOAuthPluginIds: verifiedOAuthIds,
+    });
 
     const cleanPrompt = String(prompt || message || "").trim();
     const cleanContinuationPrefix = typeof continuationPrefix === "string" ? continuationPrefix : "";
@@ -2370,27 +2417,41 @@ async function startServer() {
     const basePluginContext =
       Array.isArray(selectedPlugins) && selectedPlugins.length > 0
         ? buildSelectedPluginsPromptAddon(selectedPlugins)
-        : typeof rawPluginContext === "string"
-        ? rawPluginContext.trim().slice(0, 2400)
         : "";
-    const resolvedPluginContext = [basePluginContext, liveBundle.combinedContext]
+    const safeLiveContext = liveBundle.combinedContext
+      ? wrapUntrustedContext("live_plugin_data", liveBundle.combinedContext, 6000)
+      : "";
+    const resolvedPluginContext = [basePluginContext, safeLiveContext]
       .filter(Boolean)
       .join("\n\n");
+    const safeMemoryContext =
+      typeof memoryContext === "string" && memoryContext.trim()
+        ? wrapUntrustedContext("user_memory", memoryContext, 2400)
+        : "";
+    const safeToolContext =
+      typeof toolContext === "string" && toolContext.trim()
+        ? wrapUntrustedContext("tool_context", toolContext, 2400)
+        : "";
     const systemInstruction = ensureEpistemicPolicyIncluded(
       buildSystemInstruction(userName, "", cleanPrompt, {
         languagePreference: typeof languagePreference === "string" ? languagePreference : "auto",
         childMode,
         responseLength: typeof responseLength === "string" ? responseLength : "balanced",
         isPlaceQuery,
-        memoryContext: typeof memoryContext === "string" ? memoryContext : "",
+        memoryContext: safeMemoryContext,
         intent: brainIntent,
-        toolContext: typeof toolContext === "string" ? toolContext : "",
+        toolContext: safeToolContext,
         pluginContext: resolvedPluginContext,
         liveSearchEnabled: useMaps || useSearch || liveOkResults.length > 0,
         isVoiceNote: Boolean(isVoiceNote),
       })
     );
-    const { model: geminiModel, thinkingLevel } = mapOmniModel(omniModel, cleanPrompt);
+    const { model: geminiModel, thinkingLevel } = mapOmniModel(
+      omniModel,
+      cleanPrompt,
+      rawThinking,
+      rawThinkingLevel
+    );
 
     let chatReservation: OmniAllowanceReservation | null = null;
     let chatReservationSettled = false;
@@ -3198,8 +3259,13 @@ async function startServer() {
   app.post("/api/transcribe", async (req, res) => {
     const { audioDataUrl = "", languageHint = "auto" } = req.body ?? {};
     const parsed = typeof audioDataUrl === "string" ? parseDataUrl(audioDataUrl) : null;
-    if (!parsed) {
-      res.status(400).json({ error: "No audio received." });
+    if (!parsed || !parsed.mimeType.toLowerCase().startsWith("audio/")) {
+      res.status(400).json({ error: "No valid audio received." });
+      return;
+    }
+    const estBytes = Math.floor((parsed.data.length * 3) / 4);
+    if (estBytes > 8 * 1024 * 1024) {
+      res.status(413).json({ error: "Audio must be 8 MB or smaller." });
       return;
     }
     try {
@@ -3234,13 +3300,18 @@ async function startServer() {
   app.post("/api/tts", async (req, res) => {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
-      res.status(500).json({ error: "Missing GEMINI_API_KEY." });
+      res.status(503).json({ error: "Cloud voice synthesis is not configured on this server." });
       return;
     }
 
     const { text = "", language = "auto", voiceType = "default" } = req.body ?? {};
+    const rawText = typeof text === "string" ? text : "";
+    if (rawText.length > 16000) {
+      res.status(413).json({ error: "Text is too long for voice synthesis." });
+      return;
+    }
     const langStr = typeof language === "string" ? language.trim() : "auto";
-    const cleanText = cleanTextForCloudTts(String(text || ""), langStr);
+    const cleanText = cleanTextForCloudTts(rawText, langStr);
     if (!cleanText) {
       res.status(400).json({ error: "No readable text provided." });
       return;

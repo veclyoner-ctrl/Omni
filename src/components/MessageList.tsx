@@ -808,9 +808,11 @@ export function MessageList({
                         );
                       },
                       a({ href, children }) {
+                        const safeHref = href && isSafeExternalHttpUrl(href) ? href : undefined;
+                        if (!safeHref) return <span className="text-zinc-600 dark:text-zinc-400">{children}</span>;
                         return (
                           <a
-                            href={href}
+                            href={safeHref}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-blue-600 dark:text-blue-400 underline underline-offset-2"
@@ -1076,7 +1078,7 @@ export function MessageList({
               {/* Google Maps Place Links (ONLY when Maps grounding returns places) */}
               {msg.places && msg.places.length > 0 && (
                 <div className="mt-3 space-y-1.5">
-                  {msg.places.map((p) => (
+                  {msg.places.filter((p) => isSafeExternalHttpUrl(p.url)).map((p) => (
                     <a
                       key={p.url}
                       href={p.url}

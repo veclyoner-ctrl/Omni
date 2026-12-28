@@ -1,4 +1,4 @@
-import { reserveOmniAllowance, refundOmniAllowance } from "./_shared/allowances.ts";
+import { isSameOriginRequest } from "./_shared/security.ts";
 import { verifyOmniGoogleRequest, type OmniGoogleAuthEnv } from "./_shared/google.ts";
 import { generateOmniImage } from "./_shared/geminiImage.ts";
 import { inferImageAspectRatio } from "../../src/utils/imageLimit.ts";
@@ -92,11 +92,15 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
 export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
 
+  if (!isSameOriginRequest(request)) {
+    return jsonResponse({ error: "Cross-origin request blocked.", creditDeducted: 0 }, 403, request);
+  }
+
   const verifiedUser = await verifyOmniGoogleRequest(request, env);
   const userId = verifiedUser?.sub || null;
   if (!userId) {
     return jsonResponse(
-      { error: "Please log in with Google first, and I will create that right away.", loginRequired: true, creditDeducted: 0 },
+      { error: "Please sign in with Google first, and I will create that right away.", loginRequired: true, creditDeducted: 0 },
       401,
       request
     );

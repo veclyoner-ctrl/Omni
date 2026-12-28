@@ -1,4 +1,5 @@
 import { verifyOmniGoogleRequest } from "../_shared/google.ts";
+import { isSameOriginRequest } from "../_shared/security.ts";
 import {
   buildPluginStatusResponse,
   disconnectUserPluginConnection,
@@ -40,6 +41,9 @@ export async function onRequestOptions({ request }: EventContext): Promise<Respo
 }
 
 export async function onRequestPost({ request, env }: EventContext): Promise<Response> {
+  if (!isSameOriginRequest(request)) {
+    return json(request, { error: "Cross-origin request blocked." }, 403);
+  }
   const user = await verifyOmniGoogleRequest(request, env);
   if (!user) {
     return json(request, { error: "Please sign in with Google to manage plugin connections." }, 401);

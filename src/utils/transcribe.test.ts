@@ -41,7 +41,8 @@ describe("Cloudflare Pages voice transcription", () => {
     });
     const data = await response.json() as { error?: string };
     assert.equal(response.status, 503);
-    assert.match(data.error || "", /GEMINI_API_KEY|Cloudflare AI binding/);
+    assert.match(data.error || "", /temporarily unavailable/i);
+    assert.ok(!/GEMINI_API_KEY/i.test(data.error || ""));
   });
 
   it("rejects non-audio and oversized payloads before model invocation", async () => {

@@ -417,6 +417,7 @@ export interface LibraryItem {
 export interface AppSettings {
   theme: ColorTheme;
   model: OmniModelId;
+  thinking?: boolean;
   languagePreference: string;
   childMode: boolean;
   responseLength: ResponseLength;
@@ -441,6 +442,7 @@ export interface OmniModelOption {
   name: string;
   shortLabel: string;
   subtitle: string;
+  supportsThinking: boolean;
 }
 
 export const OMNI_MODELS: OmniModelOption[] = [
@@ -448,19 +450,22 @@ export const OMNI_MODELS: OmniModelOption[] = [
     id: "omni-0.1",
     name: "Omni 0.1",
     shortLabel: "0.1",
-    subtitle: "Instant replies",
+    subtitle: "Instant replies (no Think mode)",
+    supportsThinking: false,
   },
   {
     id: "omni-0.5",
     name: "Omni 0.5",
     shortLabel: "0.5",
     subtitle: "Everyday intelligence",
+    supportsThinking: true,
   },
   {
     id: "omni-1.2",
     name: "Omni 1.2",
     shortLabel: "1.2",
-    subtitle: "Think harder",
+    subtitle: "Deep reasoning",
+    supportsThinking: true,
   },
 ];
 
@@ -506,6 +511,7 @@ export const LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "light",
   model: "omni-0.5",
+  thinking: false,
   languagePreference: "auto",
   childMode: false,
   responseLength: "balanced",

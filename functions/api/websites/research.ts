@@ -1,6 +1,7 @@
 import {
   researchIncomeProjectWithGemini,
 } from "../_shared/websiteBuilderBackend.ts";
+import { isSameOriginRequest } from "../_shared/security.ts";
 
 interface Env {
   GEMINI_API_KEY?: string;
@@ -43,6 +44,9 @@ export async function onRequestPost(
   { request, env }: EventContext,
   deps?: { fetchFn?: typeof fetch }
 ): Promise<Response> {
+  if (!isSameOriginRequest(request)) {
+    return json(request, { error: "Cross-origin request blocked." }, 403);
+  }
   let body: Record<string, unknown>;
   try {
     const parsed = await request.json();

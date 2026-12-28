@@ -12,6 +12,10 @@ import {
   readServerWebsiteQuota,
   type WebsiteQuotaEnv,
 } from "../_shared/websiteQuotaStore.ts";
+import {
+  isLegitimateWebsiteRefinement,
+  isSameOriginRequest,
+} from "../_shared/security.ts";
 
 interface Env extends WebsiteQuotaEnv {
   GEMINI_API_KEY?: string;
@@ -60,6 +64,9 @@ export async function onRequestPost(
   { request, env }: EventContext,
   deps?: { fetchFn?: typeof fetch }
 ): Promise<Response> {
+  if (!isSameOriginRequest(request)) {
+    return json(request, { error: "Cross-origin request blocked." }, 403);
+  }
   let body: Record<string, unknown>;
   try {
     const parsed = await request.json();
@@ -97,7 +104,7 @@ export async function onRequestPost(
     typeof body.tzOffsetMinutes === "number" && Number.isFinite(body.tzOffsetMinutes)
       ? body.tzOffsetMinutes
       : undefined;
-  const isRefinement = stage === "refine" || Boolean(body.isRefinement);
+  const isRefinement = isLegitimateWebsiteRefinement(body, stage);
   const consumesSlotNow = !isRefinement && (stage === "full" || stage === "build");
 
   if (!prompt && !refineInstruction && !body.existingProject) {

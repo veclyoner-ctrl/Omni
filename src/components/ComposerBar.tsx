@@ -14,6 +14,8 @@ import {
   FileText,
   Check,
   StopCircle,
+  Lightbulb,
+  ChevronDown,
 } from "lucide-react";
 import type { Attachment, DataChartSpec, OmniModelId, VoiceLang } from "../types";
 import type { OmniBrainTool } from "../utils/omniBrain";
@@ -36,6 +38,8 @@ interface ComposerBarProps {
   onStop?: () => void;
   model: OmniModelId;
   onChangeModel: (m: OmniModelId) => void;
+  thinking?: boolean;
+  onToggleThinking?: (next: boolean) => void;
   voiceLang: VoiceLang;
   onOpenVoiceCall: () => void;
   onOpenImages?: () => void;
@@ -81,6 +85,8 @@ export function ComposerBar({
   onStop,
   model,
   onChangeModel,
+  thinking = false,
+  onToggleThinking,
   voiceLang,
   onOpenVoiceCall,
   onOpenImages,
@@ -107,9 +113,12 @@ export function ComposerBar({
   onOpenPlugins,
 }: ComposerBarProps) {
   const [plusOpen, setPlusOpen] = useState(false);
-  const [thinkOpen, setThinkOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const activeModel = OMNI_MODELS.find((o) => o.id === model) ?? OMNI_MODELS[1];
+  const supportsThinking = Boolean(activeModel.supportsThinking);
+  const effectiveThinking = supportsThinking && Boolean(thinking);
 
   const visiblePill = getVisibleLimitPill({
     surface: "chat",
@@ -142,7 +151,7 @@ export function ComposerBar({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
-  const thinkMenuRef = useRef<HTMLDivElement>(null);
+  const modelMenuRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -160,8 +169,8 @@ export function ComposerBar({
       if (plusMenuRef.current && !plusMenuRef.current.contains(e.target as Node)) {
         setPlusOpen(false);
       }
-      if (thinkMenuRef.current && !thinkMenuRef.current.contains(e.target as Node)) {
-        setThinkOpen(false);
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -483,102 +492,9 @@ export function ComposerBar({
 
       {/* Countdown/limit pills removed — Omni usage is unlimited */}
 
-      {/* Rounded Ask Omni search bar */}
-      <div className="relative rounded-[26px] bg-white dark:bg-[#2F2F2F] border border-zinc-200/80 dark:border-zinc-700/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] dark:shadow-none px-3 py-1.5 flex items-end gap-1.5 transition-colors focus-within:border-zinc-300 dark:focus-within:border-zinc-600">
-        {/* + icon only */}
-        <div className="relative shrink-0" ref={plusMenuRef}>
-          <button
-            type="button"
-            onClick={() => setPlusOpen((v) => !v)}
-            aria-label="Add attachment or tool"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-          >
-            <Plus className="w-5 h-5" />
-          </button>
-
-          {plusOpen && (
-            <div className="absolute bottom-12 left-0 w-52 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl py-1.5 z-40 animate-omni-in">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isLoggedIn) {
-                    setPlusOpen(false);
-                    onRequireAuth("Sign in with Google to upload or edit photos.");
-                    return;
-                  }
-                  galleryInputRef.current?.click();
-                }}
-                className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4 text-zinc-500" />
-                <span>Gallery</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isLoggedIn) {
-                    setPlusOpen(false);
-                    onRequireAuth("Sign in with Google to take or edit photos.");
-                    return;
-                  }
-                  cameraInputRef.current?.click();
-                }}
-                className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <Camera className="w-4 h-4 text-zinc-500" />
-                <span>Camera</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isLoggedIn) {
-                    setPlusOpen(false);
-                    onRequireAuth("Sign in with Google to upload files.");
-                    return;
-                  }
-                  fileInputRef.current?.click();
-                }}
-                className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <Paperclip className="w-4 h-4 text-zinc-500" />
-                <span>Files</span>
-              </button>
-              <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
-              <button
-                type="button"
-                onClick={() => {
-                  setPlusOpen(false);
-                  if (!isLoggedIn) {
-                    onRequireAuth("Sign in with Google to create or edit images.");
-                    return;
-                  }
-                  onOpenImages?.();
-                }}
-                className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <Wand2 className="w-4 h-4 text-zinc-500" />
-                <span>Create or edit image</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPlusOpen(false);
-                  if (!isLoggedIn) {
-                    onRequireAuth("Sign in with Google to use Smart Tools.");
-                    return;
-                  }
-                  onOpenTools();
-                }}
-                className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <Wrench className="w-4 h-4 text-zinc-500" />
-                <span>Smart Tools</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Text input */}
+      {/* Rounded Ask Omni search bar (canonical task order left -> right) */}
+      <div className="relative rounded-[26px] bg-white dark:bg-[#2F2F2F] border border-zinc-200/80 dark:border-zinc-700/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] dark:shadow-none px-3 pt-2.5 pb-1.5 flex flex-col gap-1 transition-colors focus-within:border-zinc-300 dark:focus-within:border-zinc-600">
+        {/* Full-width text input */}
         <textarea
           ref={textareaRef}
           rows={1}
@@ -587,99 +503,242 @@ export function ComposerBar({
           onKeyDown={handleKeyDown}
           placeholder={listening ? "Listening..." : placeholder}
           aria-label="Ask Omni"
-          className="flex-1 min-w-0 resize-none bg-transparent py-1.5 px-1 text-[15px] leading-snug text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none max-h-40"
+          className="w-full min-w-0 resize-none bg-transparent py-1 px-1 text-[15px] leading-snug text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none max-h-40"
         />
 
-        {/* Selected model label (model picker) */}
-        <div className="relative shrink-0" ref={thinkMenuRef}>
+        {/* Canonical toolbar row: [+] -> [Think] -> [Model] -> [Mic] -> [Send / Voice call] */}
+        <div className="flex items-center gap-1 min-w-0">
+          {/* 1. + Attach / tools */}
+          <div className="relative shrink-0" ref={plusMenuRef}>
+            <button
+              type="button"
+              onClick={() => setPlusOpen((v) => !v)}
+              aria-label="Add attachment or tool"
+              title="Add attachment or tool"
+              className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+
+            {plusOpen && (
+              <div className="absolute bottom-12 left-0 w-52 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl py-1.5 z-40 animate-omni-in">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isLoggedIn) {
+                      setPlusOpen(false);
+                      onRequireAuth("Sign in with Google to upload or edit photos.");
+                      return;
+                    }
+                    galleryInputRef.current?.click();
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-zinc-500" />
+                  <span>Gallery</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isLoggedIn) {
+                      setPlusOpen(false);
+                      onRequireAuth("Sign in with Google to take or edit photos.");
+                      return;
+                    }
+                    cameraInputRef.current?.click();
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <Camera className="w-4 h-4 text-zinc-500" />
+                  <span>Camera</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isLoggedIn) {
+                      setPlusOpen(false);
+                      onRequireAuth("Sign in with Google to upload files.");
+                      return;
+                    }
+                    fileInputRef.current?.click();
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <Paperclip className="w-4 h-4 text-zinc-500" />
+                  <span>Files</span>
+                </button>
+                <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusOpen(false);
+                    if (!isLoggedIn) {
+                      onRequireAuth("Sign in with Google to create or edit images.");
+                      return;
+                    }
+                    onOpenImages?.();
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <Wand2 className="w-4 h-4 text-zinc-500" />
+                  <span>Create or edit image</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusOpen(false);
+                    if (!isLoggedIn) {
+                      onRequireAuth("Sign in with Google to use Smart Tools.");
+                      return;
+                    }
+                    onOpenTools();
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <Wrench className="w-4 h-4 text-zinc-500" />
+                  <span>Smart Tools</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Think reasoning MODE toggle (distinct from model selector) */}
           <button
             type="button"
-            onClick={() => setThinkOpen((v) => !v)}
-            className={`h-9 px-2.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              model === "omni-1.2"
-                ? "text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60"
+            data-testid="composer-think-toggle"
+            aria-pressed={effectiveThinking}
+            disabled={!supportsThinking}
+            onClick={() => {
+              if (!supportsThinking) return;
+              onToggleThinking?.(!effectiveThinking);
+            }}
+            title={
+              supportsThinking
+                ? effectiveThinking
+                  ? "Think mode is on — click for standard replies"
+                  : "Turn on Think mode for step-by-step reasoning"
+                : `${activeModel.name} does not support Think mode. Switch to Omni 0.5 or Omni 1.2.`
+            }
+            aria-label={
+              supportsThinking
+                ? effectiveThinking
+                  ? "Turn off Think reasoning mode"
+                  : "Turn on Think reasoning mode"
+                : `Think mode unavailable on ${activeModel.name}`
+            }
+            className={`h-9 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+              !supportsThinking
+                ? "text-zinc-400 dark:text-zinc-600 cursor-not-allowed opacity-70"
+                : effectiveThinking
+                ? "bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/70 cursor-pointer"
+                : "text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+            }`}
+          >
+            <Lightbulb className="w-4 h-4 shrink-0" />
+            <span>Think</span>
+          </button>
+
+          {/* 3. Model selector */}
+          <div className="relative shrink-0" ref={modelMenuRef}>
+            <button
+              type="button"
+              data-testid="composer-model-selector"
+              onClick={() => setModelMenuOpen((v) => !v)}
+              aria-expanded={modelMenuOpen}
+              title={`Model: ${activeModel.name} (${activeModel.subtitle})`}
+              aria-label={`Select Omni model (current: ${activeModel.name})`}
+              className={`h-9 px-2.5 rounded-full inline-flex items-center gap-1 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                model === "omni-1.2"
+                  ? "text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60"
+                  : "text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              }`}
+            >
+              <span>{activeModel.name}</span>
+              <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+            </button>
+
+            {modelMenuOpen && (
+              <div className="absolute bottom-12 left-0 w-60 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl py-1.5 z-40 animate-omni-in">
+                {OMNI_MODELS.map((opt) => {
+                  const active = opt.id === model;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        onChangeModel(opt.id);
+                        setModelMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                    >
+                      <div>
+                        <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                          {opt.name}
+                        </div>
+                        <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                          {opt.subtitle}
+                        </div>
+                      </div>
+                      {active && (
+                        <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 min-w-1" />
+
+          {/* 4. Voice input */}
+          <button
+            type="button"
+            onClick={toggleMic}
+            title={listening ? "Stop voice input" : "Voice input"}
+            aria-label={listening ? "Stop voice input" : "Voice input"}
+            className={`w-9 h-9 rounded-full shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
+              listening
+                ? "bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400"
                 : "text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
             }`}
-            aria-label={`Select Omni model (current: ${(OMNI_MODELS.find((o) => o.id === model) ?? OMNI_MODELS[1]).name})`}
           >
-            {(OMNI_MODELS.find((o) => o.id === model) ?? OMNI_MODELS[1]).name}
+            {listening ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
           </button>
 
-          {thinkOpen && (
-            <div className="absolute bottom-12 right-0 w-56 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl py-1.5 z-40 animate-omni-in">
-              {OMNI_MODELS.map((opt) => {
-                const active = opt.id === model;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      onChangeModel(opt.id);
-                      setThinkOpen(false);
-                    }}
-                    className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                  >
-                    <div>
-                      <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                        {opt.name}
-                      </div>
-                      <div className="text-xs text-zinc-500 dark:text-zinc-400">
-                        {opt.subtitle}
-                      </div>
-                    </div>
-                    {active && (
-                      <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+          {/* 5. Send / Stop / Voice call */}
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={onStop}
+              title="Stop generating"
+              aria-label="Stop generating"
+              className="w-9 h-9 rounded-full shrink-0 bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <StopCircle className="w-[18px] h-[18px]" />
+            </button>
+          ) : canSend ? (
+            <button
+              type="button"
+              onClick={triggerSend}
+              title="Send message"
+              aria-label="Send message"
+              className="w-9 h-9 rounded-full shrink-0 bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ArrowUp className="w-[18px] h-[18px]" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenVoiceCall}
+              title="Start voice call"
+              aria-label="Start voice call"
+              className="w-9 h-9 rounded-full shrink-0 bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <AudioLines className="w-[18px] h-[18px]" />
+            </button>
           )}
         </div>
-
-        {/* Mic icon only */}
-        <button
-          type="button"
-          onClick={toggleMic}
-          aria-label={listening ? "Stop voice input" : "Voice input"}
-          className={`w-9 h-9 rounded-full shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
-            listening
-              ? "bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400"
-              : "text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-          }`}
-        >
-          {listening ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
-        </button>
-
-        {/* Blue Voice button (or Stop when streaming, Send when typing) */}
-        {isStreaming ? (
-          <button
-            type="button"
-            onClick={onStop}
-            aria-label="Stop generating"
-            className="w-9 h-9 rounded-full shrink-0 bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <StopCircle className="w-[18px] h-[18px]" />
-          </button>
-        ) : canSend ? (
-          <button
-            type="button"
-            onClick={triggerSend}
-            aria-label="Send message"
-            className="w-9 h-9 rounded-full shrink-0 bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <ArrowUp className="w-[18px] h-[18px]" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onOpenVoiceCall}
-            aria-label="Start voice call"
-            className="w-9 h-9 rounded-full shrink-0 bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <AudioLines className="w-[18px] h-[18px]" />
-          </button>
-        )}
       </div>
     </div>
   );

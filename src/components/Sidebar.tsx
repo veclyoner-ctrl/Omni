@@ -17,6 +17,10 @@ import {
 import type { AppView, ChatThread, ProjectItem, UserAllowances, UserProfile } from "../types";
 import { shouldShowInstallOption } from "../utils/pwaInstall";
 import { deduplicateChats } from "../utils/libraryStore";
+import {
+  CANONICAL_ACCOUNT_SIGN_IN_LABEL,
+  CANONICAL_PRIMARY_NAV_ITEMS,
+} from "../utils/navigation";
 import { OmniLogo } from "./OmniLogo";
 
 interface SidebarProps {
@@ -91,13 +95,19 @@ export function Sidebar({
     setAddingProject(false);
   };
 
-  const navItems: Array<{ id: AppView; label: string; icon: React.ReactNode }> = [
-    { id: "images", label: "Images", icon: <ImageIcon className="w-[18px] h-[18px]" /> },
-    { id: "websites", label: "Websites", icon: <Globe className="w-[18px] h-[18px]" /> },
-    { id: "library", label: "Library", icon: <FolderOpen className="w-[18px] h-[18px]" /> },
-    { id: "plugins", label: "Plugins", icon: <Blocks className="w-[18px] h-[18px]" /> },
-    { id: "tools", label: "More", icon: <LayoutGrid className="w-[18px] h-[18px]" /> },
-  ];
+  const navIconMap: Partial<Record<AppView, React.ReactNode>> = {
+    images: <ImageIcon className="w-[18px] h-[18px]" />,
+    websites: <Globe className="w-[18px] h-[18px]" />,
+    library: <FolderOpen className="w-[18px] h-[18px]" />,
+    plugins: <Blocks className="w-[18px] h-[18px]" />,
+    tools: <LayoutGrid className="w-[18px] h-[18px]" />,
+  };
+  const navItems: Array<{ id: AppView; label: string; icon: React.ReactNode }> =
+    CANONICAL_PRIMARY_NAV_ITEMS.map((item) => ({
+      id: item.id,
+      label: item.label,
+      icon: navIconMap[item.id] ?? null,
+    }));
 
   const uniqueChats = React.useMemo(() => deduplicateChats(chats), [chats]);
   const visibleChats = activeProjectId
@@ -366,7 +376,7 @@ export function Sidebar({
               className="flex-1 flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               <LogIn className="w-4 h-4 text-zinc-500" />
-              <span>Login</span>
+              <span>{CANONICAL_ACCOUNT_SIGN_IN_LABEL}</span>
             </button>
             <button
               type="button"

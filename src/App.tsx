@@ -168,6 +168,7 @@ import {
   saveLibraryToIndexedDb,
   upsertLibraryItem,
 } from "./utils/libraryStore";
+import { resolveViewAliasFromQuery } from "./utils/navigation";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
@@ -291,6 +292,7 @@ export default function App() {
   );
 
   const [activeView, setActiveView] = useState<AppView>("chat");
+  const [imagesInitialPreset, setImagesInitialPreset] = useState<string | null>(null);
   const [activeWebsiteToOpen, setActiveWebsiteToOpen] = useState<WebsiteProject | null>(null);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -679,7 +681,7 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [settings.reminderSound]);
 
-  // Check URL for ?share=<id>
+  // Check URL for ?share=<id> and ?view=<view> (including ?view=poster -> Images Poster preset)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const shareId = params.get("share");
@@ -693,6 +695,14 @@ export default function App() {
           }
         })
         .catch(() => {});
+      return;
+    }
+    const resolved = resolveViewAliasFromQuery(params.get("view"));
+    if (resolved) {
+      if (resolved.imagesPreset) {
+        setImagesInitialPreset(resolved.imagesPreset);
+      }
+      setActiveView(resolved.view);
     }
   }, []);
 
@@ -1272,6 +1282,19 @@ export default function App() {
     setActiveView(view);
   };
 
+  const handleChangeModel = (nextModel: OmniModelId) => {
+    const modelMeta = OMNI_MODELS.find((o) => o.id === nextModel) ?? OMNI_MODELS[1];
+    if (!modelMeta.supportsThinking && settings.thinking) {
+      updateSettings({ model: nextModel, thinking: false });
+      showToast(`Think mode isn't available on ${modelMeta.name} — turned off.`);
+      return;
+    }
+    updateSettings({ model: nextModel });
+  };
+
+  const activeModelMeta = OMNI_MODELS.find((o) => o.id === settings.model) ?? OMNI_MODELS[1];
+  const effectiveThinking = Boolean(activeModelMeta.supportsThinking && settings.thinking);
+
   const handleNewChat = () => {
     abortRef.current?.abort();
     setIsStreaming(false); sendLockRef.current = false;
@@ -1512,12 +1535,12 @@ export default function App() {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
-        content: "Please log in with Google first, and I will create that right away.",
+        content: "Please sign in with Google first, and I will create that right away.",
         loginRequired: true,
         loginAction: sourceImageAtt ? "edit" : "image",
         showNextStepLine: false,
       }));
-      handleRequireAuth("Please log in with Google first, and I will create that right away.");
+      handleRequireAuth("Please sign in with Google first, and I will create that right away.");
       return;
     }
 
@@ -1603,13 +1626,13 @@ export default function App() {
           content: String(
             data?.error ||
               data?.message ||
-              "I can create or edit that image/poster for you! Please log in with Google first, and then I will generate it right away."
+              "I can create or edit that image/poster for you! Please sign in with Google first, and then I will generate it right away."
           ),
           loginRequired: true,
           loginAction: sourceImageAtt ? "edit" : "image",
           showNextStepLine: false,
         }));
-        handleRequireAuth("Log in with Google first, and I will create that image/poster right away.");
+        handleRequireAuth("Sign in with Google first, and I will create that image/poster right away.");
         return;
       }
       if (
@@ -2230,7 +2253,13 @@ export default function App() {
           history: existingHistory,
           attachments: sentAtts,
           model: settings.model,
-          userName: user?.name || "",
+          thinking: effectiveThinking,
+          thinkingLevel: effectiveThinking
+            ? settings.model === "omni-1.2"
+              ? "high"
+              : "medium"
+            : undefined,
+          userName: effectiveUser?.name || "",
           languagePreference: settings.languagePreference || "auto",
           childMode: effectiveChildMode,
           responseLength: settings.responseLength || "balanced",
@@ -3212,11 +3241,16 @@ export default function App() {
                     isStreaming={isStreaming}
                     onStop={() => abortRef.current?.abort()}
                     model={settings.model}
-                    onChangeModel={(m) => updateSettings({ model: m })}
+                    onChangeModel={handleChangeModel}
+                    thinking={effectiveThinking}
+                    onToggleThinking={(next) => updateSettings({ thinking: next })}
                     voiceLang={settings.voiceLang}
                     onOpenVoiceCall={() => setVoiceCallOpen(true)}
                     onOpenImages={() => handleNavigate("images")}
-                    onOpenTools={() => handleNavigate("tools")}
+                    onOpenTools={() => {
+                      setSmartToolsTab("brain");
+                      handleNavigate("tools");
+                    }}
                     attachments={attachments}
                     onAddAttachments={(a, charts) => {
                       setAttachments((p) => [...p, ...a].slice(0, 4));
@@ -3236,6 +3270,13 @@ export default function App() {
                     explicitMediaLimitJustHit={explicitMediaLimitJustHit}
                     activeTool={activeTool}
                     onClearActiveTool={() => setActiveTool(null)}
+                    builtInPlugins={builtInEnabledObjects}
+                    connectedPlugins={connectedPluginObjects}
+                    selectedPluginIds={pluginState.selectedForChatIds}
+                    onTogglePluginForChat={(id) =>
+                      updatePluginState((prev) => togglePluginSelectedForChat(prev, id))
+                    }
+                    onOpenPlugins={() => handleNavigate("plugins")}
                   />
                 </div>
               </div>
@@ -3249,7 +3290,9 @@ export default function App() {
                   isStreaming={isStreaming}
                   onStop={() => abortRef.current?.abort()}
                   model={settings.model}
-                  onChangeModel={(m) => updateSettings({ model: m })}
+                  onChangeModel={handleChangeModel}
+                  thinking={effectiveThinking}
+                  onToggleThinking={(next) => updateSettings({ thinking: next })}
                   voiceLang={settings.voiceLang}
                   onOpenVoiceCall={() => setVoiceCallOpen(true)}
                   onOpenImages={() => handleNavigate("images")}
@@ -3346,7 +3389,9 @@ export default function App() {
                   isStreaming={isStreaming}
                   onStop={() => abortRef.current?.abort()}
                   model={settings.model}
-                  onChangeModel={(m) => updateSettings({ model: m })}
+                  onChangeModel={handleChangeModel}
+                  thinking={effectiveThinking}
+                  onToggleThinking={(next) => updateSettings({ thinking: next })}
                   voiceLang={settings.voiceLang}
                   onOpenVoiceCall={() => setVoiceCallOpen(true)}
                   onOpenImages={() => handleNavigate("images")}
@@ -3406,6 +3451,8 @@ export default function App() {
               activeLimitPill={activeLimitPill}
               onImageLimitExpired={handleImageLimitExpired}
               onLimitPillExpired={handleLimitPillExpired}
+              initialPreset={imagesInitialPreset}
+              onClearInitialPreset={() => setImagesInitialPreset(null)}
             />
           )}
 

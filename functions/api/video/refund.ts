@@ -1,4 +1,4 @@
-import { refundOmniAllowance } from "../_shared/allowances.ts";
+import { isSameOriginRequest } from "../_shared/security.ts";
 
 interface Env {
   GOOGLE_CLIENT_ID?: string;
@@ -37,6 +37,7 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
 }
 export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
+  if (!isSameOriginRequest(request)) return json(request, { error: "Cross-origin request blocked." }, 403);
   const userId = await verifiedUserId(request, env);
   if (!userId) return json(request, { error: "Please sign in with Google again." }, 401);
   return json(request, { refunded: true }, 200);

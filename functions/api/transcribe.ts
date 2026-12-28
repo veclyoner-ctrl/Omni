@@ -1,3 +1,5 @@
+import { isSameOriginRequest } from "./_shared/security.ts";
+
 interface WorkersAIBinding {
   run(model: string, input: Record<string, unknown>): Promise<unknown>;
 }
@@ -92,6 +94,9 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
 
 export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
+  if (!isSameOriginRequest(request)) {
+    return jsonResponse({ error: "Cross-origin request blocked." }, 403, request);
+  }
   const apiKey = env?.GEMINI_API_KEY?.trim() || "";
 
   let body: { audioDataUrl?: string; languageHint?: string };
@@ -180,7 +185,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
 
   if (!apiKey && typeof env?.AI?.run !== "function") {
     return jsonResponse(
-      { error: "Voice transcription is not configured. Add GEMINI_API_KEY or enable the Cloudflare AI binding." },
+      { error: "Voice transcription is temporarily unavailable on this server." },
       503,
       request
     );

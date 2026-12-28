@@ -1,3 +1,5 @@
+import { isSameOriginRequest } from "./_shared/security.ts";
+
 interface Env {
   GEMINI_API_KEY?: string;
 }
@@ -222,9 +224,12 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
 
 export async function onRequestPost(context: EventContext): Promise<Response> {
   const { request, env } = context;
+  if (!isSameOriginRequest(request)) {
+    return jsonResponse({ error: "Cross-origin request blocked." }, 403, request);
+  }
   const apiKey = env?.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    return jsonResponse({ error: "Missing GEMINI_API_KEY." }, 500, request);
+    return jsonResponse({ error: "Cloud voice synthesis is not configured on this server." }, 503, request);
   }
 
   let body: { text?: string; language?: string; voiceType?: string };
@@ -234,8 +239,12 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     return jsonResponse({ error: "Invalid request body." }, 400, request);
   }
 
+  const rawText = typeof body?.text === "string" ? body.text : "";
+  if (rawText.length > 16000) {
+    return jsonResponse({ error: "Text is too long for voice synthesis." }, 413, request);
+  }
   const language = typeof body?.language === "string" ? body.language.trim() : "auto";
-  const cleanText = cleanTextForCloudTts(body?.text || "", language);
+  const cleanText = cleanTextForCloudTts(rawText, language);
   if (!cleanText) {
     return jsonResponse({ error: "No readable text provided." }, 400, request);
   }
@@ -348,9 +357,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
 
   return jsonResponse(
     {
-      error: "Cloud voice synthesis unavailable.",
-      upstreamStatus: lastStatus,
-      detail: lastErrText.slice(0, 200),
+      error: "Cloud voice synthesis unavailable. Please try again shortly.",
     },
     lastStatus >= 400 && lastStatus < 600 ? lastStatus : 502,
     request

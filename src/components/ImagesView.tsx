@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Download, Bookmark, Check, Upload, X, RotateCw } from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
 import type { ImageLimitState } from "../utils/imageLimit";
@@ -20,6 +20,8 @@ interface ImagesViewProps {
   activeLimitPill?: ActiveLimitPill | null;
   onImageLimitExpired?: () => void;
   onLimitPillExpired?: () => void;
+  initialPreset?: string | null;
+  onClearInitialPreset?: () => void;
 }
 
 const PRESETS = [
@@ -54,6 +56,8 @@ export function ImagesView({
   onRefreshToken,
   onSaveToLibrary,
   onCreditsUpdated,
+  initialPreset = null,
+  onClearInitialPreset,
 }: ImagesViewProps) {
   const [mode, setMode] = useState<"create" | "edit">("create");
   const [prompt, setPrompt] = useState("");
@@ -67,6 +71,17 @@ export function ImagesView({
   const [result, setResult] = useState<ResultImage | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!initialPreset) return;
+    const preset = PRESETS.find((p) => p.id === initialPreset.toLowerCase());
+    if (preset) {
+      setMode("create");
+      setAspectRatio(preset.ratio);
+      setPrompt((prev) => (prev.trim() ? prev : preset.hint));
+    }
+    onClearInitialPreset?.();
+  }, [initialPreset, onClearInitialPreset]);
 
   const handleUpload = (files: FileList | null) => {
     const file = files?.[0];
