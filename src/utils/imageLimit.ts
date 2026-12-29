@@ -773,7 +773,6 @@ export function isVagueBusinessCreationRequest(text: string): boolean { const to
 }
 
 export function buildUnderspecifiedVisualReply(text: string): string { const earlyKind = detectVisualArtifactKind(text || ""); if (isVagueBusinessCreationRequest(text || "") || earlyKind === "poster" || earlyKind === "banner" || earlyKind === "flyer" || earlyKind === "logo") { return `Bilkul! Poster banane se pehle kuch sawal hain — professional design ke liye category aur details select kar dein:
-
 1. **Category:** Poster, Banner, Logo, Menu, Thumbnail, Image ya Video — konsi chahiye?
 2. **Company / business ka naam** (restaurant / shop ka naam) exact spelling ke sath kya hai?
 3. **Offer / items / prices** kya show karne hain? (agar koi nahi to likhein: koi offer nahi)
@@ -781,7 +780,6 @@ export function buildUnderspecifiedVisualReply(text: string): string { const ear
 5. **Design / theme:** colors, professional theme aur **Font style**? (masalan dark red + gold premium, clean white + green, bold fast-food style)
 6. **Ratio / size:** Poster 3:4 ya 4:5, Banner 16:9, Logo 1:1, Story/Reel/Video 9:16 — ya likhein: auto ratio.
 7. **Reference** photo ya purana logo hai to attach kar dein, warna likhein: no reference.
-
 Rules bundle (sab select): professional theme, correct ratio, **no watermark**, sirf exact text, koi extra / ghalat spelling nahi, clean layout.
 
 Ek hi message mein jawab bhej dein, masalan: Category: Poster, Naam: Pizza Burger Center, Offer: Large Pizza Rs. 999, Text: Fresh & Hot, Theme: dark red gold premium, Ratio: 3:4, Address: Main Road, Phone: 03xx-xxxxxxx. Details milte hi main master prompt bana kar design generate kar dunga — error nahi ayega.`; }
