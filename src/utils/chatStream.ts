@@ -13,7 +13,10 @@ export interface ChatStreamCallbacks {
     mimeType?: string;
     alt?: string;
     aspectRatio?: string;
+    width?: number;
+    height?: number;
     edited?: boolean;
+    model?: string;
     provider?: string;
     keySlot?: number;
     posterMode?: boolean;
@@ -436,7 +439,13 @@ export async function streamChatWithRetry(
               mimeType: typeof ev.mimeType === "string" ? ev.mimeType : undefined,
               alt: typeof ev.alt === "string" ? ev.alt : undefined,
               aspectRatio: typeof ev.aspectRatio === "string" ? ev.aspectRatio : undefined,
+              width: typeof ev.width === "number" ? ev.width : undefined,
+              height: typeof ev.height === "number" ? ev.height : undefined,
               edited: Boolean(ev.edited),
+              model: typeof ev.model === "string" ? ev.model : undefined,
+              provider: typeof ev.provider === "string" ? ev.provider : undefined,
+              keySlot: typeof ev.keySlot === "number" ? ev.keySlot : undefined,
+              posterMode: Boolean(ev.posterMode),
             });
           } else if (ev && ev.type === "done") {
             attemptSawTerminal = true;

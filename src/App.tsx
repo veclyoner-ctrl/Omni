@@ -182,6 +182,7 @@ import {
   extractPosterTextPlan,
   renderPosterCanvas,
 } from "./utils/posterTextOverlay";
+import { ensureWatermarkFreeImageDataUrl } from "./utils/watermarkCrop";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
@@ -2403,24 +2404,60 @@ export default function App() {
                 },
               }));
             };
-            if (posterPlan) {
-              const renderPromise = isServerTemplate
-                ? renderPosterCanvas(posterPlan, null)
-                : applyPosterTextOverlay(ev.dataUrl, posterPlan);
-              void renderPromise
-                .then((composited) =>
+            const handleProcessedImage = async () => {
+              let cleanUrl = ev.dataUrl;
+              let cleanMime = ev.mimeType || "image/png";
+              if (!isServerTemplate) {
+                const cleanRes = await ensureWatermarkFreeImageDataUrl({
+                  dataUrl: ev.dataUrl,
+                  mimeType: ev.mimeType,
+                  provider: ev.provider,
+                  model: ev.model,
+                  aspectRatio:
+                    ev.aspectRatio || (isImgIntentNow ? inferImageAspectRatio(text) : undefined),
+                  width: ev.width,
+                  height: ev.height,
+                  prompt: ev.alt || text,
+                  posterPlan,
+                });
+                if (!cleanRes.ok) {
+                  updateAssistantMessage(chatId, assistantId, (m) => ({
+                    ...m,
+                    statusText: undefined,
+                    isRetryingImage: false,
+                    content: buildClientImageFailureMessage(ev.alt || text, Boolean(ev.edited)),
+                    retryImagePrompt: ev.alt || text,
+                    retryKind: "image",
+                    showNextStepLine: false,
+                  }));
+                  return;
+                }
+                cleanUrl = cleanRes.dataUrl;
+                cleanMime = cleanRes.mimeType;
+              }
+
+              if (posterPlan) {
+                const useTemplateOnly =
+                  isServerTemplate || cleanUrl.startsWith("data:image/svg+xml");
+                const renderPromise = useTemplateOnly
+                  ? renderPosterCanvas(posterPlan, null)
+                  : applyPosterTextOverlay(cleanUrl, posterPlan);
+                try {
+                  const composited = await renderPromise;
+                  const finalUrl = composited || cleanUrl;
                   applyPoster(
-                    composited || ev.dataUrl,
+                    finalUrl,
                     "4:5",
-                    (composited || ev.dataUrl).startsWith("data:image/svg+xml")
-                      ? "image/svg+xml"
-                      : "image/png"
-                  )
-                )
-                .catch(() => applyPoster(ev.dataUrl, ev.aspectRatio, ev.mimeType));
-            } else {
-              applyPoster(ev.dataUrl, ev.aspectRatio, ev.mimeType);
-            }
+                    finalUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png"
+                  );
+                } catch {
+                  applyPoster(cleanUrl, ev.aspectRatio, cleanMime);
+                }
+              } else {
+                applyPoster(cleanUrl, ev.aspectRatio, cleanMime);
+              }
+            };
+            void handleProcessedImage();
           },
           onPosterFallback: (ev) => {
             cancelScheduledDelta();

@@ -1,4 +1,5 @@
 import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher.ts";
+import { computeWatermarkFreeRequestHeight } from "../../../src/utils/freePosterCatalog.ts";
 import { POSTER_BACKGROUND_MARKER } from "../../../src/utils/posterTextOverlay.ts";
 import {
   clearGeminiSlotCooldown,
@@ -2035,7 +2036,8 @@ export async function generateFallbackImage(
         : enrichedPrompt;
     const encodedPrompt = encodeURIComponent(attemptPrompt || enrichedPrompt);
     const modelParam = model ? `&model=${model}` : "";
-    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&seed=${seed}${modelParam}&nologo=true`;
+    const requestHeight = computeWatermarkFreeRequestHeight(height);
+    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${requestHeight}&seed=${seed}${modelParam}&nologo=true`;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const controller = new AbortController();

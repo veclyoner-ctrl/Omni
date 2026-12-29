@@ -3,11 +3,20 @@ import assert from "node:assert/strict";
 import {
   buildPollinationsFluxUrl,
   buildPosterPromptFromTemplateFields,
+  computeWatermarkCropRect,
+  computeWatermarkFreeRequestHeight,
   FREE_IMAGE_BADGE_LABEL,
+  isPollinationsProvider,
   POSTER_SIZE_PRESETS,
   POSTER_TEMPLATES,
   STYLE_PRESETS,
+  VERIFIED_SCENIC_FALLBACK_URLS,
+  WATERMARK_CROP_BOTTOM_FRACTION,
 } from "./freePosterCatalog.ts";
+import {
+  cropPollinationsWatermarkOnCanvas,
+  ensureWatermarkFreeImageDataUrl,
+} from "./watermarkCrop.ts";
 import { enhanceLocalPrompt } from "./imagePromptEnricher.ts";
 import { extractPosterTextPlan, POSTER_BACKGROUND_MARKER } from "./posterTextOverlay.ts";
 import { generatePollinationsFluxBackground } from "../../functions/api/_shared/geminiImage.ts";
@@ -183,5 +192,134 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     assert.equal(plan.fields.address, "Near NGS School, Mehrabad, Sadiqabad");
     assert.ok(plan.backgroundPrompt.includes(POSTER_BACKGROUND_MARKER));
     assert.doesNotMatch(plan.backgroundPrompt, /03093534289/);
+  });
+
+  it("computes watermark-free bottom-10% crop geometry for Poster, A4, Square, Story, and Landscape", () => {
+    assert.equal(WATERMARK_CROP_BOTTOM_FRACTION, 0.1);
+    for (const preset of POSTER_SIZE_PRESETS) {
+      const reqH = computeWatermarkFreeRequestHeight(preset.height);
+      assert.ok(
+        reqH >= preset.height,
+        `requestHeight ${reqH} must be >= target ${preset.height} for ${preset.id}`,
+      );
+      if (preset.height <= 1800) {
+        assert.ok(
+          reqH >= Math.ceil(preset.height / 0.9),
+          `expected >=10% bottom margin for ${preset.id}, got reqH=${reqH}`,
+        );
+      }
+
+      const rect = computeWatermarkCropRect(preset.width, reqH, preset.width, preset.height);
+      const maxAllowedBottom = Math.floor(reqH * (1 - WATERMARK_CROP_BOTTOM_FRACTION));
+      assert.equal(rect.usableHeight, maxAllowedBottom, `${preset.id} usableHeight`);
+      assert.ok(
+        rect.sy + rect.sh <= maxAllowedBottom,
+        `${preset.id} source rect bottom (${rect.sy + rect.sh}) leaked into watermark strip (limit ${maxAllowedBottom})`,
+      );
+      assert.equal(rect.dx, 0);
+      assert.equal(rect.dy, 0);
+      assert.equal(rect.dw, preset.width, `${preset.id} output width must be exact`);
+      assert.equal(rect.dh, preset.height, `${preset.id} output height must be exact`);
+    }
+
+    // Verify Pollinations URL includes extra bottom margin when requested
+    const marginedUrl = new URL(
+      buildPollinationsFluxUrl({
+        prompt: "pyara pahad khoobsurat manzar",
+        width: 1080,
+        height: 1350,
+        seed: 42,
+        includeBottomMargin: true,
+      }),
+    );
+    assert.equal(marginedUrl.searchParams.get("width"), "1080");
+    assert.equal(marginedUrl.searchParams.get("height"), "1500");
+
+    // Provider detection
+    assert.equal(isPollinationsProvider("pollinations", "pollinations-flux", ""), true);
+    assert.equal(isPollinationsProvider("pollinations-flux", "flux", ""), true);
+    assert.equal(isPollinationsProvider(null, null, "https://image.pollinations.ai/prompt/x"), true);
+    assert.equal(isPollinationsProvider("gemini", "gemini-3.1-flash-lite-image", "data:image/png;base64,AA"), false);
+    assert.equal(isPollinationsProvider("unsplash-scenic", "unsplash-scenic-fallback", VERIFIED_SCENIC_FALLBACK_URLS.snowPeaksLake), false);
+    assert.equal(isPollinationsProvider("poster-template", "deterministic-poster-template", "data:image/svg+xml;base64,AA"), false);
+  });
+
+  it("crops Pollinations bottom 10% on canvas and falls back cleanly on CORS/taint failure", async () => {
+    let drawArgs: number[] = [];
+    let canvasSize = { w: 0, h: 0 };
+
+    const cropped = await cropPollinationsWatermarkOnCanvas(
+      "data:image/png;base64,AAAA",
+      1080,
+      1350,
+      {
+        createImage: () => {
+          const fakeImg: Record<string, unknown> = {
+            naturalWidth: 1080,
+            naturalHeight: 1500,
+            width: 1080,
+            height: 1500,
+          };
+          Object.defineProperty(fakeImg, "src", {
+            set() {
+              if (typeof fakeImg.onload === "function") (fakeImg.onload as () => void)();
+            },
+          });
+          return fakeImg as unknown as HTMLImageElement;
+        },
+        createCanvas: (w, h) => {
+          canvasSize = { w, h };
+          return {
+            width: w,
+            height: h,
+            getContext: () => ({
+              drawImage: (...args: unknown[]) => {
+                drawArgs = args.slice(1).map((n) => Number(n));
+              },
+            }),
+            toDataURL: () => "data:image/png;base64,CROPPED_CLEAN",
+          } as unknown as HTMLCanvasElement;
+        },
+      },
+    );
+
+    assert.equal(cropped, "data:image/png;base64,CROPPED_CLEAN");
+    assert.deepEqual(canvasSize, { w: 1080, h: 1350 });
+    // Source rect: (0, 0, 1080, 1350) -> bottom 150px (10%) excluded
+    assert.deepEqual(drawArgs, [0, 0, 1080, 1350, 0, 0, 1080, 1350]);
+
+    // Simulate CORS taint failure -> MUST fall back to verified Unsplash scenic photo, never watermarked input
+    const taintedFallback = await ensureWatermarkFreeImageDataUrl({
+      dataUrl: "https://image.pollinations.ai/prompt/mountain?nologo=true",
+      provider: "pollinations-flux",
+      model: "flux",
+      width: 1080,
+      height: 1350,
+      prompt: "pyara pahad khoobsurat manzar poster",
+      cropFn: async () => null,
+    });
+    assert.equal(taintedFallback.ok, true);
+    assert.equal(taintedFallback.provider, "unsplash-scenic");
+    assert.equal(taintedFallback.fallbackUsed, true);
+    assert.ok(taintedFallback.dataUrl.startsWith("https://images.unsplash.com/"));
+
+    // For exact-text poster when cropping fails -> MUST return deterministic template, never watermarked input
+    const fastFoodPlan = extractPosterTextPlan(
+      "Create a fast food poster image with exactly this text:\nBURGER PIZZA FRIES\nSPECIAL COMBO DEAL\nORDER NOW",
+    );
+    const posterFallback = await ensureWatermarkFreeImageDataUrl({
+      dataUrl: "data:image/png;base64,WATERMARKED",
+      provider: "pollinations-flux",
+      model: "flux",
+      width: 1080,
+      height: 1350,
+      prompt: "fast food poster",
+      posterPlan: fastFoodPlan,
+      cropFn: async () => null,
+    });
+    assert.equal(posterFallback.ok, true);
+    assert.equal(posterFallback.provider, "poster-template");
+    assert.equal(posterFallback.fallbackUsed, true);
+    assert.ok(posterFallback.dataUrl.startsWith("data:image/svg+xml;base64,"));
   });
 });

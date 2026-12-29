@@ -219,7 +219,7 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     const fallbackUrl = requestedUrls.find((u) => u.includes("image.pollinations.ai"));
     assert.ok(fallbackUrl);
     assert.ok(fallbackUrl.includes("width=768"));
-    assert.ok(fallbackUrl.includes("height=1024"));
+    assert.ok(fallbackUrl.includes("height=1138"));
     assert.ok(fallbackUrl.includes("model=flux"));
     assert.ok(fallbackUrl.includes("nologo=true"));
     assert.ok(fallbackUrl.includes("coffee%20shop%20poster"));

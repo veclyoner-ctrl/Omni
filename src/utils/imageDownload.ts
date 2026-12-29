@@ -1,3 +1,5 @@
+import { computeWatermarkCropRect, isPollinationsProvider } from "./freePosterCatalog.ts";
+
 function getExtensionFromDataUrl(dataUrl: string): string {
   const match = dataUrl.match(/^data:([^;]+);/i);
   const mime = (match?.[1] || "").toLowerCase();
@@ -51,6 +53,7 @@ async function rasterizeSvgDataUrlToPng(svgDataUrl: string): Promise<string | nu
 
 async function rasterizeRemoteImageToPng(url: string): Promise<string | null> {
   if (typeof Image === "undefined" || typeof document === "undefined") return null;
+  const shouldCropWatermark = isPollinationsProvider(null, null, url);
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -61,14 +64,21 @@ async function rasterizeRemoteImageToPng(url: string): Promise<string | null> {
         const w = Math.max(1, img.naturalWidth || 1080);
         const h = Math.max(1, img.naturalHeight || 1350);
         const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           resolve(null);
           return;
         }
-        ctx.drawImage(img, 0, 0, w, h);
+        if (shouldCropWatermark) {
+          const rect = computeWatermarkCropRect(w, h, w, Math.floor(h * 0.9));
+          canvas.width = rect.dw;
+          canvas.height = rect.dh;
+          ctx.drawImage(img, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, rect.dw, rect.dh);
+        } else {
+          canvas.width = w;
+          canvas.height = h;
+          ctx.drawImage(img, 0, 0, w, h);
+        }
         resolve(canvas.toDataURL("image/png"));
       } catch {
         resolve(null);
@@ -98,6 +108,10 @@ export async function downloadImageDataUrl(dataUrl: string, baseFilename = `omni
     const pngDataUrl = await rasterizeRemoteImageToPng(dataUrl);
     if (pngDataUrl) {
       triggerAnchorDownload(pngDataUrl, `${cleanBase}.png`);
+      return;
+    }
+    // Never silently download a raw uncropped Pollinations URL with watermark.
+    if (isPollinationsProvider(null, null, dataUrl)) {
       return;
     }
     triggerAnchorDownload(dataUrl, `${cleanBase}.png`);

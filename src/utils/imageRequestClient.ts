@@ -9,6 +9,7 @@ import {
   extractPosterTextPlan,
   renderPosterCanvas,
 } from "./posterTextOverlay.ts";
+import { ensureWatermarkFreeImageDataUrl } from "./watermarkCrop.ts";
 
 export interface ImageClientRequestParams {
   prompt: string;
@@ -253,18 +254,53 @@ export async function requestImageWithAutoRetry(
         const isServerTemplate =
           data.provider === "poster-template" ||
           String(data.mimeType || "").toLowerCase() === "image/svg+xml";
-        let renderedDataUrl = String(data.dataUrl);
-        let renderedMime = typeof data.mimeType === "string" ? data.mimeType : "image/png";
+        let rawDataUrl = String(data.dataUrl);
+        let rawMime = typeof data.mimeType === "string" ? data.mimeType : "image/png";
+        let resolvedProvider = typeof data.provider === "string" ? data.provider : undefined;
+        let resolvedModel = typeof data.model === "string" ? data.model : undefined;
+        const targetW = typeof data.width === "number" ? data.width : resolvedDims.width;
+        const targetH = typeof data.height === "number" ? data.height : resolvedDims.height;
+
+        // Post-process every free Pollinations image: strip bottom 10% watermark strip
+        // and cover-crop to exact target dimensions BEFORE overlay, display, Library, or download.
+        if (!isServerTemplate) {
+          const cleanRes = await ensureWatermarkFreeImageDataUrl({
+            dataUrl: rawDataUrl,
+            mimeType: rawMime,
+            provider: resolvedProvider,
+            model: resolvedModel,
+            aspectRatio: effectiveAspectRatio,
+            width: targetW,
+            height: targetH,
+            prompt,
+            posterPlan,
+          });
+          if (!cleanRes.ok) {
+            return {
+              ok: false,
+              aborted: false,
+              error: buildClientImageFailureMessage(prompt, isEdit),
+              idempotencyKey,
+            };
+          }
+          rawDataUrl = cleanRes.dataUrl;
+          rawMime = cleanRes.mimeType;
+          resolvedProvider = cleanRes.provider ?? resolvedProvider;
+          resolvedModel = cleanRes.model ?? resolvedModel;
+        }
+
+        let renderedDataUrl = rawDataUrl;
+        let renderedMime = rawMime;
         if (posterPlan) {
-          if (isServerTemplate) {
+          if (isServerTemplate || resolvedProvider === "poster-template") {
             const canvasUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
             if (canvasUrl) {
               renderedDataUrl = canvasUrl;
               renderedMime = canvasUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png";
             }
           } else {
-            renderedDataUrl = await applyPosterTextOverlay(String(data.dataUrl), posterPlan).catch(
-              () => String(data.dataUrl)
+            renderedDataUrl = await applyPosterTextOverlay(rawDataUrl, posterPlan).catch(
+              () => rawDataUrl
             );
             renderedMime = renderedDataUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png";
           }
@@ -275,12 +311,12 @@ export async function requestImageWithAutoRetry(
           mimeType: renderedMime,
           prompt: String(data.prompt || prompt.trim()),
           aspectRatio: posterPlan ? effectiveAspectRatio : String(data.aspectRatio || effectiveAspectRatio),
-          width: typeof data.width === "number" ? data.width : resolvedDims.width,
-          height: typeof data.height === "number" ? data.height : resolvedDims.height,
+          width: targetW,
+          height: targetH,
           seed: typeof data.seed === "number" ? data.seed : seed,
           edited: Boolean(data.edited ?? isEdit),
-          model: typeof data.model === "string" ? data.model : undefined,
-          provider: typeof data.provider === "string" ? data.provider : undefined,
+          model: resolvedModel,
+          provider: resolvedProvider,
           keySlot: typeof data.keySlot === "number" ? data.keySlot : undefined,
           posterMode: Boolean(posterPlan || data.posterMode),
           credits: typeof data.credits === "number" ? data.credits : undefined,

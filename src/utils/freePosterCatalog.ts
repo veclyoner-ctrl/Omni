@@ -1,5 +1,106 @@
 export const POLLINATIONS_FLUX_BASE_URL = "https://image.pollinations.ai/prompt";
 
+export const WATERMARK_CROP_BOTTOM_FRACTION = 0.1;
+
+export interface WatermarkCropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  dx: 0;
+  dy: 0;
+  dw: number;
+  dh: number;
+  usableHeight: number;
+}
+
+/**
+ * Computes a Pollinations request height with extra bottom margin so removing
+ * the bottom attribution strip (default 10%) preserves the target resolution
+ * and aspect ratio without vertical distortion.
+ */
+export function computeWatermarkFreeRequestHeight(
+  targetHeight: number,
+  bottomCropFraction = WATERMARK_CROP_BOTTOM_FRACTION,
+): number {
+  const safeTarget = Math.max(512, Math.min(2048, Math.round(targetHeight || 1350)));
+  const safeFraction = Math.max(0.08, Math.min(0.25, bottomCropFraction));
+  return Math.min(2048, Math.ceil(safeTarget / (1 - safeFraction)));
+}
+
+/**
+ * Computes a centered cover-crop source rect strictly inside the top (1 - bottomCropFraction)
+ * portion of the image, excluding the bottom provider watermark strip, mapped to exact
+ * targetWidth x targetHeight destination pixels.
+ */
+export function computeWatermarkCropRect(
+  srcWidth: number,
+  srcHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  bottomCropFraction = WATERMARK_CROP_BOTTOM_FRACTION,
+): WatermarkCropRect {
+  const safeSrcW = Math.max(1, Math.floor(srcWidth));
+  const safeSrcH = Math.max(1, Math.floor(srcHeight));
+  const safeTargetW = Math.max(1, Math.round(targetWidth));
+  const safeTargetH = Math.max(1, Math.round(targetHeight));
+  const safeFraction = Math.max(0.08, Math.min(0.25, bottomCropFraction));
+
+  // Strictly exclude the bottom attribution/watermark strip.
+  const usableHeight = Math.max(1, Math.floor(safeSrcH * (1 - safeFraction)));
+
+  const srcAspect = safeSrcW / usableHeight;
+  const targetAspect = safeTargetW / safeTargetH;
+
+  let sx = 0;
+  let sy = 0;
+  let sw = safeSrcW;
+  let sh = usableHeight;
+
+  if (srcAspect > targetAspect) {
+    // Source usable region is wider than target — crop left/right equally.
+    sw = Math.max(1, Math.floor(usableHeight * targetAspect));
+    sx = Math.max(0, Math.floor((safeSrcW - sw) / 2));
+  } else if (srcAspect < targetAspect) {
+    // Source usable region is taller than target — keep top-biased framing
+    // within usableHeight so bottom watermark pixels are never touched.
+    sh = Math.max(1, Math.floor(safeSrcW / targetAspect));
+    sh = Math.min(sh, usableHeight);
+    sy = Math.max(0, Math.floor((usableHeight - sh) * 0.45));
+  }
+
+  // Final safety clamp: never read past usableHeight.
+  if (sy + sh > usableHeight) {
+    sh = Math.max(1, usableHeight - sy);
+  }
+
+  return {
+    sx,
+    sy,
+    sw,
+    sh,
+    dx: 0,
+    dy: 0,
+    dw: safeTargetW,
+    dh: safeTargetH,
+    usableHeight,
+  };
+}
+
+export function isPollinationsProvider(
+  provider?: string | null,
+  model?: string | null,
+  dataUrl?: string | null,
+): boolean {
+  const p = String(provider || "").trim().toLowerCase();
+  const m = String(model || "").trim().toLowerCase();
+  const u = String(dataUrl || "").trim().toLowerCase();
+  if (p.startsWith("pollinations")) return true;
+  if (m.startsWith("pollinations") || m === "flux") return true;
+  if (u.includes("image.pollinations.ai")) return true;
+  return false;
+}
+
 export const FREE_IMAGE_BADGE_LABEL =
   "100% Free AI Image - No Watermark - No Paid Plan Needed";
 
@@ -110,12 +211,16 @@ export interface PollinationsFluxUrlParams {
   seed?: number;
   model?: string;
   nologo?: boolean;
+  includeBottomMargin?: boolean;
 }
 
 export function buildPollinationsFluxUrl(params: PollinationsFluxUrlParams): string {
   const cleanPrompt = (params.prompt || "").replace(/\s+/g, " ").trim();
   const width = Math.max(512, Math.min(2048, Math.round(params.width || 1080)));
-  const height = Math.max(512, Math.min(2048, Math.round(params.height || 1350)));
+  const rawHeight = Math.max(512, Math.min(2048, Math.round(params.height || 1350)));
+  const height = params.includeBottomMargin
+    ? computeWatermarkFreeRequestHeight(rawHeight)
+    : rawHeight;
   const rawSeed =
     typeof params.seed === "number" && Number.isFinite(params.seed)
       ? Math.abs(Math.floor(params.seed))
