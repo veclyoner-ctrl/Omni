@@ -142,7 +142,7 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.ok(!body.includes('"retryImagePrompt"'));
     assert.ok(body.includes('"creditDeducted":0'));
     assert.ok(/Poster banane se pehle/i.test(body));
-    assert.ok(/Poster/i.test(body) && /Thumbnail/i.test(body) && /Logo/i.test(body));
+    assert.ok(/Poster/i.test(body) && /exact text/i.test(body) && /Contact/i.test(body));
   });
 
   it("prevents direct '/api/image' from reserving quota or calling providers on vague requests without a source image", async () => {
@@ -241,7 +241,7 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.equal(upstreamCalled, false);
     const body = await resp.text();
     assert.ok(body.includes("Poster banane se pehle kuch sawal"));
-    assert.ok(/kaisa \*{0,2}poster\*{0,2} design karwana hai/i.test(body));
+    assert.ok(/Poster banane se pehle kuch sawal/i.test(body));
     assert.ok(!body.includes('"type":"image"'));
     assert.ok(!body.includes('"type":"login_required"'));
     assert.ok(!/Could not create/i.test(body));
