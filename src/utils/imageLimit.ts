@@ -778,7 +778,7 @@ export function buildUnderspecifiedVisualReply(text: string): string { const ear
 2. **Company / business ka naam** (restaurant / shop ka naam) exact spelling ke sath kya hai?
 3. **Offer / items / prices** kya show karne hain? (agar koi nahi to likhein: koi offer nahi)
 4. **Exact text** jo design par likhna hai — headline, tagline, address, Contact: phone / WhatsApp, social handle.
-5. **Professional theme:** colors, style aur font mood? (masalan dark red + gold premium, clean white + green, bold fast-food style)
+5. **Design / theme:** colors, professional theme aur **Font style**? (masalan dark red + gold premium, clean white + green, bold fast-food style)
 6. **Ratio / size:** Poster 3:4 ya 4:5, Banner 16:9, Logo 1:1, Story/Reel/Video 9:16 — ya likhein: auto ratio.
 7. **Reference** photo ya purana logo hai to attach kar dein, warna likhein: no reference.
 
