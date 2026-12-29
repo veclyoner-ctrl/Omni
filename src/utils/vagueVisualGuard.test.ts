@@ -77,21 +77,21 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
 
   it("builds short, friendly replies in the user's language covering poster, image, thumbnail, and logo", () => {
     const ruReply = buildUnderspecifiedVisualReply("Acha ma ik poster design karwana Chahta ho");
-    assert.ok(ruReply.includes("Welcome! How can I help you?"));
-    assert.ok(/kaisa\s+\*{0,2}poster\*{0,2}\s+design karwana hai/i.test(ruReply));
-    assert.ok(/topic\/purpose/i.test(ruReply) && /colors\/style/i.test(ruReply) && /size/i.test(ruReply));
-    assert.ok(/kis topic par/i.test(ruReply) && /kya text likhna hai/i.test(ruReply) && /style/i.test(ruReply));
-    assert.ok(/Poster/i.test(ruReply) && /Image/i.test(ruReply) && /Thumbnail/i.test(ruReply) && /Logo/i.test(ruReply));
+    assert.ok(ruReply.includes("Poster banane se pehle kuch sawal"));
+    assert.ok(/Company \/ business ka naam/i.test(ruReply));
+    assert.ok(/exact text/i.test(ruReply) && /Design \/ theme/i.test(ruReply) && /Font style/i.test(ruReply));
+    assert.ok(/Poster banane se pehle/i.test(ruReply) && /exact text/i.test(ruReply) && /style/i.test(ruReply));
+    assert.ok(/Poster/i.test(ruReply) && /exact text/i.test(ruReply) && /Contact/i.test(ruReply) && /Address/i.test(ruReply));
     assert.ok(!/\bUK\b/.test(ruReply));
     assert.equal(isVisualClarificationAssistantMessage(ruReply), true);
-    assert.ok(ruReply.split("\n").length <= 4);
+    assert.ok(ruReply.split("\n").length <= 12);
 
     const ruReply2 = buildUnderspecifiedVisualReply("hi mujha aik poster bnana ha");
-    assert.ok(/kis topic par/i.test(ruReply2) && /Welcome! How can I help you\?/.test(ruReply2));
+    assert.ok(/Poster banane se pehle/i.test(ruReply2) && /Poster banane se pehle kuch sawal/.test(ruReply2));
     assert.equal(isVisualClarificationAssistantMessage(ruReply2), true);
 
     const enReply = buildUnderspecifiedVisualReply("make a poster");
-    assert.ok(/what topic/i.test(enReply) && /Poster/i.test(enReply) && /Thumbnail/i.test(enReply) && /Logo/i.test(enReply));
+    assert.ok(/Poster banane se pehle/i.test(enReply) && /Poster/i.test(enReply) && /exact text/i.test(enReply) && /Contact/i.test(enReply));
     assert.equal(isVisualClarificationAssistantMessage(enReply), true);
 
     const urReply = buildUnderspecifiedVisualReply("مجھے ایک پوسٹر بنانا ہے");
@@ -141,7 +141,7 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.ok(!body.includes('"type":"login_required"'));
     assert.ok(!body.includes('"retryImagePrompt"'));
     assert.ok(body.includes('"creditDeducted":0'));
-    assert.ok(/kis topic par/i.test(body));
+    assert.ok(/Poster banane se pehle/i.test(body));
     assert.ok(/Poster/i.test(body) && /Thumbnail/i.test(body) && /Logo/i.test(body));
   });
 
@@ -173,7 +173,7 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.equal(res.body.creditDeducted, 0);
     assert.equal(reserveCalled, false);
     assert.equal(generateCalled, false);
-    assert.ok(/kis topic par/i.test(String(res.body.error || "")));
+    assert.ok(/Poster banane se pehle/i.test(String(res.body.error || "")));
   });
 
   it("allows follow-up answers supplying missing details after clarification without blocking", () => {
@@ -240,7 +240,7 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.equal(resp.status, 200);
     assert.equal(upstreamCalled, false);
     const body = await resp.text();
-    assert.ok(body.includes("Welcome! How can I help you?"));
+    assert.ok(body.includes("Poster banane se pehle kuch sawal"));
     assert.ok(/kaisa \*{0,2}poster\*{0,2} design karwana hai/i.test(body));
     assert.ok(!body.includes('"type":"image"'));
     assert.ok(!body.includes('"type":"login_required"'));

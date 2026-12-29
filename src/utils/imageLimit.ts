@@ -898,7 +898,7 @@ export function isVagueImageRequest(text: string): boolean {
 export function isImageCreateIntent(text: string): boolean {
   const trimmed = (text || "").trim();
   if (!trimmed) return false;
-  if (/\b(poster|image|tasveer|banner|thumbnail)\b[^.!?\n]{0,40}\b(generate\s*(karo|karke|kar\s*do|kar\s*dein)|banao|bana\s*do)\b/i.test(trimmed) && !/\b(do not|don't|never|mat|nahi|nahin|nhi)\s+(?:\w+\s+){0,2}(generate|banao|bana)\b/i.test(trimmed)) return true;
+  if (/\b(poster|image|tasveer|banner|thumbnail)\b[^.!?\n]{0,40}\b(generate\s*(karo|karke|kar\s*do|kar\s*dein))\b/i.test(trimmed) && !/\b(do not|don't|never|mat|nahi|nahin|nhi)\s+(?:\w+\s+){0,2}(generate|banao|bana)\b/i.test(trimmed)) return true;
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
   if (isUnderspecifiedVisualRequest(trimmed)) return false;
   if (isSpecificNatureScenePrompt(trimmed)) return true;
