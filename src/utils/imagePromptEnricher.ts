@@ -15,16 +15,19 @@ const POSTER_CUE_RE =
 const URDU_POSTER_CUE_RE = /(پوسٹر|بینر|فلائر|تھمب نیل)/;
 
 const MOUNTAIN_CUE_RE =
-  /\b(pahad|pahar|pahadon|mountain|mountains|hill|hills|peak|peaks|alps|valley|wadi|kashmir|murree|swat|hunza|naran|kaghan)\b/i;
-const URDU_MOUNTAIN_CUE_RE = /(پہاڑ|وادی|کوہ)/;
+  /\b(pahad|pahar|pahadon|mountain|mountains|hill|hills|peak|peaks|alps|alpine|valley|wadi|barf|barfila|snow|kashmir|murree|swat|hunza|naran|kaghan)\b/i;
+const URDU_MOUNTAIN_CUE_RE = /(پہاڑ|وادی|کوہ|برف)/;
 
 const WATER_CUE_RE =
   /\b(chashma|chashme|spring|spring\s*water|pani|paani|nehar|nahar|nahr|canal|river|darya|lake|jheel|stream|waterfall|abshar|neeli|neela|clear\s+water)\b/i;
 const URDU_WATER_CUE_RE = /(چشمہ|نہر|دریا|جھیل|پانی|نیلی|آبشار)/;
 
 const PARK_CUE_RE =
-  /\b(park|garden|bagh|baagh|trees?|darakht|drakht|darakhton|drakhton|ped|podhe|forest|meadow|lawn|grass|green|hara|hari|foliage|picnic|flowers?|phool|bench|benches|pathway|pathways|khoobsurat|khubsurat)\b/i;
-const URDU_PARK_CUE_RE = /(پارک|باغ|درخت|سبز|پھول|خوبصورت)/;
+  /\b(park|garden|bagh|baagh|trees?|darakht|drakht|darakhton|drakhton|ped|podhe|forest|meadow|lawn|grass|green|hara|hari|hariyali|foliage|picnic|flowers?|phool|bench|benches|pathway|pathways|khoobsurat|khubsurat|pyara|pyari|manzar|haseen|subah|shaam|suraj|dhund|badal)\b/i;
+const URDU_PARK_CUE_RE = /(پارک|باغ|درخت|سبز|پھول|خوبصورت|پیارا|منظر|ہریالی|صبح|شام)/;
+
+const ROMAN_URDU_SCENIC_RE =
+  /\b(pahad|pahar|pahadon|manzar|jheel|barf|barfila|hariyali|subah|shaam|khoobsurat|khubsurat|pyara|pyari|haseen|wadi|chashma|nehar|abshar|dhund|suraj|darakht|bagh)\b/i;
 
 const EXPLICIT_PARK_ONLY_RE =
   /\b(park|garden|bagh|baagh|lawn|picnic|bench|benches|pathway|pathways)\b|پارک|باغ|بینچ/i;
@@ -149,3 +152,85 @@ export function buildEnrichedImagePrompt(
     `${posterSpecFull}${natureSpecFull}${banClause} User request: ${clean}`
   );
 }
+
+export interface EnhanceLocalPromptOptions {
+  backgroundOnly?: boolean;
+  styleHint?: string;
+}
+
+/**
+ * Local zero-network prompt enhancer for short English or Roman Urdu prompts.
+ * Keeps the output concise and editable so users can tweak it before generating.
+ */
+export function enhanceLocalPrompt(
+  rawPrompt: string,
+  options: EnhanceLocalPromptOptions = {},
+): string {
+  const clean = (rawPrompt || "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+
+  const lower = clean.toLowerCase();
+  const hasMountain = /\b(pahad|pahar|pahadon|mountain|mountains|peak|peaks|alpine|alps|himalaya|wadi|valley|kashmir|hunza|swat|naran|kaghan|murree)\b|پہاڑ|وادی/i.test(clean);
+  const hasWater = /\b(jheel|lake|neeli|nehar|chashma|spring|river|darya|stream|waterfall|abshar|pani|paani)\b|جھیل|نہر|دریا|چشمہ|آبشار/i.test(clean);
+  const hasSnow = /\b(barf|barfila|snow|snowy|glacier|ice|winter|sard)\b|برف/i.test(clean);
+  const hasGreenery = /\b(hariyali|hara|hari|green|lush|forest|pine|trees?|darakht|park|garden|bagh|meadow|flowers?|phool)\b|ہریالی|سبز|درخت|باغ|پارک/i.test(clean);
+  const hasMorning = /\b(subah|morning|sunrise|dawn|fajar|roshni)\b|صبح/i.test(clean);
+  const hasEvening = /\b(shaam|evening|sunset|dusk|golden\s*hour|suraj)\b|شام|سورج/i.test(clean);
+  const hasMist = /\b(dhund|mist|fog|clouds?|badal)\b|دھند|بادل/i.test(clean);
+  const isRomanUrduScenic = ROMAN_URDU_SCENIC_RE.test(clean);
+  const isPoster = isPosterRequest(clean);
+
+  const details: string[] = [];
+  if (hasMountain) {
+    details.push(
+      hasSnow || /\b(pyara|pyari|khoobsurat|khubsurat|manzar)\b/i.test(lower)
+        ? "majestic snow-capped mountains towering beneath dramatic sunlit peaks"
+        : "majestic rugged mountain ranges stretching across the horizon",
+    );
+  }
+  if (hasWater || (hasMountain && isRomanUrduScenic && !/\b(park|garden|desert|registan)\b/i.test(lower))) {
+    details.push("crystal-clear alpine lake reflection mirroring the sky and peaks");
+  }
+  if (hasGreenery || (hasMountain && isRomanUrduScenic)) {
+    details.push("lush emerald green pine valleys and foreground meadows");
+  }
+  if (hasMorning) {
+    details.push("crisp golden morning sunrise light with fresh atmospheric clarity");
+  } else if (hasEvening) {
+    details.push("warm golden hour sunset light casting dramatic highlights across the ridges");
+  } else if (hasMountain || hasWater || isRomanUrduScenic) {
+    details.push("warm golden light breaking softly across the landscape");
+  }
+  if (hasMist) {
+    details.push("soft drifting mountain mist weaving through the lower valley");
+  }
+
+  if (options.styleHint?.trim()) {
+    details.push(options.styleHint.trim().replace(/[.]+$/, ""));
+  }
+
+  const qualityParts = [
+    "ultra-detailed photorealistic DSLR photograph",
+    "natural cinematic lighting",
+    "sharp focus and authentic textures",
+    "balanced composition and rich color grading",
+  ];
+  if (isPoster && !options.backgroundOnly) {
+    qualityParts.push("clean balanced poster composition with generous visual breathing room");
+  }
+  if (options.backgroundOnly) {
+    qualityParts.push(
+      "background-only artwork, no text, no letters, no numbers, no logos, no watermark",
+    );
+  } else {
+    qualityParts.push("no watermark, no logo, no distortion");
+  }
+
+  const expandedSubject = details.length > 0 ? details.join(", ") : "";
+  const combined = expandedSubject
+    ? `${clean} — ${expandedSubject}, ${qualityParts.join(", ")}`
+    : `${clean}, ${qualityParts.join(", ")}`;
+
+  return combined.replace(/\s+/g, " ").trim();
+}
+

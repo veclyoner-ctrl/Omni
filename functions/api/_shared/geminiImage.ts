@@ -134,7 +134,7 @@ export interface GeminiImageResult {
   mimeType: string;
   model: string;
   fallbackUsed?: boolean;
-  provider?: "gemini" | "pollinations" | "workers-ai" | "aihorde";
+  provider?: "gemini" | "pollinations" | "pollinations-flux" | "workers-ai" | "aihorde";
   keySlot?: number;
   keySlotsTried?: number[];
   width?: number;
@@ -1948,6 +1948,10 @@ export async function generateFallbackImage(
     onProgress?: (statusText: string) => void;
     seedGenerator?: (attempt: number) => number;
     isEdit?: boolean;
+    width?: number;
+    height?: number;
+    seed?: number;
+    models?: readonly string[];
   },
 ): Promise<GeminiImageOutcome> {
   const rawClean = (prompt || "").replace(/\s+/g, " ").trim();
@@ -1985,15 +1989,25 @@ export async function generateFallbackImage(
   const backoffMs = options?.backoffMs ?? 200;
   const sleepFn = options?.sleepFn ?? DEFAULT_SLEEP;
   const randomFn = options?.randomFn ?? Math.random;
-  const { width, height } = getImageDimensionsForAspectRatio(aspectRatio);
+  const defaultDims = getImageDimensionsForAspectRatio(aspectRatio);
+  const width =
+    typeof options?.width === "number" && Number.isFinite(options.width) && options.width >= 512
+      ? Math.min(2048, Math.round(options.width))
+      : defaultDims.width;
+  const height =
+    typeof options?.height === "number" && Number.isFinite(options.height) && options.height >= 512
+      ? Math.min(2048, Math.round(options.height))
+      : defaultDims.height;
+  const modelsToTry =
+    options?.models && options.models.length > 0 ? options.models : IMAGE_FALLBACK_MODELS;
 
   let lastStatus = 0;
   let lastErrorStatus = "FALLBACK_IMAGE_FAILED";
   let lastRawText = "";
   const seenSeeds = new Set<number>();
 
-  for (let attempt = 0; attempt < IMAGE_FALLBACK_MODELS.length; attempt++) {
-    const model = IMAGE_FALLBACK_MODELS[attempt];
+  for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
+    const model = modelsToTry[attempt];
     if (attempt === 0) {
       options?.onProgress?.("Trying backup image engine...");
     } else {
@@ -2004,21 +2018,24 @@ export async function generateFallbackImage(
       }
     }
 
-    let seed = options?.seedGenerator
-      ? options.seedGenerator(attempt)
-      : Math.floor(Math.random() * 1_000_000_000);
+    let seed =
+      attempt === 0 && typeof options?.seed === "number" && Number.isFinite(options.seed)
+        ? Math.abs(Math.floor(options.seed))
+        : options?.seedGenerator
+        ? options.seedGenerator(attempt)
+        : Math.floor(Math.random() * 1_000_000_000);
     while (seenSeeds.has(seed)) {
       seed = (seed + 7919) % 1_000_000_000;
     }
     seenSeeds.add(seed);
 
     const attemptPrompt =
-      attempt === IMAGE_FALLBACK_MODELS.length - 1
+      attempt === modelsToTry.length - 1
         ? enrichedPrompt.replace(/[:;|]+/g, " ").replace(/\s+/g, " ").trim()
         : enrichedPrompt;
     const encodedPrompt = encodeURIComponent(attemptPrompt || enrichedPrompt);
     const modelParam = model ? `&model=${model}` : "";
-    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}${modelParam}&nologo=true&seed=${seed}`;
+    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&seed=${seed}${modelParam}&nologo=true`;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const controller = new AbortController();
@@ -2109,6 +2126,73 @@ export async function generateFallbackImage(
   };
 }
 
+/**
+ * Generates a strictly text-free background image via free Pollinations Flux.
+ * Used ONLY for background-only poster prompts (never raw user exact-text prompts).
+ * Automatically retries once with a new seed on failure.
+ */
+export async function generatePollinationsFluxBackground(
+  backgroundPrompt: string,
+  aspectRatio = "4:5",
+  options?: {
+    fetchFn?: typeof fetch;
+    timeoutMs?: number;
+    backoffMs?: number;
+    sleepFn?: (ms: number) => Promise<void>;
+    randomFn?: () => number;
+    onProgress?: (statusText: string) => void;
+    width?: number;
+    height?: number;
+    seed?: number;
+  },
+): Promise<GeminiImageOutcome & { seed?: number }> {
+  const cleanBg = (backgroundPrompt || "")
+    .replace(/POSTER_BACKGROUND_ONLY_NO_TEXT/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const safePrompt = `${cleanBg || "rich editorial studio poster background"}, background only, strictly no text, no letters, no words, no numbers, no logos, no watermark, clean uncluttered composition`;
+
+  const seedsTried: number[] = [];
+  const baseSeed =
+    typeof options?.seed === "number" && Number.isFinite(options.seed)
+      ? Math.abs(Math.floor(options.seed))
+      : Math.floor((options?.randomFn ?? Math.random)() * 1_000_000_000);
+
+  let usedSeed = baseSeed;
+  const res = await generateFallbackImage(safePrompt, aspectRatio, {
+    fetchFn: options?.fetchFn,
+    timeoutMs: options?.timeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS,
+    backoffMs: options?.backoffMs ?? 150,
+    sleepFn: options?.sleepFn,
+    randomFn: options?.randomFn,
+    onProgress: (msg) =>
+      options?.onProgress?.(
+        msg.includes("trying another")
+          ? "Retrying free Flux background with a new seed..."
+          : "Creating free Flux poster background..."
+      ),
+    width: options?.width,
+    height: options?.height,
+    models: ["flux", "flux"],
+    seedGenerator: (attempt) => {
+      const next = attempt === 0 ? baseSeed : (baseSeed + 7919) % 1_000_000_000;
+      usedSeed = next;
+      seedsTried.push(next);
+      return next;
+    },
+  });
+
+  if (res.ok) {
+    return {
+      ...res,
+      provider: "pollinations-flux",
+      model: "flux",
+      seed: usedSeed,
+    };
+  }
+  return res;
+}
+
 export async function generateOmniImage(
   apiKey: string | null | undefined,
   parts: unknown[],
@@ -2132,6 +2216,11 @@ export async function generateOmniImage(
     cloudflareApiToken?: string;
     aiHordeApiKey?: string;
     enablePublicImg2ImgFallback?: boolean;
+    width?: number;
+    height?: number;
+    seed?: number;
+    preferFree?: boolean;
+    allowFreeBackgroundFallback?: boolean;
   },
 ): Promise<GeminiImageOutcome> {
   const fetchFn = options?.fetchFn ?? fetch;
@@ -2149,6 +2238,28 @@ export async function generateOmniImage(
   const isPosterNoFallback =
     !isEdit &&
     (Boolean(options?.posterMode) || rawPartsText.includes(POSTER_BACKGROUND_MARKER));
+
+  if (options?.preferFree && !isEdit && !isPosterNoFallback) {
+    const cleanFreePrompt = extractPromptTextFromParts(parts);
+    if (cleanFreePrompt) {
+      const freeRes = await generateFallbackImage(cleanFreePrompt, aspectRatio, {
+        fetchFn,
+        timeoutMs: options?.fallbackTimeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS,
+        backoffMs: options?.backoffMs,
+        sleepFn: options?.sleepFn,
+        randomFn: options?.randomFn,
+        onProgress: options?.onProgress,
+        seedGenerator: options?.seedGenerator,
+        isEdit: false,
+        width: options?.width,
+        height: options?.height,
+        seed: options?.seed,
+      });
+      if (freeRes.ok) {
+        return freeRes;
+      }
+    }
+  }
 
   let geminiFailure: GeminiImageFailure | null = null;
   if (effectiveSlots.length > 0) {
@@ -2309,6 +2420,9 @@ export async function generateOmniImage(
     onProgress: options?.onProgress,
     seedGenerator: options?.seedGenerator,
     isEdit: false,
+    width: options?.width,
+    height: options?.height,
+    seed: options?.seed,
   });
 
   if (fallbackResult.ok) {

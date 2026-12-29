@@ -1,5 +1,14 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Download, Bookmark, Check, Upload, X, RotateCw } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Download,
+  Bookmark,
+  Check,
+  Upload,
+  X,
+  RotateCw,
+  Sparkles,
+  RefreshCw,
+} from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
 import {
   buildUnderspecifiedVisualReply,
@@ -10,6 +19,18 @@ import type { ActiveLimitPill } from "../utils/allowances";
 import type { StreamAllowanceSnapshot } from "../utils/chatStream";
 import { downloadImageDataUrl } from "../utils/imageDownload";
 import { requestImageWithAutoRetry } from "../utils/imageRequestClient";
+import { enhanceLocalPrompt } from "../utils/imagePromptEnricher";
+import {
+  buildPosterPromptFromTemplateFields,
+  FREE_IMAGE_BADGE_LABEL,
+  POSTER_SIZE_PRESETS,
+  POSTER_TEMPLATES,
+  STYLE_PRESETS,
+  type PosterSizePresetId,
+  type PosterTemplateCategory,
+  type PosterTemplateFields,
+  type PosterTemplateItem,
+} from "../utils/freePosterCatalog";
 import {
   isRasterImageFile,
   MAX_RAW_PHOTO_READ_BYTES,
@@ -35,12 +56,12 @@ interface ImagesViewProps {
 }
 
 const PRESETS = [
-  { id: "banner", label: "Banner", ratio: "16:9", hint: "Modern wide promotional banner for..." },
-  { id: "poster", label: "Poster", ratio: "3:4", hint: "High-impact vertical event poster for..." },
-  { id: "dp", label: "DP", ratio: "1:1", hint: "Clean studio portrait profile picture of..." },
-  { id: "product", label: "Product", ratio: "4:3", hint: "Minimalist commercial studio photo of..." },
-  { id: "certificate", label: "Certificate", ratio: "16:9", hint: "Elegant formal award certificate template..." },
-  { id: "thumbnail", label: "Thumbnail", ratio: "16:9", hint: "Bold high-contrast YouTube thumbnail for..." },
+  { id: "banner", label: "Banner", sizePreset: "landscape" as PosterSizePresetId, ratio: "16:9", hint: "Modern wide promotional banner for..." },
+  { id: "poster", label: "Poster", sizePreset: "poster_default" as PosterSizePresetId, ratio: "4:5", hint: "High-impact vertical event poster for..." },
+  { id: "dp", label: "DP", sizePreset: "square" as PosterSizePresetId, ratio: "1:1", hint: "Clean studio portrait profile picture of..." },
+  { id: "product", label: "Product", sizePreset: "square" as PosterSizePresetId, ratio: "1:1", hint: "Minimalist commercial studio photo of..." },
+  { id: "certificate", label: "Certificate", sizePreset: "landscape" as PosterSizePresetId, ratio: "16:9", hint: "Elegant formal award certificate template..." },
+  { id: "thumbnail", label: "Thumbnail", sizePreset: "landscape" as PosterSizePresetId, ratio: "16:9", hint: "Bold high-contrast YouTube thumbnail for..." },
 ];
 
 const EDIT_MODES = [
@@ -50,13 +71,26 @@ const EDIT_MODES = [
   { id: "custom", label: "Custom edit" },
 ];
 
-const RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4"];
+const TEMPLATE_TABS: Array<{ id: "all" | PosterTemplateCategory; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "restaurant", label: "Restaurant" },
+  { id: "academy", label: "Academy" },
+  { id: "scenery", label: "Scenery" },
+];
 
 interface ResultImage {
   dataUrl: string;
   prompt: string;
   aspectRatio: string;
+  width?: number;
+  height?: number;
+  seed?: number;
+  provider?: string;
   saved: boolean;
+}
+
+function makeFreshSeed(): number {
+  return Math.floor(100_000 + Math.random() * 899_999_999);
 }
 
 export function ImagesView({
@@ -71,19 +105,42 @@ export function ImagesView({
 }: ImagesViewProps) {
   const [mode, setMode] = useState<"create" | "edit">("create");
   const [prompt, setPrompt] = useState("");
-  const [aspectRatio, setAspectRatio] = useState("1:1");
+  const [sizePresetId, setSizePresetId] = useState<PosterSizePresetId>("poster_default");
+  const [aspectRatio, setAspectRatio] = useState("4:5");
+  const [selectedStyleId, setSelectedStyleId] = useState<string>("pyara_pahad");
   const [editMode, setEditMode] = useState("background");
   const [sourceImage, setSourceImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [preparingUpload, setPreparingUpload] = useState(false);
   const [statusText, setStatusText] = useState("");
+  const [successNote, setSuccessNote] = useState("");
   const [notice, setNotice] = useState("");
   const [canRetry, setCanRetry] = useState(false);
   const [result, setResult] = useState<ResultImage | null>(null);
+  const [seed, setSeed] = useState<number>(() => makeFreshSeed());
+  const [enhancedNote, setEnhancedNote] = useState("");
+
+  // Template gallery + editable exact-text fields state
+  const [templateCategory, setTemplateCategory] = useState<"all" | PosterTemplateCategory>("all");
+  const [activeTemplate, setActiveTemplate] = useState<PosterTemplateItem | null>(null);
+  const [templateBasePrompt, setTemplateBasePrompt] = useState("");
+  const [exactFields, setExactFields] = useState<PosterTemplateFields | null>(null);
+  const [useExactFields, setUseExactFields] = useState(false);
 
   const fileRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const inFlightRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  const activeSizePreset = useMemo(
+    () => POSTER_SIZE_PRESETS.find((s) => s.id === sizePresetId) || POSTER_SIZE_PRESETS[0],
+    [sizePresetId]
+  );
+
+  const filteredTemplates = useMemo(() => {
+    if (templateCategory === "all") return POSTER_TEMPLATES;
+    return POSTER_TEMPLATES.filter((t) => t.category === templateCategory);
+  }, [templateCategory]);
 
   useEffect(() => {
     return () => {
@@ -96,11 +153,90 @@ export function ImagesView({
     const preset = PRESETS.find((p) => p.id === initialPreset.toLowerCase());
     if (preset) {
       setMode("create");
+      setSizePresetId(preset.sizePreset);
       setAspectRatio(preset.ratio);
       setPrompt((prev) => (prev.trim() ? prev : preset.hint));
     }
     onClearInitialPreset?.();
   }, [initialPreset, onClearInitialPreset]);
+
+  const applyTemplate = (tpl: PosterTemplateItem) => {
+    const sizeObj =
+      POSTER_SIZE_PRESETS.find((s) => s.id === tpl.sizePresetId) || POSTER_SIZE_PRESETS[0];
+    setMode("create");
+    setActiveTemplate(tpl);
+    setTemplateBasePrompt(tpl.prompt);
+    setSelectedStyleId(tpl.styleId);
+    setSizePresetId(sizeObj.id);
+    setAspectRatio(sizeObj.aspectRatio);
+    setExactFields({ ...tpl.fields });
+    setUseExactFields(tpl.exactTextMode);
+    setEnhancedNote("");
+    const composed = buildPosterPromptFromTemplateFields(
+      tpl.prompt,
+      tpl.fields,
+      tpl.exactTextMode
+    );
+    setPrompt(composed);
+    setNotice("");
+    setSuccessNote(`Template "${tpl.title}" loaded — edit any field or press Generate.`);
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const updateExactField = (key: keyof PosterTemplateFields, value: string) => {
+    if (!exactFields) return;
+    const updated: PosterTemplateFields = { ...exactFields, [key]: value };
+    setExactFields(updated);
+    if (useExactFields) {
+      setPrompt(buildPosterPromptFromTemplateFields(templateBasePrompt, updated, true));
+    }
+  };
+
+  const handleApplyStylePreset = (styleId: string) => {
+    const style = STYLE_PRESETS.find((s) => s.id === styleId);
+    if (!style) return;
+    setSelectedStyleId(style.id);
+    const recommended = POSTER_SIZE_PRESETS.find((s) => s.id === style.recommendedSize);
+    if (recommended) {
+      setSizePresetId(recommended.id);
+      setAspectRatio(recommended.aspectRatio);
+    }
+    if (style.id === "pyara_pahad") {
+      setUseExactFields(false);
+      setActiveTemplate(null);
+      setExactFields(null);
+      setPrompt(
+        enhanceLocalPrompt("pyara pahad khoobsurat manzar poster", {
+          styleHint: style.promptHint,
+        })
+      );
+      setEnhancedNote("Pyara Pahad Manzar prompt ready — edit freely before generating.");
+    } else if (prompt.trim() && !useExactFields) {
+      setPrompt(enhanceLocalPrompt(prompt, { styleHint: style.promptHint }));
+      setEnhancedNote(`Applied "${style.label}" style — still editable.`);
+    }
+  };
+
+  const handleEnhancePrompt = () => {
+    const source = prompt.trim();
+    if (!source) {
+      setNotice("Type a short English or Roman Urdu prompt first (e.g. pyara pahad khoobsurat manzar).");
+      return;
+    }
+    const styleObj = STYLE_PRESETS.find((s) => s.id === selectedStyleId);
+    const enhanced = enhanceLocalPrompt(source, {
+      backgroundOnly: useExactFields,
+      styleHint: styleObj?.promptHint,
+    });
+    if (useExactFields && exactFields) {
+      setTemplateBasePrompt(enhanced);
+      setPrompt(buildPosterPromptFromTemplateFields(enhanced, exactFields, true));
+    } else {
+      setPrompt(enhanced);
+    }
+    setNotice("");
+    setEnhancedNote("Prompt enhanced locally — review or edit it before generating.");
+  };
 
   const handleUpload = async (files: FileList | null) => {
     const file = files?.[0];
@@ -135,14 +271,14 @@ export function ImagesView({
     setStatusText("");
   };
 
-  const handleGenerate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runGeneration = async (overrideSeed?: number) => {
     if (inFlightRef.current || loading || preparingUpload) return;
     if (!user) {
       onRequireAuth("Sign in with Google to create or edit images.");
       return;
     }
-    if (!prompt.trim()) {
+    const finalPrompt = prompt.trim();
+    if (!finalPrompt) {
       setNotice("Please describe what you want to create or change.");
       return;
     }
@@ -150,25 +286,35 @@ export function ImagesView({
       setNotice("Please upload an image to edit first.");
       return;
     }
-    if (mode === "create" && isUnderspecifiedVisualRequest(prompt.trim(), false)) {
+    if (mode === "create" && isUnderspecifiedVisualRequest(finalPrompt, false)) {
       setCanRetry(false);
-      setNotice(buildUnderspecifiedVisualReply(prompt.trim()));
+      setNotice(buildUnderspecifiedVisualReply(finalPrompt));
       return;
     }
 
+    const activeSeed = overrideSeed ?? seed;
     inFlightRef.current = true;
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
     setNotice("");
+    setSuccessNote("");
     setCanRetry(false);
     setLoading(true);
-    setStatusText(mode === "edit" ? "Editing your image..." : "Creating your image...");
+    setStatusText(
+      mode === "edit"
+        ? "Editing your image..."
+        : `Creating ${activeSizePreset.dimensionsLabel} image...`
+    );
 
     try {
       const response = await requestImageWithAutoRetry({
-        prompt: prompt.trim(),
-        aspectRatio,
+        prompt: finalPrompt,
+        aspectRatio: mode === "edit" ? aspectRatio : activeSizePreset.aspectRatio,
+        sizePreset: mode === "create" ? activeSizePreset.id : undefined,
+        width: mode === "create" ? activeSizePreset.width : undefined,
+        height: mode === "create" ? activeSizePreset.height : undefined,
+        seed: activeSeed,
         sourceImageDataUrl: mode === "edit" ? sourceImage : null,
         editMode: mode === "edit" ? editMode : "",
         isSignedIn: Boolean(user),
@@ -199,12 +345,21 @@ export function ImagesView({
 
       setCanRetry(false);
       setNotice("");
+      const resolvedSeed = response.seed ?? activeSeed;
+      setSeed(resolvedSeed);
       setResult({
         dataUrl: response.dataUrl,
         prompt: response.prompt,
         aspectRatio: response.aspectRatio,
+        width: response.width ?? activeSizePreset.width,
+        height: response.height ?? activeSizePreset.height,
+        seed: resolvedSeed,
+        provider: response.provider,
         saved: true,
       });
+      setSuccessNote(
+        `Ready — ${response.width ?? activeSizePreset.width}×${response.height ?? activeSizePreset.height} watermark-free image generated.`
+      );
       onSaveToLibrary({
         id: `img-${response.idempotencyKey}`,
         title: response.prompt.slice(0, 60) || "Omni image",
@@ -226,9 +381,23 @@ export function ImagesView({
     }
   };
 
+  const handleGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runGeneration();
+  };
+
+  const handleNewVariation = () => {
+    const nextSeed = makeFreshSeed();
+    setSeed(nextSeed);
+    void runGeneration(nextSeed);
+  };
+
   const handleDownload = () => {
     if (!result) return;
-    void downloadImageDataUrl(result.dataUrl, `omni-${mode}-${Date.now()}`);
+    void downloadImageDataUrl(
+      result.dataUrl,
+      `omni-${mode}-${result.width || activeSizePreset.width}x${result.height || activeSizePreset.height}-${Date.now()}`
+    );
   };
 
   const handleSave = () => {
@@ -246,14 +415,20 @@ export function ImagesView({
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-8">
-      <div className="max-w-3xl mx-auto">
-        <div className="mb-8">
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-            Images
-          </h1>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-            Create clean designs or edit uploaded photos.
-          </p>
+      <div className="max-w-4xl mx-auto">
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              Images
+            </h1>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+              Create crisp posters, scenic art, or edit uploaded photos with exact text safety.
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span>{FREE_IMAGE_BADGE_LABEL}</span>
+          </div>
         </div>
 
         {!user && (
@@ -297,26 +472,51 @@ export function ImagesView({
           </button>
         </div>
 
-        <form onSubmit={handleGenerate} className="space-y-5">
+        <form ref={formRef} onSubmit={handleGenerate} className="space-y-5">
           {mode === "create" ? (
-            <div>
-              <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
-                Presets
+            <div className="space-y-4">
+              <div>
+                <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
+                  Quick formats
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setSizePresetId(p.sizePreset);
+                        setAspectRatio(p.ratio);
+                        setPrompt((prev) => (prev.trim() ? prev : p.hint));
+                      }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setAspectRatio(p.ratio);
-                      setPrompt((prev) => (prev.trim() ? prev : p.hint));
-                    }}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                  >
-                    {p.label}
-                  </button>
-                ))}
+
+              <div>
+                <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
+                  Style presets
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {STYLE_PRESETS.map((style) => (
+                    <button
+                      key={style.id}
+                      type="button"
+                      onClick={() => handleApplyStylePreset(style.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                        selectedStyleId === style.id
+                          ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+                          : "border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      }`}
+                    >
+                      {style.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           ) : (
@@ -384,46 +584,183 @@ export function ImagesView({
             </div>
           )}
 
+          {mode === "create" && useExactFields && exactFields && (
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+                  Exact Poster Text {activeTemplate ? `— ${activeTemplate.title}` : ""}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUseExactFields(false);
+                    setActiveTemplate(null);
+                  }}
+                  className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+                >
+                  Hide fields
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  value={exactFields.headline}
+                  onChange={(e) => updateExactField("headline", e.target.value)}
+                  placeholder="Headline"
+                  aria-label="Poster headline"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.ribbon || ""}
+                  onChange={(e) => updateExactField("ribbon", e.target.value)}
+                  placeholder="Ribbon / Offer line"
+                  aria-label="Poster ribbon"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.brand || ""}
+                  onChange={(e) => updateExactField("brand", e.target.value)}
+                  placeholder="Brand / Academy name (optional)"
+                  aria-label="Brand name"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.tagline || ""}
+                  onChange={(e) => updateExactField("tagline", e.target.value)}
+                  placeholder="Tagline (optional)"
+                  aria-label="Tagline"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.subtitle || ""}
+                  onChange={(e) => updateExactField("subtitle", e.target.value)}
+                  placeholder="Sub-line (optional)"
+                  aria-label="Sub-line"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.cta || ""}
+                  onChange={(e) => updateExactField("cta", e.target.value)}
+                  placeholder="Button text (e.g. ORDER NOW / Join Now)"
+                  aria-label="Call to action"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.tools || ""}
+                  onChange={(e) => updateExactField("tools", e.target.value)}
+                  placeholder="Tools (optional, comma-separated)"
+                  aria-label="Tools"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.duration || ""}
+                  onChange={(e) => updateExactField("duration", e.target.value)}
+                  placeholder="Duration (e.g. 02 MONTHS)"
+                  aria-label="Duration"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.contact || ""}
+                  onChange={(e) => updateExactField("contact", e.target.value)}
+                  placeholder="Contact number (optional)"
+                  aria-label="Contact number"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.address || ""}
+                  onChange={(e) => updateExactField("address", e.target.value)}
+                  placeholder="Address (optional)"
+                  aria-label="Address"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.checklist || ""}
+                  onChange={(e) => updateExactField("checklist", e.target.value)}
+                  placeholder="Checklist items separated by / (optional)"
+                  aria-label="Checklist items"
+                  className="sm:col-span-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+              </div>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                AI generates a text-free background only; Omni renders your exact words cleanly on top.
+              </p>
+            </div>
+          )}
+
           <div>
-            <label
-              htmlFor="omni-image-prompt"
-              className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2"
-            >
-              {mode === "create" ? "Describe your image" : "Describe your edit"}
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <label
+                htmlFor="omni-image-prompt"
+                className="block text-xs font-medium text-zinc-500 dark:text-zinc-400"
+              >
+                {mode === "create"
+                  ? "Describe your image (English or Roman Urdu)"
+                  : "Describe your edit"}
+              </label>
+              {mode === "create" && (
+                <button
+                  type="button"
+                  onClick={handleEnhancePrompt}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>Enhance Prompt</span>
+                </button>
+              )}
+            </div>
             <textarea
               id="omni-image-prompt"
-              rows={3}
+              rows={useExactFields ? 6 : 3}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={
                 mode === "create"
-                  ? "Studio product shot of a matte black wristwatch on warm stone, soft natural lighting..."
+                  ? "pyara pahad khoobsurat manzar poster — or describe any product, restaurant, or academy poster..."
                   : editMode === "background"
                   ? "Modern sunlit office interior with soft bokeh..."
                   : editMode === "outfit"
                   ? "Tailored navy blue blazer and crisp white shirt..."
                   : "Clean natural lighting, balanced skin tones, sharp details..."
               }
-              className="w-full rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-none"
+              className="w-full rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-y"
             />
+            {enhancedNote && (
+              <p className="mt-1.5 text-xs text-blue-600 dark:text-blue-400">{enhancedNote}</p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-zinc-500 dark:text-zinc-400 mr-1">Ratio</span>
-              {RATIOS.map((r) => (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 mr-1">Size</span>
+              {POSTER_SIZE_PRESETS.map((preset) => (
                 <button
-                  key={r}
+                  key={preset.id}
                   type="button"
-                  onClick={() => setAspectRatio(r)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-mono transition-colors cursor-pointer ${
-                    aspectRatio === r
+                  onClick={() => {
+                    setSizePresetId(preset.id);
+                    setAspectRatio(preset.aspectRatio);
+                  }}
+                  title={preset.dimensionsLabel}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    sizePresetId === preset.id
                       ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                      : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200/70 dark:border-zinc-800"
                   }`}
                 >
-                  {r}
+                  {preset.label}
+                  <span className="hidden sm:inline opacity-70 ml-1 font-mono text-[10px]">
+                    {preset.dimensionsLabel}
+                  </span>
                 </button>
               ))}
             </div>
@@ -464,6 +801,13 @@ export function ImagesView({
           </div>
         )}
 
+        {!loading && successNote && !notice && (
+          <div className="mt-4 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-900/60 rounded-xl px-4 py-2.5 bg-emerald-50/60 dark:bg-emerald-950/30">
+            <Check className="w-3.5 h-3.5 shrink-0" />
+            <span>{successNote}</span>
+          </div>
+        )}
+
         {!loading && notice && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-3 bg-zinc-50 dark:bg-zinc-900">
             <span>{notice}</span>
@@ -497,7 +841,16 @@ export function ImagesView({
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>Download</span>
+                <span>Download PNG</span>
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleNewVariation}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>New Variation</span>
               </button>
               <button
                 type="button"
@@ -519,9 +872,78 @@ export function ImagesView({
               </button>
             </div>
             <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-              Images are saved automatically to your local Library.
+              {result.width}×{result.height} · Seed {result.seed} · Saved automatically to your local Library.
             </p>
           </div>
+        )}
+
+        {mode === "create" && (
+          <section className="mt-10 pt-8 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                  Poster &amp; Scenery Templates
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Click any template to load its prompt, style, size, and editable exact-text fields.
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl border border-zinc-200 dark:border-zinc-800 p-1">
+                {TEMPLATE_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTemplateCategory(tab.id)}
+                    className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      templateCategory === tab.id
+                        ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                        : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredTemplates.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => applyTemplate(tpl)}
+                  className={`group text-left rounded-2xl overflow-hidden border transition-colors cursor-pointer bg-white dark:bg-zinc-900 ${
+                    activeTemplate?.id === tpl.id
+                      ? "border-blue-600 ring-2 ring-blue-500/20"
+                      : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600"
+                  }`}
+                >
+                  <div className="aspect-[4/3] w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800">
+                    <img
+                      src={tpl.previewUrl}
+                      alt={tpl.title}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                  <div className="p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                        {tpl.title}
+                      </span>
+                      <span className="text-[10px] uppercase tracking-wide text-zinc-500 dark:text-zinc-400 shrink-0">
+                        {tpl.category}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 line-clamp-2">
+                      {tpl.description}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
         )}
       </div>
     </div>

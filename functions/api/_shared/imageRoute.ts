@@ -6,6 +6,7 @@ import {
 } from "./allowances.ts";
 import {
   generateOmniImage,
+  generatePollinationsFluxBackground,
   type GeminiImageOutcome,
   type WorkersAIBindingLike,
 } from "./geminiImage.ts";
@@ -15,6 +16,10 @@ import {
   isUnderspecifiedVisualRequest,
 } from "../../../src/utils/imageLimit.ts";
 import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher.ts";
+import {
+  matchScenicFallbackUrl,
+  resolvePosterDimensions,
+} from "../../../src/utils/freePosterCatalog.ts";
 import {
   buildDeterministicPosterDataUrl,
   extractPosterTextPlan,
@@ -125,6 +130,11 @@ export interface ExecuteImageRequestBody {
   editMode?: string;
   idempotencyKey?: string;
   posterMode?: boolean;
+  seed?: number;
+  width?: number;
+  height?: number;
+  sizePreset?: string;
+  preferFree?: boolean;
 }
 
 export interface ExecuteImageResponse {
@@ -161,6 +171,7 @@ export interface ExecuteImageDeps {
   reserveAllowance?: typeof reserveOmniAllowance;
   refundAllowance?: typeof refundOmniAllowance;
   generateImage?: typeof generateOmniImage;
+  generateFreeBackground?: typeof generatePollinationsFluxBackground;
   fetchFn?: typeof fetch;
   sleepFn?: (ms: number) => Promise<void>;
   geminiTimeoutMs?: number;
@@ -227,10 +238,23 @@ export async function executeOmniImageRequest(
       },
     };
   }
-  const safeAspectRatio =
+  const requestedAspectRatio =
     typeof body.aspectRatio === "string" && VALID_ASPECT_RATIOS.has(body.aspectRatio)
       ? body.aspectRatio
       : inferImageAspectRatio(cleanPrompt);
+  const resolvedDims = resolvePosterDimensions({
+    aspectRatio: requestedAspectRatio,
+    sizePreset: body.sizePreset,
+    width: body.width,
+    height: body.height,
+  });
+  const safeAspectRatio = VALID_ASPECT_RATIOS.has(resolvedDims.aspectRatio)
+    ? resolvedDims.aspectRatio
+    : requestedAspectRatio;
+  const requestedSeed =
+    typeof body.seed === "number" && Number.isFinite(body.seed)
+      ? Math.abs(Math.floor(body.seed))
+      : undefined;
 
   const keySlots = getGeminiKeySlots({
     GEMINI_API_KEY: env?.GEMINI_API_KEY || apiKey,
@@ -392,6 +416,10 @@ export async function executeOmniImageRequest(
           cloudflareApiToken: cloudflareApiToken || undefined,
           aiHordeApiKey: aiHordeApiKey || undefined,
           enablePublicImg2ImgFallback: deps.enablePublicImg2ImgFallback,
+          width: resolvedDims.width,
+          height: resolvedDims.height,
+          seed: requestedSeed,
+          preferFree: Boolean(body.preferFree),
         }
       );
 
@@ -403,14 +431,15 @@ export async function executeOmniImageRequest(
             mimeType: generated.mimeType,
             prompt: cleanPrompt,
             aspectRatio: safeAspectRatio,
-            width: generated.width,
-            height: generated.height,
+            width: generated.width ?? resolvedDims.width,
+            height: generated.height ?? resolvedDims.height,
             edited: isEdit,
             creditDeducted: 0,
             model: generated.model,
             fallbackUsed: Boolean(generated.fallbackUsed),
             provider: generated.provider || "gemini",
             ...(typeof generated.keySlot === "number" ? { keySlot: generated.keySlot } : {}),
+            ...(requestedSeed !== undefined ? { seed: requestedSeed } : {}),
             keySlotsConfigured: keySlots.length,
             posterMode: isPosterMode,
           },
@@ -426,6 +455,50 @@ export async function executeOmniImageRequest(
           }
         }
         return successResp;
+      }
+
+      // Free no-key Pollinations Flux background fallback for exact-text posters.
+      // STRICTLY sends only posterPlan.backgroundPrompt (zero user exact text).
+      if (isPosterMode && posterPlan) {
+        const freeBgFn = deps.generateFreeBackground ?? generatePollinationsFluxBackground;
+        const freeBg = await freeBgFn(posterPlan.backgroundPrompt, safeAspectRatio, {
+          fetchFn: deps.fetchFn,
+          sleepFn: deps.sleepFn,
+          backoffMs: deps.backoffMs,
+          width: resolvedDims.width,
+          height: resolvedDims.height,
+          seed: requestedSeed,
+        });
+        if (freeBg.ok) {
+          const fluxResp: ExecuteImageResponse = {
+            status: 200,
+            body: {
+              dataUrl: freeBg.dataUrl,
+              mimeType: freeBg.mimeType,
+              prompt: cleanPrompt,
+              aspectRatio: safeAspectRatio,
+              width: freeBg.width ?? resolvedDims.width,
+              height: freeBg.height ?? resolvedDims.height,
+              edited: false,
+              creditDeducted: 0,
+              model: freeBg.model || "flux",
+              fallbackUsed: true,
+              provider: freeBg.provider || "pollinations-flux",
+              ...(typeof freeBg.seed === "number" ? { seed: freeBg.seed } : {}),
+              ...(Array.isArray(generated.keySlotsTried) ? { keySlotsTried: generated.keySlotsTried } : {}),
+              keySlotsConfigured: keySlots.length,
+              posterMode: true,
+              backgroundOnly: true,
+            },
+          };
+          if (cacheKey) {
+            completedImageSuccessCache.set(cacheKey, {
+              expiresAt: Date.now() + IDEMPOTENT_SUCCESS_TTL_MS,
+              response: fluxResp,
+            });
+          }
+          return fluxResp;
+        }
       }
 
       await refundOnce();
@@ -451,6 +524,32 @@ export async function executeOmniImageRequest(
           },
         };
       }
+
+      // Scenic photo fallback so scenic prompts never dead-end on "Try again".
+      if (!isEdit) {
+        const scenicUrl = matchScenicFallbackUrl(cleanPrompt);
+        if (scenicUrl) {
+          return {
+            status: 200,
+            body: {
+              dataUrl: scenicUrl,
+              mimeType: "image/jpeg",
+              prompt: cleanPrompt,
+              aspectRatio: safeAspectRatio,
+              width: resolvedDims.width,
+              height: resolvedDims.height,
+              edited: false,
+              creditDeducted: 0,
+              model: "unsplash-scenic-fallback",
+              fallbackUsed: true,
+              provider: "unsplash-scenic",
+              keySlotsConfigured: keySlots.length,
+              posterMode: isPosterMode,
+            },
+          };
+        }
+      }
+
       const failureStatus = generated.status === 429 ? 429 : 502;
       return {
         status: failureStatus,

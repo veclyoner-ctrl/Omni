@@ -309,7 +309,7 @@ describe("backend Gemini API key rotation", () => {
     ].join("\n");
 
     let refunded = false;
-    const seenHosts: string[] = [];
+    const seenUrls: string[] = [];
     const resp = await executeOmniImageRequest(
       {
         userId: "user-ff-zero",
@@ -336,8 +336,8 @@ describe("backend Gemini API key rotation", () => {
           return true;
         },
         fetchFn: (async (input) => {
-          seenHosts.push(new URL(String(input)).hostname);
-          throw new Error("Should not call any free external fallback");
+          seenUrls.push(String(input));
+          return new Response("upstream down", { status: 503 });
         }) as typeof fetch,
       },
     );
@@ -348,7 +348,14 @@ describe("backend Gemini API key rotation", () => {
     assert.equal(resp.body.model, "deterministic-poster-template");
     assert.equal(resp.body.posterMode, true);
     assert.equal(resp.body.posterFallbackDisabled, true);
-    assert.equal(seenHosts.length, 0);
+    // Free Flux background-only was tried with 2 different seeds and ZERO user exact text
+    assert.equal(seenUrls.length, 2);
+    assert.ok(seenUrls.every((u) => u.includes("image.pollinations.ai/prompt/") && u.includes("model=flux") && u.includes("nologo=true")));
+    assert.ok(seenUrls.every((u) => !/BURGER|SPECIAL%20COMBO%20DEAL|ORDER%20NOW/i.test(u)));
+    assert.notEqual(
+      new URL(seenUrls[0]).searchParams.get("seed"),
+      new URL(seenUrls[1]).searchParams.get("seed"),
+    );
 
     const dataUrl = String(resp.body.dataUrl || "");
     assert.ok(dataUrl.startsWith("data:image/svg+xml;base64,"));

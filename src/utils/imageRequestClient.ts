@@ -1,5 +1,9 @@
 import { reencodeDataUrlTighter } from "./imageUpload.ts";
 import {
+  matchScenicFallbackUrl,
+  resolvePosterDimensions,
+} from "./freePosterCatalog.ts";
+import {
   applyPosterTextOverlay,
   buildDeterministicPosterDataUrl,
   extractPosterTextPlan,
@@ -9,6 +13,11 @@ import {
 export interface ImageClientRequestParams {
   prompt: string;
   aspectRatio?: string;
+  sizePreset?: string;
+  width?: number;
+  height?: number;
+  seed?: number;
+  preferFree?: boolean;
   sourceImageDataUrl?: string | null;
   editMode?: string;
   idempotencyKey?: string;
@@ -34,6 +43,9 @@ export type ImageClientRequestResult =
       mimeType: string;
       prompt: string;
       aspectRatio: string;
+      width?: number;
+      height?: number;
+      seed?: number;
       edited: boolean;
       model?: string;
       provider?: string;
@@ -89,6 +101,11 @@ export async function requestImageWithAutoRetry(
   const {
     prompt,
     aspectRatio = "1:1",
+    sizePreset,
+    width,
+    height,
+    seed,
+    preferFree,
     editMode = "",
     isSignedIn,
     idToken,
@@ -110,6 +127,12 @@ export async function requestImageWithAutoRetry(
     posterPlan && (!aspectRatio || aspectRatio === "1:1") && !/\b(16:9|9:16|1:1|3:4|4:3|4:5|2:3|3:2|21:9)\b/.test(prompt)
       ? "4:5"
       : aspectRatio;
+  const resolvedDims = resolvePosterDimensions({
+    aspectRatio: effectiveAspectRatio,
+    sizePreset,
+    width,
+    height,
+  });
 
   const idempotencyKey =
     params.idempotencyKey ||
@@ -169,6 +192,11 @@ export async function requestImageWithAutoRetry(
         body: JSON.stringify({
           prompt: effectivePrompt.trim(),
           aspectRatio: effectiveAspectRatio,
+          width: resolvedDims.width,
+          height: resolvedDims.height,
+          ...(sizePreset ? { sizePreset } : {}),
+          ...(typeof seed === "number" && Number.isFinite(seed) ? { seed: Math.abs(Math.floor(seed)) } : {}),
+          ...(preferFree ? { preferFree: true } : {}),
           sourceImageDataUrl: currentSourceDataUrl,
           editMode,
           ...(posterPlan ? { posterMode: true } : {}),
@@ -246,7 +274,10 @@ export async function requestImageWithAutoRetry(
           dataUrl: renderedDataUrl,
           mimeType: renderedMime,
           prompt: String(data.prompt || prompt.trim()),
-          aspectRatio: posterPlan ? "4:5" : String(data.aspectRatio || effectiveAspectRatio),
+          aspectRatio: posterPlan ? effectiveAspectRatio : String(data.aspectRatio || effectiveAspectRatio),
+          width: typeof data.width === "number" ? data.width : resolvedDims.width,
+          height: typeof data.height === "number" ? data.height : resolvedDims.height,
+          seed: typeof data.seed === "number" ? data.seed : seed,
           edited: Boolean(data.edited ?? isEdit),
           model: typeof data.model === "string" ? data.model : undefined,
           provider: typeof data.provider === "string" ? data.provider : undefined,
@@ -332,6 +363,28 @@ export async function requestImageWithAutoRetry(
       posterMode: true,
       idempotencyKey,
     };
+  }
+
+  // Final scenic Unsplash fallback if all remote providers fail for a scenic prompt
+  if (!isEdit && !signal?.aborted) {
+    const scenicUrl = matchScenicFallbackUrl(prompt);
+    if (scenicUrl) {
+      return {
+        ok: true,
+        dataUrl: scenicUrl,
+        mimeType: "image/jpeg",
+        prompt: prompt.trim(),
+        aspectRatio: effectiveAspectRatio,
+        width: resolvedDims.width,
+        height: resolvedDims.height,
+        seed,
+        edited: false,
+        model: "unsplash-scenic-fallback",
+        provider: "unsplash-scenic",
+        posterMode: false,
+        idempotencyKey,
+      };
+    }
   }
 
   return {

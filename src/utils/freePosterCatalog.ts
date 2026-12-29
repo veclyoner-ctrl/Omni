@@ -1,0 +1,636 @@
+export const POLLINATIONS_FLUX_BASE_URL = "https://image.pollinations.ai/prompt";
+
+export const FREE_IMAGE_BADGE_LABEL =
+  "100% Free AI Image - No Watermark - No Paid Plan Needed";
+
+export type PosterSizePresetId =
+  | "poster_default"
+  | "a4_portrait"
+  | "square"
+  | "story"
+  | "landscape";
+
+export interface PosterSizePreset {
+  id: PosterSizePresetId;
+  label: string;
+  dimensionsLabel: string;
+  aspectRatio: "4:5" | "3:4" | "1:1" | "9:16" | "16:9";
+  width: number;
+  height: number;
+}
+
+export const POSTER_SIZE_PRESETS: PosterSizePreset[] = [
+  {
+    id: "poster_default",
+    label: "Poster 4:5",
+    dimensionsLabel: "1080×1350",
+    aspectRatio: "4:5",
+    width: 1080,
+    height: 1350,
+  },
+  {
+    id: "a4_portrait",
+    label: "A4 Portrait",
+    dimensionsLabel: "1240×1754",
+    aspectRatio: "3:4",
+    width: 1240,
+    height: 1754,
+  },
+  {
+    id: "square",
+    label: "Square 1:1",
+    dimensionsLabel: "1080×1080",
+    aspectRatio: "1:1",
+    width: 1080,
+    height: 1080,
+  },
+  {
+    id: "story",
+    label: "Story 9:16",
+    dimensionsLabel: "1080×1920",
+    aspectRatio: "9:16",
+    width: 1080,
+    height: 1920,
+  },
+  {
+    id: "landscape",
+    label: "Landscape 16:9",
+    dimensionsLabel: "1600×900",
+    aspectRatio: "16:9",
+    width: 1600,
+    height: 900,
+  },
+];
+
+export function getPosterSizePreset(idOrRatio?: string | null): PosterSizePreset {
+  const clean = String(idOrRatio || "").trim().toLowerCase();
+  const byId = POSTER_SIZE_PRESETS.find((p) => p.id === clean);
+  if (byId) return byId;
+  const byRatio = POSTER_SIZE_PRESETS.find((p) => p.aspectRatio === clean);
+  if (byRatio) return byRatio;
+  if (clean === "a4") return POSTER_SIZE_PRESETS[1];
+  if (clean === "4:3") {
+    return {
+      id: "landscape",
+      label: "Standard 4:3",
+      dimensionsLabel: "1280×960",
+      aspectRatio: "16:9",
+      width: 1280,
+      height: 960,
+    };
+  }
+  return POSTER_SIZE_PRESETS[0];
+}
+
+export function resolvePosterDimensions(options: {
+  aspectRatio?: string;
+  sizePreset?: string;
+  width?: number;
+  height?: number;
+}): { width: number; height: number; aspectRatio: string; sizePresetId: PosterSizePresetId } {
+  const preset =
+    (options.sizePreset && POSTER_SIZE_PRESETS.find((p) => p.id === options.sizePreset)) ||
+    getPosterSizePreset(options.aspectRatio);
+  const clampDim = (val: unknown, fallback: number): number => {
+    const n = typeof val === "number" && Number.isFinite(val) ? Math.round(val) : fallback;
+    return Math.max(512, Math.min(2048, n));
+  };
+  return {
+    width: clampDim(options.width, preset.width),
+    height: clampDim(options.height, preset.height),
+    aspectRatio: options.aspectRatio || preset.aspectRatio,
+    sizePresetId: preset.id,
+  };
+}
+
+export interface PollinationsFluxUrlParams {
+  prompt: string;
+  width?: number;
+  height?: number;
+  seed?: number;
+  model?: string;
+  nologo?: boolean;
+}
+
+export function buildPollinationsFluxUrl(params: PollinationsFluxUrlParams): string {
+  const cleanPrompt = (params.prompt || "").replace(/\s+/g, " ").trim();
+  const width = Math.max(512, Math.min(2048, Math.round(params.width || 1080)));
+  const height = Math.max(512, Math.min(2048, Math.round(params.height || 1350)));
+  const rawSeed =
+    typeof params.seed === "number" && Number.isFinite(params.seed)
+      ? Math.abs(Math.floor(params.seed))
+      : 424242;
+  const model = (params.model || "flux").trim() || "flux";
+  const nologo = params.nologo !== false ? "true" : "false";
+  const encodedPrompt = encodeURIComponent(cleanPrompt);
+  return `${POLLINATIONS_FLUX_BASE_URL}/${encodedPrompt}?width=${width}&height=${height}&seed=${rawSeed}&model=${encodeURIComponent(model)}&nologo=${nologo}`;
+}
+
+export interface StylePreset {
+  id: string;
+  label: string;
+  promptHint: string;
+  recommendedSize: PosterSizePresetId;
+}
+
+export const STYLE_PRESETS: StylePreset[] = [
+  {
+    id: "pyara_pahad",
+    label: "Pyara Pahad Manzar",
+    promptHint:
+      "majestic snow-capped mountains, crystal-clear alpine lake reflection, lush green pine valleys, warm golden hour sunlight, ultra-detailed DSLR landscape photography",
+    recommendedSize: "poster_default",
+  },
+  {
+    id: "photorealistic",
+    label: "Photorealistic",
+    promptHint:
+      "ultra-detailed photorealistic DSLR photograph, crisp natural lighting, authentic textures, cinematic depth of field",
+    recommendedSize: "poster_default",
+  },
+  {
+    id: "dramatic_gold",
+    label: "Dramatic Gold",
+    promptHint:
+      "rich navy and warm golden rim lighting, luxury editorial studio mood, crisp shadows and dramatic highlights",
+    recommendedSize: "poster_default",
+  },
+  {
+    id: "clean_studio",
+    label: "Clean Studio",
+    promptHint:
+      "minimalist bright commercial studio photography, clean negative space, balanced softbox lighting",
+    recommendedSize: "square",
+  },
+  {
+    id: "vibrant_combo",
+    label: "Vibrant Combo",
+    promptHint:
+      "high-contrast appetizing red, amber, and fiery dark backdrop, crisp commercial food studio lighting",
+    recommendedSize: "poster_default",
+  },
+  {
+    id: "luxury_minimal",
+    label: "Luxury Minimal",
+    promptHint:
+      "refined dark charcoal and champagne aesthetic, soft directional studio light, generous clean margins",
+    recommendedSize: "a4_portrait",
+  },
+];
+
+export const VERIFIED_SCENIC_FALLBACK_URLS = {
+  snowPeaksLake:
+    "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1080&h=1350&q=85",
+  alpineSunset:
+    "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1080&h=1350&q=85",
+  mountainValley:
+    "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1600&h=900&q=85",
+  emeraldLake:
+    "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1080&h=1350&q=85",
+  restaurantBurger:
+    "https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=1080&h=1350&q=80",
+  restaurantPizza:
+    "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=1080&h=1350&q=80",
+  restaurantBiryani:
+    "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=1080&h=1350&q=80",
+  restaurantGrill:
+    "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=1080&h=1350&q=80",
+  restaurantCafe:
+    "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1080&h=1350&q=80",
+  restaurantDessert:
+    "https://images.unsplash.com/photo-1551024601-bec78aea704b?auto=format&fit=crop&w=1080&h=1350&q=80",
+  academyDesign:
+    "https://images.unsplash.com/photo-1626785774573-4b799315345d?auto=format&fit=crop&w=1080&h=1350&q=80",
+  academyCoding:
+    "https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=1080&h=1350&q=80",
+  academyClassroom:
+    "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1080&h=1350&q=80",
+  academyEnglish:
+    "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=1080&h=1350&q=80",
+  academyMarketing:
+    "https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1080&h=1350&q=80",
+  academyVideo:
+    "https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=1080&h=1350&q=80",
+} as const;
+
+export type PosterTemplateCategory = "restaurant" | "academy" | "scenery";
+
+export interface PosterTemplateFields {
+  brand?: string;
+  tagline?: string;
+  headline: string;
+  ribbon?: string;
+  subtitle?: string;
+  checklist?: string;
+  tools?: string;
+  duration?: string;
+  cta?: string;
+  contact?: string;
+  address?: string;
+}
+
+export interface PosterTemplateItem {
+  id: string;
+  category: PosterTemplateCategory;
+  title: string;
+  description: string;
+  prompt: string;
+  styleId: string;
+  sizePresetId: PosterSizePresetId;
+  previewUrl: string;
+  exactTextMode: boolean;
+  fields: PosterTemplateFields;
+}
+
+export const POSTER_TEMPLATES: PosterTemplateItem[] = [
+  // --- RESTAURANT (6 templates) ---
+  {
+    id: "rest-burger-combo",
+    category: "restaurant",
+    title: "Burger Pizza Fries Combo",
+    description: "Bold fast-food combo deal poster with exact headline and CTA.",
+    prompt:
+      "Juicy grilled burger, crispy golden fries, and melted cheese pizza slice on dark fiery backdrop with dramatic studio food lighting",
+    styleId: "vibrant_combo",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.restaurantBurger,
+    exactTextMode: true,
+    fields: {
+      headline: "BURGER PIZZA FRIES",
+      ribbon: "SPECIAL COMBO DEAL",
+      cta: "ORDER NOW",
+      contact: "0300-1234567",
+      address: "Main Food Street, City Center",
+    },
+  },
+  {
+    id: "rest-artisan-pizza",
+    category: "restaurant",
+    title: "Wood-Fired Pizza Night",
+    description: "Warm rustic pizza promo poster for dine-in and delivery.",
+    prompt:
+      "Wood-fired pepperoni and mozzarella pizza on rustic dark slate table, fresh basil leaves, glowing oven embers in background",
+    styleId: "vibrant_combo",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.restaurantPizza,
+    exactTextMode: true,
+    fields: {
+      brand: "OVEN & CRUST",
+      headline: "BUY 1 GET 1 FREE",
+      ribbon: "WEEKEND PIZZA NIGHT",
+      subtitle: "Freshly baked hot and cheesy",
+      cta: "ORDER NOW",
+      contact: "0300-7654321",
+    },
+  },
+  {
+    id: "rest-royal-biryani",
+    category: "restaurant",
+    title: "Royal Dum Biryani",
+    description: "Rich traditional spice & steam biryani menu poster.",
+    prompt:
+      "Steaming aromatic chicken dum biryani in brass handi on dark carved wood table with saffron rice, fried onions, and warm moody lighting",
+    styleId: "dramatic_gold",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.restaurantBiryani,
+    exactTextMode: true,
+    fields: {
+      brand: "SHAHI DASTARKHWAN",
+      headline: "ROYAL DUM BIRYANI",
+      ribbon: "FAMILY PLATTER DEAL",
+      subtitle: "Served with fresh raita and salad",
+      cta: "CALL TO ORDER",
+      contact: "0311-5550199",
+    },
+  },
+  {
+    id: "rest-bbq-grill",
+    category: "restaurant",
+    title: "Smoky BBQ & Grill",
+    description: "Charcoal-grilled platter poster for dinner specials.",
+    prompt:
+      "Sizzling charcoal BBQ skewers and grilled ribs over glowing embers with subtle smoke curls and dramatic rim lighting",
+    styleId: "dramatic_gold",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.restaurantGrill,
+    exactTextMode: true,
+    fields: {
+      brand: "FLAME HOUSE GRILL",
+      headline: "SMOKY BBQ PLATTER",
+      ribbon: "DINNER SPECIAL",
+      subtitle: "Freshly grilled over live charcoal",
+      cta: "BOOK A TABLE",
+      contact: "0321-4440188",
+    },
+  },
+  {
+    id: "rest-cafe-morning",
+    category: "restaurant",
+    title: "Artisan Coffee & Brunch",
+    description: "Minimalist cafe morning offer for Instagram & print.",
+    prompt:
+      "Latte art cappuccino cup beside flaky croissant on warm linen marble table with soft sunlit morning shadows",
+    styleId: "clean_studio",
+    sizePresetId: "square",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.restaurantCafe,
+    exactTextMode: true,
+    fields: {
+      brand: "ROAST & BLOOM CAFE",
+      headline: "MORNING COFFEE DEAL",
+      ribbon: "OPEN DAILY 8 AM",
+      subtitle: "Espresso, croissant & calm vibes",
+      cta: "VISIT TODAY",
+    },
+  },
+  {
+    id: "rest-dessert-sweet",
+    category: "restaurant",
+    title: "Chocolate Dessert Promo",
+    description: "Decadent bakery & sweet treats offer poster.",
+    prompt:
+      "Rich dark chocolate lava cake with glossy ganache drizzle and fresh berries on moody matte stone backdrop",
+    styleId: "luxury_minimal",
+    sizePresetId: "story",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.restaurantDessert,
+    exactTextMode: true,
+    fields: {
+      brand: "SUGAR CRAFT BAKERY",
+      headline: "SWEET TREATS BOX",
+      ribbon: "FLAT 25% OFF",
+      subtitle: "Handcrafted daily with real cocoa",
+      cta: "ORDER ONLINE",
+      contact: "0345-9990123",
+    },
+  },
+
+  // --- ACADEMY (6 templates) ---
+  {
+    id: "acad-graphic-design",
+    category: "academy",
+    title: "Graphic Designing Course",
+    description: "Navy/gold/red academy admissions poster with checklist & tools.",
+    prompt:
+      "Deep navy creative design studio background with vibrant yellow and red paint splash accents and subtle geometric light glow",
+    styleId: "dramatic_gold",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.academyDesign,
+    exactTextMode: true,
+    fields: {
+      brand: "THE INSPIRE BUSINESS & ACADEMY",
+      tagline: "Learn Today, Design Tomorrow, Be Professional",
+      headline: "GRAPHIC DESIGNING",
+      ribbon: "COMPLETE COURSE",
+      subtitle: "Learn Creative Skills for Better Future",
+      checklist:
+        "Learn from Basic to Advanced / Work on Real Projects / 100% Practical Training / Certificate Provided",
+      tools: "Adobe Photoshop, Illustrator (Ai), Gemini",
+      duration: "02 MONTHS",
+      cta: "Join Now",
+      contact: "03093534289",
+      address: "Near NGS School, Mehrabad, Sadiqabad",
+    },
+  },
+  {
+    id: "acad-web-dev",
+    category: "academy",
+    title: "Web Development Bootcamp",
+    description: "Modern coding academy flyer with duration and tools.",
+    prompt:
+      "Sleek dark blue developer workspace mood with crisp monitor bokeh glow, minimalist tech lines, clean space for bold typography",
+    styleId: "dramatic_gold",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.academyCoding,
+    exactTextMode: true,
+    fields: {
+      brand: "FUTURE TECH ACADEMY",
+      tagline: "Code Your Career From Scratch",
+      headline: "WEB DEVELOPMENT",
+      ribbon: "FULL STACK BOOTCAMP",
+      subtitle: "Build Modern Websites & Apps",
+      checklist:
+        "HTML, CSS & JavaScript / React & Node.js / Live Portfolio Projects / Career Mentorship",
+      tools: "VS Code, React, GitHub",
+      duration: "03 MONTHS",
+      cta: "Enroll Now",
+      contact: "0301-8884422",
+      address: "Tech Park Plaza, Main Boulevard",
+    },
+  },
+  {
+    id: "acad-digital-marketing",
+    category: "academy",
+    title: "Digital Marketing Pro",
+    description: "Growth & social media marketing course poster.",
+    prompt:
+      "Deep navy and amber modern business analytics aesthetic with subtle glowing upward light streaks and clean background composition",
+    styleId: "dramatic_gold",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.academyMarketing,
+    exactTextMode: true,
+    fields: {
+      brand: "GROWTH HUB INSTITUTE",
+      tagline: "Master Online Sales & Branding",
+      headline: "DIGITAL MARKETING",
+      ribbon: "PRACTICAL DIPLOMA",
+      subtitle: "Grow Real Businesses Online",
+      checklist:
+        "SEO & Content Strategy / Meta & Google Ads / Social Media Branding / Client Freelancing",
+      tools: "Meta Ads, Google Analytics, Canva",
+      duration: "02 MONTHS",
+      cta: "Join Now",
+      contact: "0333-7771234",
+      address: "Model Town Commercial Area",
+    },
+  },
+  {
+    id: "acad-spoken-english",
+    category: "academy",
+    title: "Spoken English & IELTS",
+    description: "Clean admissions poster for language classes.",
+    prompt:
+      "Warm modern library and study desk atmosphere with soft natural window light and deep navy depth",
+    styleId: "clean_studio",
+    sizePresetId: "a4_portrait",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.academyEnglish,
+    exactTextMode: true,
+    fields: {
+      brand: "GLOBAL ENGLISH ACADEMY",
+      tagline: "Speak Confidently Anywhere",
+      headline: "SPOKEN ENGLISH",
+      ribbon: "IELTS PREPARATION",
+      subtitle: "Fluency, Grammar & Confidence",
+      checklist:
+        "Daily Speaking Practice / Pronunciation Coaching / Mock IELTS Exams / Small Interactive Batches",
+      duration: "06 WEEKS",
+      cta: "Register Today",
+      contact: "0302-6665544",
+      address: "University Road Campus",
+    },
+  },
+  {
+    id: "acad-video-editing",
+    category: "academy",
+    title: "Video Editing Mastery",
+    description: "Cinema-style editing & motion graphics workshop flyer.",
+    prompt:
+      "Cinematic dark film editing suite aesthetic with warm amber and teal studio lighting glow, clean space for poster headline",
+    styleId: "dramatic_gold",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.academyVideo,
+    exactTextMode: true,
+    fields: {
+      brand: "FRAME STUDIO ACADEMY",
+      tagline: "Turn Footage Into Stories",
+      headline: "VIDEO EDITING",
+      ribbon: "PRO MASTERCLASS",
+      subtitle: "Reels, YouTube & Commercial Ads",
+      checklist:
+        "Timeline & Color Grading / Sound Design Basics / Motion Titles & Transitions / Real Client Briefs",
+      tools: "Premiere Pro, After Effects, CapCut",
+      duration: "02 MONTHS",
+      cta: "Book Your Seat",
+      contact: "0315-2228899",
+      address: "Media Center, Block B",
+    },
+  },
+  {
+    id: "acad-admissions-open",
+    category: "academy",
+    title: "Admissions Open 2026",
+    description: "All-purpose school or college admissions poster.",
+    prompt:
+      "Inspiring modern campus atmosphere with golden morning sunlight and clean deep blue editorial tone",
+    styleId: "luxury_minimal",
+    sizePresetId: "a4_portrait",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.academyClassroom,
+    exactTextMode: true,
+    fields: {
+      brand: "EXCEL PUBLIC ACADEMY",
+      tagline: "Empowering Tomorrow's Leaders",
+      headline: "ADMISSIONS OPEN",
+      ribbon: "LIMITED SEATS",
+      subtitle: "Morning & Evening Batches Available",
+      checklist:
+        "Qualified Experienced Faculty / Digital Learning Labs / Weekly Progress Tests / Merit Scholarships",
+      cta: "Apply Now",
+      contact: "0300-4449900",
+      address: "Civil Lines Education Zone",
+    },
+  },
+
+  // --- SCENERY / MOUNTAINS (4 templates) ---
+  {
+    id: "scene-pyara-pahad",
+    category: "scenery",
+    title: "Pyara Pahad Manzar",
+    description: "Majestic snow-capped mountains, alpine lake reflection & golden light.",
+    prompt:
+      "pyara pahad khoobsurat manzar poster — majestic snow-capped mountains, crystal-clear alpine lake reflection, lush green pine valleys, warm golden hour sunlight",
+    styleId: "pyara_pahad",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.snowPeaksLake,
+    exactTextMode: false,
+    fields: {
+      headline: "PYARA PAHAD MANZAR",
+      subtitle: "Nature's Peace in Every Light",
+    },
+  },
+  {
+    id: "scene-alpine-sunrise",
+    category: "scenery",
+    title: "Barfile Pahad Subah",
+    description: "Crisp sunrise over glowing snowy Himalayan peaks.",
+    prompt:
+      "barfile pahad subah ka haseen manzar — glowing golden sunrise touching dramatic snow-capped Himalayan mountain ridges with misty pine valley below",
+    styleId: "pyara_pahad",
+    sizePresetId: "story",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.alpineSunset,
+    exactTextMode: false,
+    fields: {
+      headline: "SUBAH KA MANZAR",
+      subtitle: "Golden Dawn in the Peaks",
+    },
+  },
+  {
+    id: "scene-emerald-jheel",
+    category: "scenery",
+    title: "Neeli Jheel & Hariyali",
+    description: "Mirror-clear emerald mountain lake surrounded by pine forests.",
+    prompt:
+      "neeli jheel hariyali aur pahad ka khoobsurat manzar — mirror-clear turquoise alpine lake reflecting towering snow peaks and lush cedar forest",
+    styleId: "pyara_pahad",
+    sizePresetId: "landscape",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.emeraldLake,
+    exactTextMode: false,
+    fields: {
+      headline: "NEELI JHEEL",
+      subtitle: "Calm Waters & Mountain Air",
+    },
+  },
+  {
+    id: "scene-misty-valley",
+    category: "scenery",
+    title: "Shaam ki Wadi",
+    description: "Misty green mountain valley bathed in peaceful evening light.",
+    prompt:
+      "shaam ka pyara manzar wadi aur dhund — sweeping green mountain valley filled with soft golden evening mist and serene dramatic clouds",
+    styleId: "pyara_pahad",
+    sizePresetId: "landscape",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.mountainValley,
+    exactTextMode: false,
+    fields: {
+      headline: "SHAAM KI WADI",
+      subtitle: "Golden Mist Over the Hills",
+    },
+  },
+];
+
+export function buildPosterPromptFromTemplateFields(
+  basePrompt: string,
+  fields: PosterTemplateFields,
+  exactTextMode: boolean,
+): string {
+  if (!exactTextMode) {
+    return basePrompt.trim();
+  }
+  const lines: string[] = ["Create a professional poster image with exactly this text:"];
+  if (fields.brand?.trim()) lines.push(fields.brand.trim());
+  if (fields.tagline?.trim()) lines.push(fields.tagline.trim());
+  if (fields.headline?.trim()) lines.push(fields.headline.trim());
+  if (fields.ribbon?.trim()) lines.push(fields.ribbon.trim());
+  if (fields.subtitle?.trim()) lines.push(fields.subtitle.trim());
+  if (fields.checklist?.trim()) {
+    const items = fields.checklist
+      .split(/\s*(?:\/|\n|•)\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    lines.push(...items);
+  }
+  if (fields.tools?.trim()) lines.push(`TOOLS YOU WILL LEARN: ${fields.tools.trim()}`);
+  if (fields.duration?.trim()) lines.push(`DURATION: ${fields.duration.trim()}`);
+  if (fields.cta?.trim()) lines.push(fields.cta.trim());
+  if (fields.contact?.trim()) lines.push(`CONTACT: ${fields.contact.trim()}`);
+  if (fields.address?.trim()) lines.push(`ADDRESS: ${fields.address.trim()}`);
+  if (basePrompt.trim()) {
+    lines.push(`Theme: ${basePrompt.replace(/\s+/g, " ").trim()}.`);
+  }
+  return lines.join("\n");
+}
+
+const SCENIC_FALLBACK_RE =
+  /\b(pahad|pahar|mountain|mountains|alpine|lake|jheel|valley|wadi|manzar|barf|hariyali|kashmir|hunza|swat|naran|kaghan|murree|sunrise|sunset|subah|shaam|nature|scenery|landscape|waterfall|abshar|forest|park|garden)\b|پہاڑ|جھیل|وادی|منظر/i;
+
+export function matchScenicFallbackUrl(prompt: string): string | null {
+  const clean = (prompt || "").trim();
+  if (!SCENIC_FALLBACK_RE.test(clean)) return null;
+  if (/\b(jheel|lake|neeli|emerald|water|pani|chashma)\b/i.test(clean)) {
+    return VERIFIED_SCENIC_FALLBACK_URLS.emeraldLake;
+  }
+  if (/\b(subah|morning|sunrise|shaam|sunset|evening|dawn|dusk)\b/i.test(clean)) {
+    return VERIFIED_SCENIC_FALLBACK_URLS.alpineSunset;
+  }
+  if (/\b(wadi|valley|dhund|mist|fog)\b/i.test(clean)) {
+    return VERIFIED_SCENIC_FALLBACK_URLS.mountainValley;
+  }
+  return VERIFIED_SCENIC_FALLBACK_URLS.snowPeaksLake;
+}

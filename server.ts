@@ -7,11 +7,13 @@ import { GoogleGenAI } from "@google/genai";
 import {
   buildImageHealthReport,
   generateOmniImage,
+  generatePollinationsFluxBackground,
   IMAGE_EDIT_FALLBACK_MODELS,
   IMAGE_FALLBACK_MODELS,
   IMAGE_FALLBACK_PROVIDER,
   PUBLIC_IMAGE_MODELS,
 } from "./functions/api/_shared/geminiImage.ts";
+import { resolvePosterDimensions } from "./src/utils/freePosterCatalog.ts";
 import {
   buildFriendlyImageFailureMessage,
   executeOmniImageRequest,
@@ -2426,6 +2428,43 @@ async function startServer() {
             creditDeducted: 0,
           });
         } else {
+          if (isPosterMode && posterPlan) {
+            const posterDims = resolvePosterDimensions({ aspectRatio: inferredAspectRatio });
+            const freeBg = await generatePollinationsFluxBackground(
+              posterPlan.backgroundPrompt,
+              inferredAspectRatio,
+              {
+                width: posterDims.width,
+                height: posterDims.height,
+                onProgress: (statusText) => sendEvent({ type: "status", text: statusText }),
+              }
+            );
+            if (freeBg.ok) {
+              sendEvent({
+                type: "image",
+                dataUrl: freeBg.dataUrl,
+                mimeType: freeBg.mimeType,
+                alt: cleanPrompt,
+                aspectRatio: inferredAspectRatio,
+                width: freeBg.width ?? posterDims.width,
+                height: freeBg.height ?? posterDims.height,
+                edited: false,
+                model: freeBg.model || "flux",
+                fallbackUsed: true,
+                provider: freeBg.provider || "pollinations-flux",
+                ...(typeof freeBg.seed === "number" ? { seed: freeBg.seed } : {}),
+                posterMode: true,
+              });
+              sendEvent({
+                type: "done",
+                text: getImageSuccessCaption(cleanPrompt, false),
+                showNextStepLine: false,
+                creditDeducted: 0,
+              });
+              res.end();
+              return;
+            }
+          }
           await refundOmniAllowance(process.env, imgReservation.reservation).catch(() => false);
           if (!(isPosterMode && emitPosterTemplateFallback())) {
             const errMsg = getImageErrorReply(cleanPrompt, result.status, result.errorStatus, isEditWithSource);

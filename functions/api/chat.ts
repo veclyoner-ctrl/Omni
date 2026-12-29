@@ -25,7 +25,12 @@ import {
   detectAnswerTruncation,
 } from "../../src/utils/answerCompleteness.ts";
 import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv, type OmniAllowanceReservation } from "./_shared/allowances.ts";
-import { generateOmniImage, type WorkersAIBindingLike } from "./_shared/geminiImage.ts";
+import {
+  generateOmniImage,
+  generatePollinationsFluxBackground,
+  type WorkersAIBindingLike,
+} from "./_shared/geminiImage.ts";
+import { resolvePosterDimensions } from "../../src/utils/freePosterCatalog.ts";
 import { getGeminiKeySlots, type GeminiKeyEnv } from "./_shared/geminiKeyRotation.ts";
 import { buildFriendlyImageFailureMessage } from "./_shared/imageRoute.ts";
 import {
@@ -1690,6 +1695,46 @@ const { request, env } = context;
                 creditDeducted: 0,
               });
             } else {
+              // Free no-key Pollinations Flux background fallback for exact-text posters.
+              // Strictly sends posterPlan.backgroundPrompt (zero user exact text).
+              if (isPosterMode && posterPlan) {
+                const posterDims = resolvePosterDimensions({ aspectRatio: inferredAspectRatio });
+                const freeBg = await generatePollinationsFluxBackground(
+                  posterPlan.backgroundPrompt,
+                  inferredAspectRatio,
+                  {
+                    fetchFn,
+                    sleepFn,
+                    width: posterDims.width,
+                    height: posterDims.height,
+                    onProgress: (statusText) => emit({ type: "status", text: statusText }),
+                  }
+                );
+                if (freeBg.ok) {
+                  emit({
+                    type: "image",
+                    dataUrl: freeBg.dataUrl,
+                    mimeType: freeBg.mimeType,
+                    alt: cleanPrompt,
+                    aspectRatio: inferredAspectRatio,
+                    width: freeBg.width ?? posterDims.width,
+                    height: freeBg.height ?? posterDims.height,
+                    edited: false,
+                    model: freeBg.model || "flux",
+                    fallbackUsed: true,
+                    provider: freeBg.provider || "pollinations-flux",
+                    ...(typeof freeBg.seed === "number" ? { seed: freeBg.seed } : {}),
+                    posterMode: true,
+                  });
+                  emit({
+                    type: "done",
+                    text: getImageSuccessCaption(cleanPrompt, false),
+                    showNextStepLine: false,
+                    creditDeducted: 0,
+                  });
+                  return;
+                }
+              }
               await refundOnce();
               if (isPosterMode && posterPlan) {
                 emit({

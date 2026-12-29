@@ -49,6 +49,39 @@ async function rasterizeSvgDataUrlToPng(svgDataUrl: string): Promise<string | nu
   });
 }
 
+async function rasterizeRemoteImageToPng(url: string): Promise<string | null> {
+  if (typeof Image === "undefined" || typeof document === "undefined") return null;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    const timer = window.setTimeout(() => resolve(null), 5000);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      try {
+        const w = Math.max(1, img.naturalWidth || 1080);
+        const h = Math.max(1, img.naturalHeight || 1350);
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/png"));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
 export async function downloadImageDataUrl(dataUrl: string, baseFilename = `omni-image-${Date.now()}`): Promise<void> {
   if (!dataUrl) return;
   const cleanBase = baseFilename.replace(/\.[a-z0-9]+$/i, "");
@@ -59,6 +92,15 @@ export async function downloadImageDataUrl(dataUrl: string, baseFilename = `omni
       return;
     }
     triggerAnchorDownload(dataUrl, `${cleanBase}.svg`);
+    return;
+  }
+  if (/^https?:\/\//i.test(dataUrl)) {
+    const pngDataUrl = await rasterizeRemoteImageToPng(dataUrl);
+    if (pngDataUrl) {
+      triggerAnchorDownload(pngDataUrl, `${cleanBase}.png`);
+      return;
+    }
+    triggerAnchorDownload(dataUrl, `${cleanBase}.png`);
     return;
   }
   const ext = getExtensionFromDataUrl(dataUrl);
