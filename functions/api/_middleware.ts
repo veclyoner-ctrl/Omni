@@ -1,7 +1,7 @@
 import {
   installGeminiKeyRotation,
   type GeminiKeyEnv,
-} from './_shared/geminiKeyRotation';
+} from './_shared/geminiKeyRotation.ts';
 
 /**
  * Runs before every /api/* Pages Function. Installs backend-only Gemini
