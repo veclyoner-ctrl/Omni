@@ -769,15 +769,15 @@ export function isVagueBusinessCreationRequest(text: string): boolean { const to
     return false;
   }
 
-  return nonFillerTokens.length === 0 || nonFillerTokens.every((t) => ["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery", "shop", "store", "salon", "gym", "clinic", "school", "academy", "business"].includes(t));
+  return nonFillerTokens.length === 0 || nonFillerTokens.every((t) => ["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery"].includes(t));
 }
 
 export function buildUnderspecifiedVisualReply(text: string): string { const earlyKind = detectVisualArtifactKind(text || ""); if (isVagueBusinessCreationRequest(text || "") || earlyKind === "poster" || earlyKind === "banner" || earlyKind === "flyer" || earlyKind === "logo") { return `Bilkul! Poster banane se pehle kuch sawal hain — professional design ke liye category aur details select kar dein:
 
 1. **Category:** Poster, Banner, Logo, Menu, Thumbnail, Image ya Video — konsi chahiye?
-2. **Business / restaurant ka naam** exact spelling ke sath kya hai?
+2. **Company / business ka naam** (restaurant / shop ka naam) exact spelling ke sath kya hai?
 3. **Offer / items / prices** kya show karne hain? (agar koi nahi to likhein: koi offer nahi)
-4. **Exact text** jo design par likhna hai — headline, tagline, address, phone / WhatsApp, social handle.
+4. **Exact text** jo design par likhna hai — headline, tagline, address, Contact: phone / WhatsApp, social handle.
 5. **Professional theme:** colors, style aur font mood? (masalan dark red + gold premium, clean white + green, bold fast-food style)
 6. **Ratio / size:** Poster 3:4 ya 4:5, Banner 16:9, Logo 1:1, Story/Reel/Video 9:16 — ya likhein: auto ratio.
 7. **Reference** photo ya purana logo hai to attach kar dein, warna likhein: no reference.
