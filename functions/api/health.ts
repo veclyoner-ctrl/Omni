@@ -5,10 +5,15 @@ import {
   IMAGE_FALLBACK_PROVIDER,
   PUBLIC_IMAGE_MODELS,
 } from "./_shared/geminiImage.ts";
+import { geminiKeySlotCount } from "./_shared/geminiKeyRotation.ts";
 
 interface Env {
   AI?: { run?: (...args: unknown[]) => Promise<unknown> };
   GEMINI_API_KEY?: string;
+  GEMINI_API_KEY_1?: string;
+  GEMINI_API_KEY_2?: string;
+  GEMINI_API_KEY_3?: string;
+  GEMINI_API_KEY_4?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
   SUPABASE_URL?: string;
@@ -57,9 +62,9 @@ export async function onRequestOptions(context: EventContext): Promise<Response>
 
 export async function onRequestGet(context: EventContext): Promise<Response> {
   const { request, env } = context;
-  const hasKey = Boolean(
-    (env?.GEMINI_API_KEY || (typeof process !== "undefined" && process.env?.GEMINI_API_KEY) || "").trim()
-  );
+  // Count only: key values are backend secrets and are never exposed here.
+  const geminiKeySlots = geminiKeySlotCount(env || {});
+  const hasKey = geminiKeySlots > 0;
   const hasWorkersAI = typeof env?.AI?.run === "function";
   const supaUrl = (env?.SUPABASE_URL || env?.VITE_SUPABASE_URL || "").trim();
   const supaKey = (env?.SUPABASE_SERVICE_ROLE_KEY || env?.SUPABASE_SECRET_KEY || "").trim();
@@ -79,6 +84,8 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
     checks: {
       chat: hasKey || hasWorkersAI ? "configured" : "not-configured",
       chatProvider: hasKey ? "gemini-primary" : hasWorkersAI ? "cloudflare-workers-ai" : "not-configured",
+      geminiKeyRotation: geminiKeySlots > 1 ? "configured" : hasKey ? "single-key" : "not-configured",
+      geminiKeySlotsConfigured: geminiKeySlots,
       workersAiChat: hasWorkersAI ? "configured" : "not-configured",
       ...imageHealth,
       voiceOutput: hasKey ? "gemini-cloud-tts" : "browser-speech-fallback",
