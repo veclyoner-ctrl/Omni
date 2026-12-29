@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Video, VideoOff, PhoneOff, RotateCcw } from "lucide-react";
 import type {
   OmniModelId,
-  responseLength: "concise", isVoiceNote: true,
+  ResponseLength,
   VoiceLang,
   VoiceType,
 } from "../types";
