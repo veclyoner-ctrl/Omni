@@ -912,5 +912,103 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     assert.equal(sent[1].body.seed, 222222);
     assert.notEqual(sent[0].body.seed, sent[1].body.seed);
   });
-});
 
+  it("applies default 3D professional render & food photography quality while honoring flat/minimal/vector/cartoon exclusions", () => {
+    const redCar = buildEnrichedImagePrompt("a luxury red sports car on a wet street");
+    assert.match(redCar, /ultra-detailed 3D professional render/i);
+    assert.match(redCar, /photorealistic, realistic materials and textures, studio lighting/i);
+    assert.match(redCar, /premium advertising quality/i);
+
+    const food = enhanceLocalPrompt("Pizza Press burger pizza fries shawarma cold drink");
+    assert.match(food, /mouth-watering photorealistic 3D food photography/i);
+    assert.match(food, /melted cheese pull/i);
+
+    const logo3d = buildEnrichedImagePrompt('3D emblem logo for "Red Cycle"', { forFallbackProvider: true });
+    assert.match(logo3d, /premium 3D glossy emblem with depth, bevel, and soft shadow/i);
+
+    const flatLogo = buildEnrichedImagePrompt("flat minimal vector cartoon icon", { forFallbackProvider: true });
+    assert.doesNotMatch(flatLogo, /3D professional render|3D glossy emblem|melted cheese/i);
+
+    const pizzaTemplate = POSTER_TEMPLATES.find((t) => t.id === "rest-pizza-press");
+    assert.ok(pizzaTemplate, "Pizza Press template must be in catalog");
+    assert.equal(pizzaTemplate.fields.contact || "", "");
+    assert.equal(pizzaTemplate.fields.address || "", "");
+    assert.equal(pizzaTemplate.fields.whatsapp || "", "");
+  });
+
+  it("emits interim poster preview immediately on rate-limit/template fallback, honors Retry-After, rotates seed, and replaces with real AI image", async () => {
+    const interimSeen: Array<{ dataUrl: string; provider?: string; isInterimPreview?: boolean }> = [];
+    const statuses: string[] = [];
+    const sleeps: number[] = [];
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const largeValidB64 = Buffer.from(SAMPLE_PNG_BYTES).toString("base64");
+    const cmd = 'Poster banao: sirf ek lal cycle safed background par, upar sirf ye text "Meri Cycle", bina logo';
+
+    let call = 0;
+    const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      call++;
+      const parsed = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
+      seenBodies.push(parsed);
+      if (call === 1) {
+        return new Response(
+          JSON.stringify({
+            error: "Rate limit",
+            retryAfter: 2,
+            provider: "gemini",
+            code: "UPSTREAM_RATE_LIMIT",
+          }),
+          {
+            status: 429,
+            headers: { "Content-Type": "application/json", "Retry-After": "2" },
+          }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          dataUrl: `data:image/png;base64,${largeValidB64}`,
+          mimeType: "image/png",
+          provider: "gemini",
+          model: "gemini-3.1-flash-lite-image",
+          seed: parsed.seed,
+          width: 1080,
+          height: 1350,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const finalRes = await requestImageWithAutoRetry({
+      prompt: cmd,
+      aspectRatio: "4:5",
+      seed: 123456,
+      maxAttempts: 3,
+      totalBudgetMs: 60_000,
+      baseDelayMs: 0,
+      isSignedIn: true,
+      idToken: "tok",
+      sleepFn: async (ms) => {
+        sleeps.push(ms);
+      },
+      onStatus: (s) => statuses.push(s),
+      onInterimImage: (interim) => interimSeen.push(interim),
+      fetchFn: mockFetch,
+    });
+
+    assert.equal(interimSeen.length, 1);
+    assert.equal(interimSeen[0].provider, "poster-template");
+    assert.equal(interimSeen[0].isInterimPreview, true);
+    const interimSvg = Buffer.from(interimSeen[0].dataUrl.split(",")[1] || "", "base64").toString("utf8");
+    assert.match(interimSvg, />Meri Cycle</, "Interim deterministic preview must render exact Meri Cycle text");
+    assert.ok(statuses.some((s) => /Generating professional 3D image/i.test(s)));
+    assert.ok(sleeps.some((ms) => ms >= 2000), `Expected sleep >= 2000ms honoring Retry-After, got ${JSON.stringify(sleeps)}`);
+    assert.equal(seenBodies.length, 2);
+    assert.equal(seenBodies[0].originalPrompt, cmd);
+    assert.notEqual(seenBodies[0].seed, seenBodies[1].seed, "Retry must rotate seed");
+
+    assert.equal(finalRes.ok, true);
+    if (!finalRes.ok) return;
+    assert.equal(finalRes.provider, "gemini");
+    assert.equal(finalRes.isInterimPreview, false);
+    assert.equal(finalRes.canRegenerateWithAi, false);
+  });
+});

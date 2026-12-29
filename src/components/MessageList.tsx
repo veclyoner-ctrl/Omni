@@ -909,7 +909,14 @@ export function MessageList({
                         <span>New Variation</span>
                       </button>
                     )}
+                    {msg.image.isInterimPreview && (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60">
+                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+                        <span>Generating professional 3D image…</span>
+                      </span>
+                    )}
                     {!readOnly &&
+                      !msg.image.isInterimPreview &&
                       (onRegenerateImage || onRetryImage) &&
                       (msg.image.canRegenerateWithAi || msg.image.provider === "poster-template") && (
                         <>

@@ -120,6 +120,7 @@ export function buildFriendlyImageFailureMessage(promptText: string, isEdit = fa
 
 export interface ExecuteImageRequestBody {
   prompt?: string;
+  originalPrompt?: string;
   aspectRatio?: string;
   sourceImageDataUrl?: string | null;
   editMode?: string;
@@ -214,6 +215,7 @@ export async function executeOmniImageRequest(
 ): Promise<ExecuteImageResponse> {
   const { userId, apiKey, env, body } = params;
   const cleanPrompt = String(body?.prompt || "").trim();
+  const planSourcePrompt = String(body?.originalPrompt || "").trim() || cleanPrompt;
   if (!cleanPrompt) {
     return {
       status: 400,
@@ -268,7 +270,7 @@ export async function executeOmniImageRequest(
     GEMINI_API_KEY_4: env?.GEMINI_API_KEY_4,
   });
   const trimmedKey = keySlots[0]?.key || (apiKey || "").trim();
-  const posterPlan = !isEdit ? extractPosterTextPlan(cleanPrompt) : null;
+  const posterPlan = !isEdit ? extractPosterTextPlan(planSourcePrompt) : null;
   const isPosterMode =
     !isEdit &&
     (Boolean(body.posterMode) ||
@@ -304,7 +306,7 @@ export async function executeOmniImageRequest(
   const cacheKey = buildImageRequestCacheKey({
     userId,
     idempotencyKey: rawIdemp,
-    prompt: posterPlan ? posterPlan.backgroundPrompt : cleanPrompt,
+    prompt: posterPlan ? `${posterPlan.backgroundPrompt}|${planSourcePrompt}` : cleanPrompt,
     seed: requestedSeed,
     width: resolvedDims.width,
     height: resolvedDims.height,
@@ -344,14 +346,16 @@ export async function executeOmniImageRequest(
       if (
         isPosterMode &&
         posterPlan &&
-        (posterPlan.fields.isFastFood || posterPlan.fields.isStructuredAcademy)
+        (posterPlan.fields.isPizzaPress ||
+          posterPlan.fields.isFastFood ||
+          posterPlan.fields.isStructuredAcademy)
       ) {
         return {
           status: 200,
           body: {
             dataUrl: buildDeterministicPosterDataUrl(posterPlan),
             mimeType: "image/svg+xml",
-            prompt: cleanPrompt,
+            prompt: planSourcePrompt,
             aspectRatio: safeAspectRatio,
             width: POSTER_CANVAS_WIDTH,
             height: POSTER_CANVAS_HEIGHT,
@@ -370,7 +374,7 @@ export async function executeOmniImageRequest(
         };
       }
       const universal = buildUniversalDeterministicFallbackDataUrl({
-        prompt: cleanPrompt,
+        prompt: planSourcePrompt,
         aspectRatio: safeAspectRatio,
         width: resolvedDims.width,
         height: resolvedDims.height,
@@ -382,7 +386,7 @@ export async function executeOmniImageRequest(
         body: {
           dataUrl: universal.dataUrl,
           mimeType: universal.mimeType,
-          prompt: cleanPrompt,
+          prompt: planSourcePrompt,
           aspectRatio: universal.aspectRatio,
           width: universal.width,
           height: universal.height,
@@ -568,11 +572,13 @@ export async function executeOmniImageRequest(
       // Always deliver a deterministic in-app visual design for non-edit creation requests
       // when every remote AI provider/key fails — never fail with an error or substitute stock photos.
       if (!isEdit) {
-        return buildDeterministicCreationResponse(
-          Array.isArray(generated.keySlotsTried)
+        const upstreamRateLimited = generated.status === 429 || freeBgFailure?.status === 429;
+        return buildDeterministicCreationResponse({
+          ...(Array.isArray(generated.keySlotsTried)
             ? { keySlotsTried: generated.keySlotsTried }
-            : undefined
-        );
+            : {}),
+          ...(upstreamRateLimited ? { rateLimited: true, providerStatus: 429 } : {}),
+        });
       }
 
       const failureStatus =

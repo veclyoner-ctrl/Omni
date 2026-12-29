@@ -45,11 +45,15 @@ export interface PosterFields {
   contact?: string;
   addressLabel?: string;
   address?: string;
+  whatsappLabel?: string;
+  whatsapp?: string;
   extraLines: string[];
   palette: PosterPalette;
   hasPsSplash: boolean;
   isFastFood: boolean;
+  isPizzaPress?: boolean;
   isStructuredAcademy: boolean;
+  isLogoWithBrandText?: boolean;
   backgroundColor?: string | null;
   isLightBackground?: boolean;
   textPosition?: PosterTextPosition | null;
@@ -363,7 +367,14 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   if (hasNoTextDirective(raw)) return null;
 
   const segments = parseStructuredSegments(raw);
-  const isFastFood = FAST_FOOD_RE.test(raw);
+  const hasAllFivePizzaPressItems =
+    /\bpizza\b/i.test(raw) &&
+    /\bburger\b/i.test(raw) &&
+    /\bfries\b/i.test(raw) &&
+    /\bshawarma\b/i.test(raw) &&
+    /\b(?:cold\s*drink|drink|soda|cola|beverage)\b/i.test(raw);
+  const isPizzaPress = /\bpizza\s*press\b/i.test(raw) || hasAllFivePizzaPressItems;
+  const isFastFood = isPizzaPress || FAST_FOOD_RE.test(raw);
   const fields: PosterFields = {
     checklist: [],
     tools: [],
@@ -371,6 +382,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     palette: resolvePalette(raw),
     hasPsSplash: /\bps\s*(?:paint\s*)?splash\b|\bpaint\s*splash\b|\bphotoshop\b|\bgraphic\s+design/i.test(raw),
     isFastFood,
+    isPizzaPress,
     isStructuredAcademy: false,
   };
 
@@ -464,27 +476,44 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     } else if (k === "cta" || k === "action" || k === "button") {
       fields.cta = val;
       structuredFieldCount++;
+    } else if (k === "whatsapp") {
+      const lowerVal = val.toLowerCase();
+      if (!/^(?:contact|location|address|venue|whatsapp|icons?|and|footer|none|n\/a)$/i.test(lowerVal)) {
+        fields.whatsappLabel = "WHATSAPP";
+        const phoneHit = rawVal.match(PHONE_RE);
+        fields.whatsapp = phoneHit ? phoneHit[0].trim() : val;
+        structuredFieldCount++;
+      }
     } else if (
       k === "contact" ||
       k === "phone" ||
-      k === "whatsapp" ||
       k === "mobile" ||
       k === "tel" ||
       k === "call" ||
       k === "order"
     ) {
-      fields.contactLabel = "CONTACT";
-      const phoneHit = rawVal.match(PHONE_RE);
-      fields.contact = phoneHit ? phoneHit[0].trim() : val;
-      structuredFieldCount++;
+      const lowerVal = val.toLowerCase();
+      if (!/^(?:contact|location|address|venue|whatsapp|icons?|and|footer|none|n\/a)$/i.test(lowerVal)) {
+        fields.contactLabel = "CONTACT";
+        const phoneHit = rawVal.match(PHONE_RE);
+        fields.contact = phoneHit ? phoneHit[0].trim() : val;
+        structuredFieldCount++;
+      }
     } else if (k === "address" || k === "location" || k === "venue") {
-      fields.addressLabel = k === "venue" ? "VENUE" : "ADDRESS";
-      // Double-ensure Colors/style directive words can never appear in address
-      fields.address = val
-        .replace(/\s*(?:Colors?|Colours?|Theme|Style|Font|Ratio|Size)\b.*$/i, "")
-        .replace(/[,.;]+$/g, "")
-        .trim();
-      structuredFieldCount++;
+      const lowerVal = val.toLowerCase();
+      if (!/^(?:contact|location|address|venue|whatsapp|icons?|and|footer|none|n\/a)$/i.test(lowerVal)) {
+        fields.addressLabel =
+          k === "location" ? "LOCATION" : k === "venue" ? "VENUE" : "ADDRESS";
+        // Double-ensure Colors/style/footer key words never leak into address
+        const cleanAddr = val
+          .replace(/\s*(?:Colors?|Colours?|Theme|Style|Font|Ratio|Size|WhatsApp|Contact)\b.*$/i, "")
+          .replace(/[,.;]+$/g, "")
+          .trim();
+        if (cleanAddr && !/^(?:contact|location|address|whatsapp|icons?|and|footer)$/i.test(cleanAddr)) {
+          fields.address = cleanAddr;
+          structuredFieldCount++;
+        }
+      }
     } else if (k === "date" || k === "time") {
       fields.extraLines.push(val);
       structuredFieldCount++;
@@ -494,15 +523,65 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     }
   }
 
-  // Fallback standalone CTA & phone detection
+  // Parse inline un-colonized WhatsApp / Contact / Location values when provided
+  if (!fields.whatsapp) {
+    const waInline = raw.match(
+      /\bwhatsapp(?:\s+number|\s+no\.?)?\s*(?:is|=|-)?\s*(\+?\d[\d\s\-]{6,18}\d)\b/i
+    );
+    if (waInline?.[1]) {
+      fields.whatsappLabel = "WHATSAPP";
+      fields.whatsapp = waInline[1].trim();
+      structuredFieldCount++;
+    }
+  }
+  if (!fields.contact) {
+    const contactInline = raw.match(
+      /\b(?:contact|phone|mobile|tel|call)(?:\s+number|\s+no\.?)?\s*(?:is|=|-)?\s*(\+?\d[\d\s\-]{6,18}\d)\b/i
+    );
+    if (contactInline?.[1]) {
+      fields.contactLabel = "CONTACT";
+      fields.contact = contactInline[1].trim();
+      structuredFieldCount++;
+    }
+  }
+  if (!fields.address) {
+    const locInline = raw.match(
+      /\b(?:location|address|venue)\s*(?:is|=|-)\s*([^,\n;]{3,80}?)(?=\s*(?:[,;\n]|whatsapp\b|contact\b|phone\b|$))/i
+    );
+    const locCandidate = (locInline?.[1] || "").replace(/[.,;]+$/g, "").trim();
+    if (
+      locCandidate &&
+      !/^(?:icons?|footer|bottom|bar|and|whatsapp|contact|here|below)$/i.test(locCandidate)
+    ) {
+      fields.addressLabel = /\blocation\b/i.test(raw) ? "LOCATION" : "ADDRESS";
+      fields.address = locCandidate;
+      structuredFieldCount++;
+    }
+  }
+
+  // Fallback standalone CTA & phone detection (do not copy WhatsApp-only number into Contact)
   if (!fields.cta) {
     fields.cta = extractStandaloneCta(raw);
   }
   if (!fields.contact) {
     const phoneMatch = raw.match(PHONE_RE);
-    if (phoneMatch) {
+    const candidatePhone = phoneMatch?.[0]?.trim() || "";
+    if (
+      candidatePhone &&
+      (!fields.whatsapp ||
+        candidatePhone.replace(/[\s\-]/g, "") !== fields.whatsapp.replace(/[\s\-]/g, ""))
+    ) {
       fields.contactLabel = "CONTACT";
-      fields.contact = phoneMatch[0].trim();
+      fields.contact = candidatePhone;
+    }
+  }
+
+  if (isPizzaPress && !fields.brand) {
+    const ppMatch = raw.match(/\b(pizza\s*press)\b/i);
+    if (ppMatch?.[1]) {
+      fields.brand = ppMatch[1].trim();
+    } else {
+      fields.brand = "Pizza Press";
     }
   }
 
@@ -513,9 +592,12 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   );
 
   const hasPosterWord = POSTER_WORDS.test(raw);
+  const hasLogoWord =
+    !hasNoLogoDirective(raw) &&
+    /\b(logos?|monograms?|emblems?|brand\s*marks?)\b|لوگو/i.test(raw);
   const hasExactTextDirective = EXACT_TEXT_DIRECTIVE_RE.test(raw);
   const hasStructuredTail = Boolean(
-    fields.tools.length > 0 || fields.duration || fields.contact || fields.address
+    fields.tools.length > 0 || fields.duration || fields.contact || fields.address || fields.whatsapp
   );
   const isShortPromoPoster =
     hasPosterWord && (Boolean(fields.cta) || hasExactTextDirective || isFastFood);
@@ -580,7 +662,14 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     }
   }
 
+  const earlyQuotedMatchCount = Array.from(raw.matchAll(/["“]([^"”\n]{2,})["”]/g)).length;
+  const isLogoWithBrandCandidate = Boolean(
+    hasLogoWord && !hasPosterWord && (fields.brand || earlyQuotedMatchCount === 1)
+  );
+
   const hasRichStructure =
+    isPizzaPress ||
+    isLogoWithBrandCandidate ||
     structuredFieldCount >= 2 ||
     Boolean(fields.brand && (fields.headline || fields.ribbon || fields.checklist.length > 0)) ||
     Boolean(fields.tools.length > 0 && (fields.duration || fields.contact || fields.headline)) ||
@@ -613,6 +702,10 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     if (labelled) pushOrdered(labelled[1]);
   }
 
+  if (isPizzaPress && fields.brand && fields.headline && fields.brand.toLowerCase() === fields.headline.toLowerCase()) {
+    fields.headline = undefined;
+  }
+
   if (fields.brand) pushLine(fields.brand);
   if (fields.tagline) pushLine(fields.tagline);
   if (fields.headline) pushLine(fields.headline);
@@ -626,9 +719,11 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   if (fields.cta) pushLine(fields.cta);
   if (fields.contact) pushLine(`${fields.contactLabel || "CONTACT"}: ${fields.contact}`);
   if (fields.address) pushLine(`${fields.addressLabel || "ADDRESS"}: ${fields.address}`);
+  if (fields.whatsapp) pushLine(`${fields.whatsappLabel || "WHATSAPP"}: ${fields.whatsapp}`);
   for (const ex of fields.extraLines) pushLine(ex);
 
   const isPureEventPoster =
+    !isPizzaPress &&
     quotedOrSemicolonLabels.length >= 2 &&
     !fields.brand &&
     !fields.tools.length &&
@@ -652,10 +747,31 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     !fields.cta &&
     !fields.contact &&
     !fields.address &&
+    !fields.whatsapp &&
     !fields.ribbon &&
     !fields.subtitle;
 
-  const finalLines = isPureEventPoster || isSingleQuotedPoster ? quotedOrSemicolonLabels : lines;
+  const isLogoWithBrandText = Boolean(
+    isLogoWithBrandCandidate &&
+      (fields.brand || quotedOrSemicolonLabels[0]) &&
+      !isPizzaPress &&
+      !fields.checklist.length &&
+      !fields.tools.length
+  );
+
+  if (isLogoWithBrandText) {
+    const logoBrand = fields.brand || quotedOrSemicolonLabels[0] || "";
+    fields.brand = logoBrand;
+    fields.headline = logoBrand;
+    fields.isLogoWithBrandText = true;
+    fields.extraLines = [];
+  }
+
+  const finalLines = isLogoWithBrandText
+    ? [fields.brand || quotedOrSemicolonLabels[0], ...(fields.tagline ? [fields.tagline] : [])].filter(Boolean)
+    : isPureEventPoster || isSingleQuotedPoster
+    ? quotedOrSemicolonLabels
+    : lines;
 
   if (isSingleQuotedPoster && finalLines[0]) {
     fields.headline = finalLines[0];
@@ -665,6 +781,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   fields.isStructuredAcademy = Boolean(
     !isFastFood &&
       !isSingleQuotedPoster &&
+      !isLogoWithBrandText &&
       (fields.brand ||
         fields.ribbon ||
         fields.checklist.length > 0 ||
@@ -696,6 +813,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     fields.cta,
     fields.contact,
     fields.address,
+    fields.whatsapp,
     ...fields.checklist,
     ...fields.tools,
     ...fields.extraLines,
@@ -717,7 +835,9 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   const translated = translateRomanUrduVisualCommand(raw);
   fields.backgroundColor = translated.backgroundColor;
   fields.isLightBackground = translated.isLightBackground;
-  fields.textPosition = translated.textPosition;
+  fields.textPosition = isLogoWithBrandText
+    ? translated.textPosition || "bottom"
+    : translated.textPosition;
   fields.exclusions = translated.exclusions;
   fields.translatedVisualPrompt = translated.englishVisualPrompt;
   if (translated.isLightBackground) {
@@ -738,7 +858,23 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     translated.textPosition !== null;
 
   let backgroundPrompt: string;
-  if (useTranslatedEnglishPrompt && translated.englishVisualPrompt) {
+  if (isLogoWithBrandText) {
+    const cleanVisual =
+      translated.englishVisualPrompt && translated.hasRomanUrdu
+        ? translated.englishVisualPrompt
+        : background || "modern geometric brand emblem";
+    backgroundPrompt =
+      `Premium 3D glossy emblem logo centered in the upper-middle studio frame with depth, bevel, and soft shadow (${cleanVisual}). ` +
+      `Reserve clean solid space at the bottom for crisp overlaid brand lettering. ` +
+      `${POSTER_BACKGROUND_MARKER}: icon emblem only, absolutely NO text, NO letters, NO words, NO numbers, NO watermarks.`;
+  } else if (isPizzaPress) {
+    backgroundPrompt =
+      `Mouth-watering photorealistic 3D food photography composition for a dark smoky gourmet restaurant poster: ` +
+      `reserve clean uncluttered negative space at the TOP 22% for a bold title, showcase 5 distinct hero items in the CENTER — ` +
+      `giant melted-cheese pepperoni pizza with bubbling cheese pull in the middle largest, crispy loaded cheese fries bottom-left, juicy double cheeseburger upper-left, toasted chicken shawarma wrap upper-right, and frosted iced cold drink glass with condensation bottom-right — ` +
+      `with cinematic warm studio lighting on a dark ember wood surface, and reserve a clean dark strip at the BOTTOM 14% for footer icons. ` +
+      `${POSTER_BACKGROUND_MARKER}: absolutely NO text, NO words, NO letters, NO numbers, NO restaurant signs, NO logos, NO typography, NO watermark.`;
+  } else if (useTranslatedEnglishPrompt && translated.englishVisualPrompt) {
     backgroundPrompt =
       `${translated.englishVisualPrompt}. ` +
       `${POSTER_BACKGROUND_MARKER}: background image only, ` +
@@ -1132,6 +1268,26 @@ function drawLocationPin(ctx: CanvasRenderingContext2D, cx: number, cy: number, 
   ctx.beginPath();
   ctx.arc(0, -size * 0.12, size * 0.18, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
+
+function drawWhatsAppIcon(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  bubbleColor: string,
+  glyphColor: string
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = bubbleColor;
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 0.52, 0.72, Math.PI * 2 + 0.12, false);
+  ctx.lineTo(-size * 0.44, size * 0.44);
+  ctx.closePath();
+  ctx.fill();
+  drawPhoneIcon(ctx, 0, 0, size * 0.54, glyphColor);
   ctx.restore();
 }
 
@@ -2019,6 +2175,411 @@ function drawFastFoodArtworkCanvas(
   ctx.restore();
 }
 
+function drawPizzaPressFiveItemsCanvas(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  cy: number
+): void {
+  const drawItemLabel = (lx: number, ly: number, text: string) => {
+    ctx.save();
+    ctx.font = '800 22px "Inter", "Segoe UI", Arial, sans-serif';
+    const textW = Math.max(124, ctx.measureText(text).width + 34);
+    drawRoundedRect(ctx, lx - textW / 2, ly - 18, textW, 36, 18);
+    ctx.fillStyle = "rgba(15, 3, 3, 0.88)";
+    ctx.fill();
+    ctx.strokeStyle = "#FACC15";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, lx, ly + 1);
+    ctx.restore();
+  };
+
+  // 1. BURGER (top-left)
+  ctx.save();
+  ctx.translate(w * 0.24, cy - 122);
+  ctx.scale(0.86, 0.86);
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 18;
+  drawRoundedRect(ctx, -96, 46, 192, 40, 16);
+  ctx.fillStyle = "#D97706";
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  drawRoundedRect(ctx, -104, 22, 208, 30, 14);
+  ctx.fillStyle = "#4A210D";
+  ctx.fill();
+  ctx.fillStyle = "#FACC15";
+  ctx.beginPath();
+  ctx.moveTo(-100, 18);
+  ctx.lineTo(100, 18);
+  ctx.lineTo(54, 44);
+  ctx.lineTo(0, 26);
+  ctx.lineTo(-54, 44);
+  ctx.lineTo(-100, 26);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#22C55E";
+  drawRoundedRect(ctx, -102, 2, 204, 16, 8);
+  ctx.fill();
+  ctx.fillStyle = "#F59E0B";
+  ctx.beginPath();
+  ctx.arc(0, 4, 96, Math.PI, 0, false);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  drawItemLabel(w * 0.24, cy - 22, "BURGER");
+
+  // 2. SHAWARMA (top-right)
+  ctx.save();
+  ctx.translate(w * 0.76, cy - 122);
+  ctx.rotate(-0.22);
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 18;
+  drawRoundedRect(ctx, -56, -86, 112, 162, 26);
+  ctx.fillStyle = "#FDE68A";
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  // Toasted grill stripes
+  ctx.strokeStyle = "#B45309";
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(-36, -54);
+  ctx.lineTo(36, -34);
+  ctx.moveTo(-40, -24);
+  ctx.lineTo(38, -4);
+  ctx.stroke();
+  // Chicken / lettuce / garlic filling at top
+  ctx.fillStyle = "#B91C1C";
+  ctx.beginPath();
+  ctx.arc(-18, -74, 24, 0, Math.PI * 2);
+  ctx.arc(18, -74, 24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#22C55E";
+  ctx.beginPath();
+  ctx.arc(0, -82, 22, 0, Math.PI * 2);
+  ctx.fill();
+  // Wrapper foil lower half
+  drawRoundedRect(ctx, -58, 4, 116, 78, 16);
+  ctx.fillStyle = "#DC2626";
+  ctx.fill();
+  ctx.strokeStyle = "#FACC15";
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+  ctx.restore();
+  drawItemLabel(w * 0.76, cy - 22, "SHAWARMA");
+
+  // 3. GIANT PIZZA (center largest hero item)
+  ctx.save();
+  ctx.translate(w * 0.5, cy + 16);
+  ctx.shadowColor = "rgba(0,0,0,0.65)";
+  ctx.shadowBlur = 28;
+  ctx.beginPath();
+  ctx.arc(0, 0, 150, 0, Math.PI * 2);
+  ctx.fillStyle = "#D97706";
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.beginPath();
+  ctx.arc(0, 0, 132, 0, Math.PI * 2);
+  ctx.fillStyle = "#EF4444";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, 0, 122, 0, Math.PI * 2);
+  ctx.fillStyle = "#FDE047";
+  ctx.fill();
+  // Slice seams
+  ctx.strokeStyle = "rgba(180, 83, 9, 0.35)";
+  ctx.lineWidth = 3;
+  for (let a = 0; a < 4; a++) {
+    const rad = (a * Math.PI) / 4;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(rad) * -122, Math.sin(rad) * -122);
+    ctx.lineTo(Math.cos(rad) * 122, Math.sin(rad) * 122);
+    ctx.stroke();
+  }
+  const pepperonis: Array<[number, number, number]> = [
+    [-46, -48, 18],
+    [42, -52, 19],
+    [-64, 18, 17],
+    [58, 22, 18],
+    [0, -8, 20],
+    [-22, 68, 16],
+    [34, 72, 16],
+  ];
+  for (const [px, py, pr] of pepperonis) {
+    ctx.fillStyle = "#B91C1C";
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  drawItemLabel(w * 0.5, cy + 188, "PIZZA");
+
+  // 4. CHEESE FRIES (bottom-left)
+  ctx.save();
+  ctx.translate(w * 0.22, cy + 150);
+  ctx.scale(0.84, 0.84);
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 18;
+  const fries: Array<[number, number, number, number]> = [
+    [-50, -86, 17, -0.18],
+    [-30, -104, 17, -0.09],
+    [-10, -112, 18, -0.02],
+    [12, -108, 18, 0.05],
+    [32, -98, 17, 0.12],
+    [50, -84, 16, 0.2],
+  ];
+  for (const [fx, fy, fw, rot] of fries) {
+    ctx.save();
+    ctx.translate(fx, fy + 46);
+    ctx.rotate(rot);
+    drawRoundedRect(ctx, -fw / 2, -52, fw, 108, 5);
+    ctx.fillStyle = "#FACC15";
+    ctx.fill();
+    ctx.restore();
+  }
+  // Melted cheese drizzle over fries
+  ctx.strokeStyle = "#F59E0B";
+  ctx.lineWidth = 8;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-48, -42);
+  ctx.quadraticCurveTo(-18, -22, 0, -40);
+  ctx.quadraticCurveTo(24, -18, 48, -38);
+  ctx.stroke();
+  ctx.fillStyle = "#DC2626";
+  ctx.beginPath();
+  ctx.moveTo(-70, -12);
+  ctx.quadraticCurveTo(0, 10, 70, -12);
+  ctx.lineTo(50, 82);
+  ctx.lineTo(-50, 82);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  drawItemLabel(w * 0.22, cy + 244, "CHEESE FRIES");
+
+  // 5. COLD DRINK (bottom-right)
+  ctx.save();
+  ctx.translate(w * 0.78, cy + 150);
+  ctx.scale(0.86, 0.86);
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 18;
+  // Straw
+  ctx.strokeStyle = "#FACC15";
+  ctx.lineWidth = 10;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(14, -54);
+  ctx.lineTo(38, -112);
+  ctx.lineTo(66, -122);
+  ctx.stroke();
+  // Glass cup
+  ctx.fillStyle = "#3B0A0A";
+  ctx.beginPath();
+  ctx.moveTo(-48, -56);
+  ctx.lineTo(48, -56);
+  ctx.lineTo(36, 78);
+  ctx.lineTo(-36, 78);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = "#E2E8F0";
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  // Ice dome & highlight
+  ctx.fillStyle = "rgba(248, 250, 252, 0.88)";
+  ctx.beginPath();
+  ctx.arc(-16, -64, 18, 0, Math.PI * 2);
+  ctx.arc(14, -68, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.22)";
+  drawRoundedRect(ctx, -30, -34, 14, 92, 6);
+  ctx.fill();
+  ctx.restore();
+  drawItemLabel(w * 0.78, cy + 244, "COLD DRINK");
+}
+
+function renderPizzaPressPoster(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  fields: PosterFields,
+  lines: string[],
+  hasAiBackground: boolean
+): void {
+  const p = fields.palette;
+  const padX = 56;
+  const contentW = w - padX * 2;
+
+  if (!hasAiBackground) {
+    ctx.save();
+    ctx.translate(w / 2, h * 0.48);
+    ctx.fillStyle = "rgba(250, 204, 21, 0.08)";
+    for (let i = 0; i < 12; i++) {
+      ctx.rotate((Math.PI * 2) / 12);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-75, -w);
+      ctx.lineTo(75, -w);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Framing accents
+  ctx.fillStyle = p.yellow;
+  ctx.fillRect(0, 0, w * 0.65, 16);
+  ctx.fillStyle = p.red;
+  ctx.fillRect(w * 0.65, 0, w * 0.35, 16);
+
+  // Subtle top scrim over AI photography so giant 3D title stays super crisp
+  if (hasAiBackground) {
+    const topScrim = ctx.createLinearGradient(0, 0, 0, 290);
+    topScrim.addColorStop(0, "rgba(18, 2, 2, 0.86)");
+    topScrim.addColorStop(1, "rgba(18, 2, 2, 0)");
+    ctx.fillStyle = topScrim;
+    ctx.fillRect(0, 0, w, 290);
+  }
+
+  // 1. TOP BIG 3D TITLE ("Pizza Press")
+  const brandTitle = fields.brand || fields.headline || lines[0] || "Pizza Press";
+  const tFit = fitFont(ctx, brandTitle, 900, 114, 58, contentW, 2);
+  let cursorY = 54;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.font = tFit.font;
+  tFit.lines.forEach((line, idx) => {
+    const ly = cursorY + idx * tFit.size * 1.04;
+    // 3D depth extrusion layers
+    for (let depth = 8; depth >= 1; depth--) {
+      ctx.fillStyle = depth > 4 ? "#450A0A" : "#9A3412";
+      ctx.fillText(line, w / 2 + depth, ly + depth * 1.2);
+    }
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#7C2D12";
+    if (typeof ctx.strokeText === "function") {
+      ctx.strokeText(line, w / 2, ly);
+    }
+    ctx.fillStyle = idx === 0 ? p.yellow : p.white;
+    ctx.fillText(line, w / 2, ly);
+  });
+  ctx.restore();
+  cursorY += tFit.lines.length * tFit.size * 1.04 + 18;
+
+  if (fields.ribbon || fields.subtitle) {
+    const sub = fields.ribbon || fields.subtitle || "";
+    const sFit = fitFont(ctx, sub, 800, 34, 20, contentW - 80, 1);
+    ctx.save();
+    ctx.fillStyle = p.white;
+    ctx.font = sFit.font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.shadowColor = "rgba(0,0,0,0.65)";
+    ctx.shadowBlur = 10;
+    ctx.fillText(sFit.lines[0], w / 2, cursorY);
+    ctx.restore();
+    cursorY += sFit.size + 18;
+  }
+
+  // 2. CENTER: 5 Hero Items (only drawn when deterministic / no AI background)
+  if (!hasAiBackground) {
+    const centerY = Math.max(cursorY + 230, Math.round(h * 0.50));
+    drawPizzaPressFiveItemsCanvas(ctx, w, centerY);
+  }
+
+  // Optional CTA right above footer
+  const footerH = 148;
+  if (fields.cta) {
+    const ctaW = 420;
+    const ctaH = 74;
+    const ctaY = h - footerH - ctaH - 22;
+    ctx.save();
+    drawRoundedRect(ctx, (w - ctaW) / 2, ctaY, ctaW, ctaH, 37);
+    ctx.fillStyle = p.red;
+    ctx.fill();
+    ctx.strokeStyle = p.yellow;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    const cFit = fitFont(ctx, fields.cta, 900, 34, 22, ctaW - 40, 1);
+    ctx.fillStyle = p.white;
+    ctx.font = cFit.font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(cFit.lines[0], w / 2, ctaY + ctaH / 2 + 1);
+    ctx.restore();
+  }
+
+  // 3. BOTTOM FOOTER BAR — strictly ordered: 1) Contact, 2) Location, 3) WhatsApp
+  const fy = h - footerH;
+  ctx.save();
+  ctx.fillStyle = "rgba(18, 4, 4, 0.96)";
+  ctx.fillRect(0, fy, w, footerH);
+  ctx.fillStyle = p.yellow;
+  ctx.fillRect(0, fy, w, 6);
+
+  const colW = (w - 64) / 3;
+  const cols: Array<{
+    kind: "contact" | "location" | "whatsapp";
+    label: string;
+    value?: string;
+  }> = [
+    { kind: "contact", label: fields.contactLabel || "CONTACT", value: fields.contact },
+    { kind: "location", label: fields.addressLabel || "LOCATION", value: fields.address },
+    { kind: "whatsapp", label: fields.whatsappLabel || "WHATSAPP", value: fields.whatsapp },
+  ];
+
+  cols.forEach((col, idx) => {
+    const cx = 32 + idx * colW + colW / 2;
+    const iconY = fy + 44;
+
+    if (idx > 0) {
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(32 + idx * colW, fy + 22);
+      ctx.lineTo(32 + idx * colW, h - 20);
+      ctx.stroke();
+    }
+
+    if (col.kind === "contact") {
+      ctx.fillStyle = p.yellow;
+      ctx.beginPath();
+      ctx.arc(cx - 58, iconY, 18, 0, Math.PI * 2);
+      ctx.fill();
+      drawPhoneIcon(ctx, cx - 58, iconY, 18, "#180303");
+    } else if (col.kind === "location") {
+      ctx.fillStyle = p.red;
+      ctx.beginPath();
+      ctx.arc(cx - 64, iconY, 18, 0, Math.PI * 2);
+      ctx.fill();
+      drawLocationPin(ctx, cx - 64, iconY, 18, p.white, p.red);
+    } else {
+      drawWhatsAppIcon(ctx, cx - 68, iconY, 34, "#22C55E", "#FFFFFF");
+    }
+
+    ctx.fillStyle = p.yellow;
+    ctx.font = '800 20px "Inter", "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(col.label, cx - 34, iconY + 1);
+
+    if (col.value) {
+      const vFit = fitFont(ctx, col.value, 700, 23, 15, colW - 26, 2);
+      ctx.fillStyle = p.white;
+      ctx.font = vFit.font;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      vFit.lines.forEach((ln, li) => {
+        ctx.fillText(ln, cx, fy + 76 + li * (vFit.size * 1.18));
+      });
+    }
+  });
+  ctx.restore();
+}
+
 function renderFastFoodPoster(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -2250,6 +2811,127 @@ export function renderDeterministicPosterSvg(plan: PosterTextPlan): string {
   const h = POSTER_CANVAS_HEIGHT;
   const { fields, lines } = plan;
   const p = fields.palette;
+
+  if (fields.isPizzaPress) {
+    const brandTitle = fields.brand || fields.headline || lines[0] || "Pizza Press";
+    const subText = fields.ribbon || fields.subtitle || "";
+    const fy = h - 148;
+    const footerCols: Array<{
+      kind: "contact" | "location" | "whatsapp";
+      label: string;
+      value?: string;
+    }> = [
+      { kind: "contact", label: fields.contactLabel || "CONTACT", value: fields.contact },
+      { kind: "location", label: fields.addressLabel || "LOCATION", value: fields.address },
+      { kind: "whatsapp", label: fields.whatsappLabel || "WHATSAPP", value: fields.whatsapp },
+    ];
+    const colW = (w - 64) / 3;
+    const footerSvg = footerCols
+      .map((col, idx) => {
+        const cx = Math.round(32 + idx * colW + colW / 2);
+        const iconY = fy + 44;
+        const iconSvg =
+          col.kind === "contact"
+            ? `<circle cx="${cx - 58}" cy="${iconY}" r="18" fill="${p.yellow}"/><path d="M${cx - 63},${iconY - 7} L${cx - 52},${iconY + 6}" stroke="#180303" stroke-width="5" stroke-linecap="round"/>`
+            : col.kind === "location"
+            ? `<circle cx="${cx - 64}" cy="${iconY}" r="18" fill="${p.red}"/><path d="M${cx - 64},${iconY + 9} C${cx - 72},${iconY} ${cx - 72},${iconY - 9} ${cx - 64},${iconY - 9} C${cx - 56},${iconY - 9} ${cx - 56},${iconY} ${cx - 64},${iconY + 9} Z" fill="#FFFFFF"/><circle cx="${cx - 64}" cy="${iconY - 2}" r="3.5" fill="${p.red}"/>`
+            : `<circle cx="${cx - 68}" cy="${iconY}" r="17" fill="#22C55E"/><path d="M${cx - 79},${iconY + 12} L${cx - 82},${iconY + 17} L${cx - 72},${iconY + 15} Z" fill="#22C55E"/><path d="M${cx - 72},${iconY - 6} L${cx - 63},${iconY + 5}" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>`;
+        const divider =
+          idx > 0
+            ? `<line x1="${Math.round(32 + idx * colW)}" y1="${fy + 22}" x2="${Math.round(32 + idx * colW)}" y2="${h - 20}" stroke="${p.yellow}" stroke-opacity="0.25" stroke-width="2"/>`
+            : "";
+        const valSvg = col.value
+          ? `<text x="${cx}" y="${fy + 102}" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="22">${escapeXml(col.value)}</text>`
+          : "";
+        return `${divider}${iconSvg}<text x="${cx - 34}" y="${iconY + 7}" text-anchor="start" fill="${p.yellow}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="20">${escapeXml(col.label)}</text>${valSvg}`;
+      })
+      .join("\n  ");
+
+    const titleY = 148;
+    const subSvg = subText
+      ? `<text x="540" y="218" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="34">${escapeXml(subText)}</text>`
+      : "";
+    const cy = 670;
+    const ctaSvg = fields.cta
+      ? `<g filter="url(#shadow)"><rect x="330" y="${fy - 98}" width="420" height="72" rx="36" fill="${p.red}" stroke="${p.yellow}" stroke-width="4"/><text x="540" y="${fy - 50}" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="34">${escapeXml(fields.cta)}</text></g>`
+      : "";
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <defs>
+    <radialGradient id="ppBg" cx="50%" cy="46%" r="72%">
+      <stop offset="0%" stop-color="#991B1B"/>
+      <stop offset="52%" stop-color="#450A0A"/>
+      <stop offset="100%" stop-color="#140303"/>
+    </radialGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.65"/>
+    </filter>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#ppBg)"/>
+  <rect x="0" y="0" width="702" height="16" fill="${p.yellow}"/>
+  <rect x="702" y="0" width="378" height="16" fill="${p.red}"/>
+  <text x="546" y="${titleY + 8}" text-anchor="middle" fill="#450A0A" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="110">${escapeXml(brandTitle)}</text>
+  <text x="540" y="${titleY}" text-anchor="middle" fill="${p.yellow}" stroke="#7C2D12" stroke-width="3" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="110" filter="url(#shadow)">${escapeXml(brandTitle)}</text>
+  ${subSvg}
+  <!-- 1) BURGER top-left -->
+  <g transform="translate(260,${cy - 122}) scale(0.86)" filter="url(#shadow)">
+    <rect x="-96" y="46" width="192" height="40" rx="16" fill="#D97706"/>
+    <rect x="-104" y="22" width="208" height="30" rx="14" fill="#4A210D"/>
+    <polygon points="-100,18 100,18 54,44 0,26 -54,44 -100,26" fill="#FACC15"/>
+    <rect x="-102" y="2" width="204" height="16" rx="8" fill="#22C55E"/>
+    <path d="M-96,4 A96,96 0 0,1 96,4 Z" fill="#F59E0B"/>
+  </g>
+  <rect x="190" y="${cy - 40}" width="140" height="36" rx="18" fill="#120404" stroke="#FACC15" stroke-width="2.5"/>
+  <text x="260" y="${cy - 15}" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="22">BURGER</text>
+  <!-- 2) SHAWARMA top-right -->
+  <g transform="translate(820,${cy - 122}) rotate(-12)" filter="url(#shadow)">
+    <rect x="-56" y="-86" width="112" height="162" rx="26" fill="#FDE68A"/>
+    <circle cx="-18" cy="-74" r="24" fill="#B91C1C"/>
+    <circle cx="18" cy="-74" r="24" fill="#B91C1C"/>
+    <circle cx="0" cy="-82" r="22" fill="#22C55E"/>
+    <rect x="-58" y="4" width="116" height="78" rx="16" fill="#DC2626" stroke="#FACC15" stroke-width="3.5"/>
+  </g>
+  <rect x="730" y="${cy - 40}" width="180" height="36" rx="18" fill="#120404" stroke="#FACC15" stroke-width="2.5"/>
+  <text x="820" y="${cy - 15}" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="22">SHAWARMA</text>
+  <!-- 3) PIZZA center largest -->
+  <g transform="translate(540,${cy + 16})" filter="url(#shadow)">
+    <circle cx="0" cy="0" r="150" fill="#D97706"/>
+    <circle cx="0" cy="0" r="132" fill="#EF4444"/>
+    <circle cx="0" cy="0" r="122" fill="#FDE047"/>
+    <circle cx="-46" cy="-48" r="18" fill="#B91C1C"/><circle cx="42" cy="-52" r="19" fill="#B91C1C"/>
+    <circle cx="-64" cy="18" r="17" fill="#B91C1C"/><circle cx="58" cy="22" r="18" fill="#B91C1C"/>
+    <circle cx="0" cy="-8" r="20" fill="#B91C1C"/><circle cx="-22" cy="68" r="16" fill="#B91C1C"/>
+    <circle cx="34" cy="72" r="16" fill="#B91C1C"/>
+  </g>
+  <rect x="470" y="${cy + 170}" width="140" height="36" rx="18" fill="#120404" stroke="#FACC15" stroke-width="2.5"/>
+  <text x="540" y="${cy + 195}" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="22">PIZZA</text>
+  <!-- 4) CHEESE FRIES bottom-left -->
+  <g transform="translate(238,${cy + 150}) scale(0.84)" filter="url(#shadow)">
+    <rect x="-56" y="-88" width="17" height="108" rx="5" fill="#FACC15" transform="rotate(-10 -47 -30)"/>
+    <rect x="-32" y="-104" width="17" height="114" rx="5" fill="#FACC15" transform="rotate(-5 -23 -45)"/>
+    <rect x="-8" y="-110" width="18" height="118" rx="5" fill="#FACC15"/>
+    <rect x="14" y="-104" width="17" height="114" rx="5" fill="#FACC15" transform="rotate(6 22 -45)"/>
+    <rect x="36" y="-92" width="17" height="108" rx="5" fill="#FACC15" transform="rotate(12 44 -36)"/>
+    <path d="M-70,-12 Q0,10 70,-12 L50,82 L-50,82 Z" fill="#DC2626"/>
+  </g>
+  <rect x="130" y="${cy + 226}" width="216" height="36" rx="18" fill="#120404" stroke="#FACC15" stroke-width="2.5"/>
+  <text x="238" y="${cy + 251}" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="22">CHEESE FRIES</text>
+  <!-- 5) COLD DRINK bottom-right -->
+  <g transform="translate(842,${cy + 150}) scale(0.86)" filter="url(#shadow)">
+    <path d="M14,-54 L38,-112 L66,-122" fill="none" stroke="#FACC15" stroke-width="10" stroke-linecap="round"/>
+    <path d="M-48,-56 L48,-56 L36,78 L-36,78 Z" fill="#3B0A0A" stroke="#E2E8F0" stroke-width="5"/>
+    <circle cx="-16" cy="-64" r="18" fill="#F8FAFC" opacity="0.9"/>
+    <circle cx="14" cy="-68" r="20" fill="#F8FAFC" opacity="0.9"/>
+  </g>
+  <rect x="742" y="${cy + 226}" width="200" height="36" rx="18" fill="#120404" stroke="#FACC15" stroke-width="2.5"/>
+  <text x="842" y="${cy + 251}" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="22">COLD DRINK</text>
+  ${ctaSvg}
+  <rect x="0" y="${fy}" width="${w}" height="148" fill="#120404"/>
+  <rect x="0" y="${fy}" width="${w}" height="6" fill="${p.yellow}"/>
+  ${footerSvg}
+</svg>`;
+  }
 
   if (fields.isFastFood) {
     const headlineText = fields.headline || lines[0] || "";
@@ -2761,10 +3443,10 @@ export function renderUniversalDeterministicDesignSvg(options: UniversalDesignOp
   const prompt = (options.prompt || "").trim();
   const plan = extractPosterTextPlan(prompt);
 
-  // Preserve exact structured fast-food & academy deterministic SVG layouts
+  // Preserve exact structured Pizza Press, fast-food & academy deterministic SVG layouts
   if (
     plan &&
-    (plan.fields.isFastFood || plan.fields.isStructuredAcademy) &&
+    (plan.fields.isPizzaPress || plan.fields.isFastFood || plan.fields.isStructuredAcademy) &&
     (kind === "poster" || kind === "flyer" || kind === "image")
   ) {
     const baseSvg = renderDeterministicPosterSvg(plan);
@@ -2955,6 +3637,7 @@ export function renderProfessionalPosterToContext(
   if (backgroundImage) {
     drawCoverBackgroundImage(ctx, backgroundImage, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, {
       isLightBackground: isLight,
+      skipScrim: Boolean(plan.fields.isPizzaPress) || isLight,
     });
   } else if (isLight && !plan.fields.isFastFood && !plan.fields.isStructuredAcademy) {
     ctx.fillStyle = "#FFFFFF";
@@ -2963,7 +3646,16 @@ export function renderProfessionalPosterToContext(
     drawBuiltInBackground(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields.palette);
   }
 
-  if (plan.fields.isFastFood) {
+  if (plan.fields.isPizzaPress) {
+    renderPizzaPressPoster(
+      ctx,
+      POSTER_CANVAS_WIDTH,
+      POSTER_CANVAS_HEIGHT,
+      plan.fields,
+      plan.lines,
+      Boolean(backgroundImage)
+    );
+  } else if (plan.fields.isFastFood) {
     renderFastFoodPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields, plan.lines);
   } else if (plan.fields.isStructuredAcademy) {
     renderStructuredAcademyPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields);

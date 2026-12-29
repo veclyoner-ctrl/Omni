@@ -1557,9 +1557,12 @@ const { request, env } = context;
       const isPosterMode =
         !isEditWithSource &&
         (effectiveMediaPrompt.includes(POSTER_BACKGROUND_MARKER) || posterPlan !== null);
-      const inferredAspectRatio = isPosterMode && !/\b(16:9|9:16|1:1|3:4|4:3|4:5|2:3|3:2|21:9)\b/.test(effectiveMediaPrompt)
-        ? "4:5"
-        : inferImageAspectRatio(effectiveMediaPrompt);
+      const inferredAspectRatio =
+        isPosterMode &&
+        !posterPlan?.fields.isLogoWithBrandText &&
+        !/\b(16:9|9:16|1:1|3:4|4:3|4:5|2:3|3:2|21:9)\b/.test(effectiveMediaPrompt)
+          ? "4:5"
+          : inferImageAspectRatio(effectiveMediaPrompt);
       const isBriefRequest = effectiveMediaPrompt.trim().split(/\s+/).length <= 3;
       const translatedNonPoster =
         !isEditWithSource && !posterPlan
@@ -1574,7 +1577,9 @@ const { request, env } = context;
       const allowStructuredChatTemplate = Boolean(
         isPosterMode &&
           posterPlan &&
-          (posterPlan.fields.isFastFood || posterPlan.fields.isStructuredAcademy)
+          (posterPlan.fields.isPizzaPress ||
+            posterPlan.fields.isFastFood ||
+            posterPlan.fields.isStructuredAcademy)
       );
       const instructionText = buildEnrichedImagePrompt(promptForModel, {
         aspectRatio: inferredAspectRatio,

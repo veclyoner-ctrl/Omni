@@ -332,6 +332,7 @@ export interface PosterTemplateFields {
   cta?: string;
   contact?: string;
   address?: string;
+  whatsapp?: string;
 }
 
 export interface PosterTemplateItem {
@@ -348,7 +349,29 @@ export interface PosterTemplateItem {
 }
 
 export const POSTER_TEMPLATES: PosterTemplateItem[] = [
-  // --- RESTAURANT (6 templates) ---
+  // --- RESTAURANT (7 templates) ---
+  {
+    id: "rest-pizza-press",
+    category: "restaurant",
+    title: "Pizza Press Menu Combo",
+    description:
+      "Top Pizza Press headline, 5-item 3D food centerpiece (pizza, cheese fries, burger, shawarma, cold drink) & Contact/Location/WhatsApp footer.",
+    prompt:
+      "Luxury 3D restaurant poster for Pizza Press: clean space at top for bold headline, center photorealistic 3D food photography featuring large gourmet pizza in the center surrounded by golden cheese fries, juicy burger, toasted shawarma wrap, and chilled cold drink with condensation (steam, melted cheese pull, glossy textures), clean dark footer space at bottom",
+    styleId: "vibrant_combo",
+    sizePresetId: "poster_default",
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.restaurantPizza,
+    exactTextMode: true,
+    fields: {
+      brand: "Pizza Press",
+      headline: "Pizza Press",
+      ribbon: "PIZZA • CHEESE FRIES • BURGER • SHAWARMA • COLD DRINK",
+      subtitle: "Freshly Baked, Hot & Cheesy",
+      contact: "",
+      address: "",
+      whatsapp: "",
+    },
+  },
   {
     id: "rest-burger-combo",
     category: "restaurant",
@@ -715,7 +738,8 @@ export function buildPosterPromptFromTemplateFields(
   if (fields.duration?.trim()) lines.push(`DURATION: ${fields.duration.trim()}`);
   if (fields.cta?.trim()) lines.push(fields.cta.trim());
   if (fields.contact?.trim()) lines.push(`CONTACT: ${fields.contact.trim()}`);
-  if (fields.address?.trim()) lines.push(`ADDRESS: ${fields.address.trim()}`);
+  if (fields.address?.trim()) lines.push(`LOCATION: ${fields.address.trim()}`);
+  if (fields.whatsapp?.trim()) lines.push(`WHATSAPP: ${fields.whatsapp.trim()}`);
   if (basePrompt.trim()) {
     lines.push(`Theme: ${basePrompt.replace(/\s+/g, " ").trim()}.`);
   }

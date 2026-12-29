@@ -33,6 +33,7 @@ export interface ImageClientRequestParams {
   totalBudgetMs?: number;
   baseDelayMs?: number;
   onStatus?: (statusText: string) => void;
+  onInterimImage?: (interim: ImageClientRequestResult & { ok: true }) => void;
   fetchFn?: typeof fetch;
   sleepFn?: (ms: number) => Promise<void>;
   randomFn?: () => number;
@@ -57,6 +58,7 @@ export type ImageClientRequestResult =
       posterMode?: boolean;
       fallbackUsed?: boolean;
       canRegenerateWithAi?: boolean;
+      isInterimPreview?: boolean;
       credits?: number;
       idempotencyKey: string;
       httpStatus?: number;
@@ -106,6 +108,35 @@ export function buildClientImageFailureMessage(promptText: string, isEdit: boole
 const DEFAULT_SLEEP = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+export function parseClientRetryAfterMs(
+  resp: Pick<Response, "headers"> | undefined,
+  data: Record<string, unknown>
+): number | null {
+  if (typeof data?.retryAfterMs === "number" && Number.isFinite(data.retryAfterMs) && data.retryAfterMs > 0) {
+    return Math.min(20_000, Math.round(data.retryAfterMs));
+  }
+  if (typeof data?.retryAfter === "number" && Number.isFinite(data.retryAfter) && data.retryAfter > 0) {
+    return Math.min(20_000, Math.round(data.retryAfter * 1000));
+  }
+  const headerVal = resp?.headers?.get?.("Retry-After");
+  if (headerVal) {
+    const asSec = Number(headerVal.trim());
+    if (Number.isFinite(asSec) && asSec > 0) {
+      return Math.min(20_000, Math.round(asSec * 1000));
+    }
+    const asDate = Date.parse(headerVal);
+    if (Number.isFinite(asDate)) {
+      const diff = asDate - Date.now();
+      if (diff > 0) return Math.min(20_000, Math.round(diff));
+    }
+  }
+  return null;
+}
+
+function rotateRetrySeed(seedValue: number, attempt: number): number {
+  return ((((seedValue + attempt * 7919) * 1664525 + 1013904223) >>> 0) % 899_999_999) + 100_000;
+}
+
 export async function requestImageWithAutoRetry(
   params: ImageClientRequestParams
 ): Promise<ImageClientRequestResult> {
@@ -126,6 +157,7 @@ export async function requestImageWithAutoRetry(
     totalBudgetMs = 100_000,
     baseDelayMs = 450,
     onStatus,
+    onInterimImage,
     fetchFn = fetch,
     sleepFn = DEFAULT_SLEEP,
     randomFn = Math.random,
@@ -135,7 +167,10 @@ export async function requestImageWithAutoRetry(
   const posterPlan = !editMode && !params.sourceImageDataUrl ? extractPosterTextPlan(prompt) : null;
   const effectivePrompt = posterPlan ? posterPlan.backgroundPrompt : prompt;
   const effectiveAspectRatio =
-    posterPlan && (!aspectRatio || aspectRatio === "1:1") && !/\b(16:9|9:16|1:1|3:4|4:3|4:5|2:3|3:2|21:9)\b/.test(prompt)
+    posterPlan &&
+    !posterPlan.fields.isLogoWithBrandText &&
+    (!aspectRatio || aspectRatio === "1:1") &&
+    !/\b(16:9|9:16|1:1|3:4|4:3|4:5|2:3|3:2|21:9)\b/.test(prompt)
       ? "4:5"
       : aspectRatio;
   const resolvedDims = resolvePosterDimensions({
@@ -159,17 +194,26 @@ export async function requestImageWithAutoRetry(
       : Math.floor(100_000 + randomFn() * 899_999_999);
   const allowStructuredTemplateFallback = Boolean(
     posterPlan &&
-      (posterPlan.fields.isFastFood || posterPlan.fields.isStructuredAcademy)
+      (posterPlan.fields.isPizzaPress ||
+        posterPlan.fields.isFastFood ||
+        posterPlan.fields.isStructuredAcademy)
   );
   const startedAt = Date.now();
   let didReencode = false;
   let didRefreshAuth = false;
   let attemptSuffix = "";
+  let currentAttemptSeed = effectiveSeed;
+  let nextWaitOverrideMs: number | null = null;
+  let lastInterimPreview: (ImageClientRequestResult & { ok: true }) | null = null;
+  let didEmitInterim = false;
   let lastHttpStatus: number | undefined;
   let lastErrorCode: string | undefined;
   let lastProvider: string | undefined;
 
-  const buildUniversalLocalCreationSuccess = async (): Promise<ImageClientRequestResult> => {
+  const buildUniversalLocalCreationSuccess = async (options?: {
+    isInterimPreview?: boolean;
+  }): Promise<ImageClientRequestResult & { ok: true }> => {
+    const isInterim = Boolean(options?.isInterimPreview);
     if (allowStructuredTemplateFallback && posterPlan) {
       const canvasUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
       const templateUrl = canvasUrl || buildDeterministicPosterDataUrl(posterPlan);
@@ -182,13 +226,14 @@ export async function requestImageWithAutoRetry(
         aspectRatio: "4:5",
         width: POSTER_CANVAS_WIDTH,
         height: POSTER_CANVAS_HEIGHT,
-        seed: effectiveSeed,
+        seed: currentAttemptSeed,
         edited: false,
         model: "deterministic-poster-template",
         provider: "poster-template",
         posterMode: true,
         fallbackUsed: true,
-        canRegenerateWithAi: true,
+        canRegenerateWithAi: !isInterim,
+        isInterimPreview: isInterim,
         idempotencyKey,
       };
     }
@@ -198,7 +243,7 @@ export async function requestImageWithAutoRetry(
       width: resolvedDims.width,
       height: resolvedDims.height,
       sizePreset,
-      seed: effectiveSeed,
+      seed: currentAttemptSeed,
     });
     return {
       ok: true,
@@ -208,15 +253,51 @@ export async function requestImageWithAutoRetry(
       aspectRatio: universal.aspectRatio,
       width: universal.width,
       height: universal.height,
-      seed: effectiveSeed,
+      seed: currentAttemptSeed,
       edited: false,
       model: "deterministic-poster-template",
       provider: "poster-template",
       posterMode: Boolean(posterPlan),
       fallbackUsed: true,
-      canRegenerateWithAi: true,
+      canRegenerateWithAi: !isInterim,
+      isInterimPreview: isInterim,
       idempotencyKey,
     };
+  };
+
+  const emitInterimAndScheduleRetry = async (
+    attempt: number,
+    explicitRetryAfterMs: number | null,
+    overridePreview?: ImageClientRequestResult & { ok: true }
+  ): Promise<void> => {
+    const interim =
+      overridePreview ??
+      lastInterimPreview ??
+      (await buildUniversalLocalCreationSuccess({ isInterimPreview: true }));
+    lastInterimPreview = {
+      ...interim,
+      isInterimPreview: true,
+      canRegenerateWithAi: false,
+    };
+    if (!didEmitInterim && onInterimImage) {
+      didEmitInterim = true;
+      onInterimImage(lastInterimPreview);
+    }
+    onStatus?.("Generating professional 3D image…");
+    currentAttemptSeed = rotateRetrySeed(effectiveSeed, attempt + 1);
+    attemptSuffix = `:ai_retry_${attempt + 1}`;
+    nextWaitOverrideMs = explicitRetryAfterMs;
+  };
+
+  const finalizeFallbackResult = async (): Promise<ImageClientRequestResult & { ok: true }> => {
+    if (lastInterimPreview) {
+      return {
+        ...lastInterimPreview,
+        isInterimPreview: false,
+        canRegenerateWithAi: true,
+      };
+    }
+    return buildUniversalLocalCreationSuccess();
   };
 
   onStatus?.(isEdit ? "Editing your image..." : "Creating your image...");
@@ -233,11 +314,15 @@ export async function requestImageWithAutoRetry(
     }
 
     if (attempt > 0) {
-      onStatus?.(isEdit ? "Still working on your edit..." : "Still working on your image...");
-      const waitMs = Math.min(
-        computeClientBackoffMs(attempt - 1, baseDelayMs, randomFn),
-        Math.max(0, remaining - 1_500)
-      );
+      if (!didEmitInterim) {
+        onStatus?.(isEdit ? "Still working on your edit..." : "Generating professional 3D image…");
+      }
+      const computedWait =
+        nextWaitOverrideMs !== null
+          ? nextWaitOverrideMs
+          : computeClientBackoffMs(attempt - 1, baseDelayMs, randomFn);
+      nextWaitOverrideMs = null;
+      const waitMs = Math.min(computedWait, Math.max(0, remaining - 1_500));
       if (waitMs > 0) {
         await sleepFn(waitMs);
       }
@@ -264,11 +349,12 @@ export async function requestImageWithAutoRetry(
         signal: attemptController.signal,
         body: JSON.stringify({
           prompt: effectivePrompt.trim(),
+          originalPrompt: prompt.trim(),
           aspectRatio: effectiveAspectRatio,
           width: resolvedDims.width,
           height: resolvedDims.height,
           ...(sizePreset ? { sizePreset } : {}),
-          seed: effectiveSeed,
+          seed: currentAttemptSeed,
           ...(preferFree ? { preferFree: true } : {}),
           sourceImageDataUrl: currentSourceDataUrl,
           editMode,
@@ -279,6 +365,7 @@ export async function requestImageWithAutoRetry(
 
       lastHttpStatus = resp.status;
       const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+      const retryAfterMs = parseClientRetryAfterMs(resp, data);
       if (typeof data?.code === "string" && data.code.trim()) {
         lastErrorCode = data.code.trim();
       }
@@ -414,6 +501,18 @@ export async function requestImageWithAutoRetry(
                 renderedDataUrl = canvasUrl;
                 renderedMime = canvasUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png";
               }
+            } else {
+              // Guarantee verbatim overlay text (e.g. "Meri Cycle", quoted logo text)
+              const localFallback = buildUniversalDeterministicFallbackDataUrl({
+                prompt: prompt.trim(),
+                aspectRatio: effectiveAspectRatio,
+                width: resolvedDims.width,
+                height: resolvedDims.height,
+                sizePreset,
+                seed: currentAttemptSeed,
+              });
+              renderedDataUrl = localFallback.dataUrl;
+              renderedMime = localFallback.mimeType;
             }
           } else {
             renderedDataUrl = await applyPosterTextOverlay(rawDataUrl, posterPlan).catch(
@@ -422,7 +521,8 @@ export async function requestImageWithAutoRetry(
             renderedMime = renderedDataUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png";
           }
         }
-        return {
+
+        const candidateResult: ImageClientRequestResult & { ok: true } = {
           ok: true,
           dataUrl: renderedDataUrl,
           mimeType: renderedMime,
@@ -430,7 +530,7 @@ export async function requestImageWithAutoRetry(
           aspectRatio: posterPlan ? effectiveAspectRatio : String(data.aspectRatio || effectiveAspectRatio),
           width: targetW,
           height: targetH,
-          seed: typeof data.seed === "number" ? data.seed : effectiveSeed,
+          seed: typeof data.seed === "number" ? data.seed : currentAttemptSeed,
           edited: Boolean(data.edited ?? isEdit),
           model: resolvedModel,
           provider: resolvedProvider,
@@ -439,25 +539,48 @@ export async function requestImageWithAutoRetry(
           fallbackUsed: Boolean(data.fallbackUsed || usedDeterministicProvider),
           canRegenerateWithAi:
             Boolean(data.canRegenerateWithAi) || resolvedProvider === "poster-template",
+          isInterimPreview: false,
           credits: typeof data.credits === "number" ? data.credits : undefined,
           idempotencyKey,
           httpStatus: resp.status,
         };
+
+        const canRetryForAiUpgrade =
+          !isEdit &&
+          usedDeterministicProvider &&
+          attempt + 1 < maxAttempts &&
+          totalBudgetMs - (Date.now() - startedAt) > 1_500;
+
+        if (canRetryForAiUpgrade) {
+          await emitInterimAndScheduleRetry(attempt, retryAfterMs, candidateResult);
+          continue;
+        }
+
+        return candidateResult;
       }
 
       if (!isEdit && (data?.posterFallbackDisabled || data?.code === "POSTER_GEMINI_UNAVAILABLE")) {
-        return buildUniversalLocalCreationSuccess();
+        if (attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
+          await emitInterimAndScheduleRetry(attempt, retryAfterMs);
+          continue;
+        }
+        return finalizeFallbackResult();
       }
 
       const isTransient =
         TRANSIENT_HTTP_STATUSES.has(resp.status) ||
+        resp.status === 402 ||
         resp.status >= 500 ||
         (resp.ok && (!data.dataUrl || typeof data.dataUrl !== "string")) ||
         Boolean(data?.retryable);
 
       if (!isTransient) {
         if (!isEdit) {
-          return buildUniversalLocalCreationSuccess();
+          if (attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
+            await emitInterimAndScheduleRetry(attempt, retryAfterMs);
+            continue;
+          }
+          return finalizeFallbackResult();
         }
         return {
           ok: false,
@@ -473,9 +596,16 @@ export async function requestImageWithAutoRetry(
           seed: effectiveSeed,
         };
       }
+
+      if (!isEdit && attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
+        await emitInterimAndScheduleRetry(attempt, retryAfterMs);
+      }
     } catch {
       if (signal?.aborted) {
         return { ok: false, aborted: true, error: "", idempotencyKey };
+      }
+      if (!isEdit && attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
+        await emitInterimAndScheduleRetry(attempt, null);
       }
       // Network error or timeout — auto-retry cleanly on next attempt inside budget.
     } finally {
@@ -486,7 +616,7 @@ export async function requestImageWithAutoRetry(
 
   // Final deterministic visual fallback guarantees every non-edit creation succeeds cleanly.
   if (!isEdit && !signal?.aborted) {
-    return buildUniversalLocalCreationSuccess();
+    return finalizeFallbackResult();
   }
 
   return {

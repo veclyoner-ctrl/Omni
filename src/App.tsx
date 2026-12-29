@@ -1648,6 +1648,8 @@ export default function App() {
         seed: seedOverride,
         sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
         idempotencyKey: seedOverride ? `${assistantId}:${seedOverride}` : assistantId,
+        maxAttempts: isEdit ? 3 : 4,
+        totalBudgetMs: isEdit ? 100_000 : 135_000,
         isSignedIn: Boolean(effectiveUser),
         idToken: token,
         signal: inlineCtrl.signal,
@@ -1666,6 +1668,41 @@ export default function App() {
             );
           }
         },
+        onInterimImage: (interim) => {
+          if (inlineCtrl.signal.aborted) return;
+          addLibraryItem({
+            id: `img-${assistantId}`,
+            title: imgPrompt.slice(0, 60) || "Omni image",
+            type: "image",
+            dataUrl: interim.dataUrl,
+            prompt: imgPrompt,
+            createdAt: Date.now(),
+          });
+          updateAssistantMessage(chatId, assistantId, (m) => ({
+            ...m,
+            statusText: undefined,
+            isRetryingImage: true,
+            content: getShortGeneratedImageCaption(imgPrompt, false),
+            retryImagePrompt: undefined,
+            retryKind: undefined,
+            image: {
+              dataUrl: interim.dataUrl,
+              mimeType: interim.mimeType || "image/png",
+              prompt: imgPrompt,
+              aspectRatio: interim.aspectRatio || requestedAspectRatio,
+              width: interim.width,
+              height: interim.height,
+              seed: interim.seed,
+              edited: false,
+              provider: interim.provider,
+              model: interim.model,
+              canRegenerateWithAi: false,
+              isInterimPreview: true,
+              savedToLibrary: true,
+            },
+            showNextStepLine: false,
+          }));
+        },
         refreshSessionFn: () => {
           trySilentGoogleRefresh();
         },
@@ -1677,6 +1714,9 @@ export default function App() {
             ...m,
             statusText: undefined,
             isRetryingImage: false,
+            image: m.image?.isInterimPreview
+              ? { ...m.image, isInterimPreview: false, canRegenerateWithAi: true }
+              : m.image,
             retryImagePrompt: m.image ? undefined : imgPrompt,
             retryKind: m.image ? undefined : "image",
           }));
@@ -1749,6 +1789,7 @@ export default function App() {
           canRegenerateWithAi: Boolean(
             response.canRegenerateWithAi || response.provider === "poster-template"
           ),
+          isInterimPreview: Boolean(response.isInterimPreview),
           savedToLibrary: true,
         },
         showNextStepLine: false,
@@ -2538,12 +2579,27 @@ export default function App() {
               }
 
               const allowStructuredCanvas = Boolean(
-                posterPlan && (posterPlan.fields.isFastFood || posterPlan.fields.isStructuredAcademy)
+                posterPlan &&
+                  (posterPlan.fields.isPizzaPress ||
+                    posterPlan.fields.isFastFood ||
+                    posterPlan.fields.isStructuredAcademy)
               );
               const usedTemplate = isServerTemplate || cleanProvider === "poster-template";
               if (posterPlan) {
                 if (usedTemplate && !allowStructuredCanvas) {
-                  applyPoster(cleanUrl, ev.aspectRatio, cleanMime, cleanProvider, cleanModel, cleanW, cleanH);
+                  const universal = buildUniversalDeterministicFallbackDataUrl({
+                    prompt: rawPrompt,
+                    aspectRatio: ev.aspectRatio,
+                  });
+                  applyPoster(
+                    universal.dataUrl,
+                    universal.aspectRatio,
+                    universal.mimeType,
+                    "poster-template",
+                    "deterministic-poster-template",
+                    universal.width,
+                    universal.height
+                  );
                 } else {
                   const renderPromise = usedTemplate
                     ? renderPosterCanvas(posterPlan, null)
@@ -2578,8 +2634,11 @@ export default function App() {
             const posterPlan = extractPosterTextPlan(posterPrompt);
             const allowStructured = Boolean(
               posterPlan &&
-                (posterPlan.fields.isFastFood || posterPlan.fields.isStructuredAcademy)
+                (posterPlan.fields.isPizzaPress ||
+                  posterPlan.fields.isFastFood ||
+                  posterPlan.fields.isStructuredAcademy)
             );
+            const canAutoUpgrade = Boolean(effectiveUser && !controller.signal.aborted);
             const applyFallbackPoster = (
               finalUrl: string,
               finalRatio = ev.aspectRatio || "4:5",
@@ -2600,7 +2659,7 @@ export default function App() {
               updateAssistantMessage(chatId, assistantId, (m) => ({
                 ...m,
                 statusText: undefined,
-                isRetryingImage: false,
+                isRetryingImage: canAutoUpgrade,
                 retryImagePrompt: undefined,
                 retryKind: undefined,
                 content: getShortGeneratedImageCaption(posterPrompt, false),
@@ -2614,10 +2673,24 @@ export default function App() {
                   edited: false,
                   provider: "poster-template",
                   model: "deterministic-poster-template",
-                  canRegenerateWithAi: true,
+                  canRegenerateWithAi: !canAutoUpgrade,
+                  isInterimPreview: canAutoUpgrade,
                   savedToLibrary: true,
                 },
               }));
+              if (canAutoUpgrade) {
+                const retrySeed = Math.floor(100_000 + Math.random() * 899_999_999);
+                void triggerInlineImage(
+                  chatId,
+                  assistantId,
+                  posterPrompt,
+                  activeAuthToken,
+                  sentAtts,
+                  effectiveUser,
+                  finalRatio,
+                  retrySeed
+                );
+              }
             };
             if (!posterPlan || !allowStructured) {
               const universal = buildUniversalDeterministicFallbackDataUrl({

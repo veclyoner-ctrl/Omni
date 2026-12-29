@@ -117,6 +117,7 @@ export interface MessageImage {
   width?: number;
   height?: number;
   canRegenerateWithAi?: boolean;
+  isInterimPreview?: boolean;
 }
 
 export interface MemoryItem {

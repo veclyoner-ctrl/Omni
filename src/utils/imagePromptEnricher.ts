@@ -7,8 +7,19 @@ export interface EnrichImagePromptOptions {
 }
 
 const EXPLICIT_NON_PHOTO_STYLE_RE =
-  /\b(cartoon|anime|manga|ghibli|comic|sketch|pencil\s+sketch|oil\s+painting|watercolor|clipart|vector|pixel\s+art|sticker|caricature|3d\s+render|cgi|flat\s+design|minimal(?:ist)?\s+illustration|digital\s+art|illustration)\b/i;
+  /\b(cartoon|anime|manga|ghibli|comic|sketch|pencil\s+sketch|oil\s+painting|watercolor|clipart|vector|pixel\s+art|sticker|caricature|flat(?:\s+design|\s+style|\s+logo|\s+icon)?|2d\b|minimal(?:ist)?\s+(?:flat|vector|illustration)|digital\s+art|illustration)\b/i;
+const FLAT_OR_MINIMAL_SUPPRESS_3D_RE =
+  /\b(flat(?:\s+design|\s+style|\s+logo|\s+icon)?|minimal|minimalist|vector|cartoon|2d)\b/i;
 const URDU_NON_PHOTO_RE = /(کارٹون|اسکیچ|ڈرائنگ|پینٹنگ)/;
+
+export const DEFAULT_3D_QUALITY_CLAUSE =
+  "ultra-detailed 3D professional render, photorealistic, realistic materials and textures, studio lighting, soft shadows, depth of field, sharp focus, premium advertising quality";
+
+export const FOOD_3D_QUALITY_CLAUSE =
+  "mouth-watering photorealistic 3D food photography, steam, melted cheese pull, glossy textures";
+
+const FOOD_OR_RESTAURANT_RE =
+  /\b(food|restaurant|menu|burger|pizza|fries|cheese\s*fries|shawarma|biryani|grill|bbq|kebab|steak|chicken|dessert|cake|bakery|cafe|coffee|combo|platter|cold\s*drink|soda|cola|beverage|fast\s*food)\b|کھانا|برگر|پیزا/i;
 
 const POSTER_CUE_RE =
   /\b(poster|banner|flyer|brochure|thumbnail|header|billboard|cover|ad\s+poster)\b/i;
@@ -57,7 +68,7 @@ const STRICT_EXCLUSION_CUE_RE =
   /\b(no\s+\w+|without\s+\w+|bina\s+\w+|baghair\s+\w+|sirf\s+\w+|only\s+\w+|exclude\s+\w+|don['’]?t\s+(?:add|include|show|use))\b|بغیر|نہیں|صرف/i;
 
 export const PHOTOREALISTIC_BAN_CLAUSE =
-  "Award-winning professional image, best-in-class composition, lighting, color and detail. TEXT OVERLAY EXACT: render only the exact words the user asked for, letter-for-letter, in the exact language/script asked (English=English, Roman Urdu=Roman Latin letters, Urdu=Urdu script); never invent, translate, add or misspell text; absolutely no Chinese/CJK characters, no gibberish, no fake letters. Clean image with absolutely no watermark, no logo, no branding, no signature, no badge or overlay text (unless the user explicitly asks for visible text/logo). Follow the user's prompt exactly, including its colors and style; do not force dark or golden colors into the image. Strictly no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo.";
+  "Award-winning professional image, best-in-class composition, lighting, color and detail. TEXT OVERLAY EXACT: render only the exact words the user asked for, letter-for-letter, in the exact language/script asked (English=English, Roman Urdu=Roman Latin letters, Urdu=Urdu script); never invent, translate, add or misspell text; absolutely no Chinese/CJK characters, no gibberish, no fake letters. Clean image with absolutely no watermark, no logo, no branding, no signature, no badge or overlay text (unless the user explicitly asks for visible text/logo). Follow the user's prompt exactly, including its colors and style; do not force dark or golden colors into the image. Strictly no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo.";
 
 export function hasNoTextDirective(prompt: string): boolean {
   const clean = (prompt || "").trim();
@@ -172,6 +183,15 @@ export function buildEnrichedImagePrompt(
     : PHOTOREALISTIC_BAN_CLAUSE;
 
   const nonPhotoRequested = hasExplicitNonPhotoStyle(clean);
+  const suppress3dStyle = nonPhotoRequested || FLAT_OR_MINIMAL_SUPPRESS_3D_RE.test(clean);
+  const isFoodScene = !nonPhotoRequested && FOOD_OR_RESTAURANT_RE.test(clean);
+  const isPizzaPressLayout =
+    /\bpizza\s+press\b/i.test(clean) ||
+    (/\bpizza\b/i.test(clean) &&
+      /\bburger\b/i.test(clean) &&
+      /\bfries\b/i.test(clean) &&
+      /\bshawarma\b/i.test(clean) &&
+      /\b(?:cold\s*drink|drink|soda|cola|beverage)\b/i.test(clean));
   const poster = options.isPoster ?? isPosterRequest(clean);
   const natureParkScene =
     !nonPhotoRequested && !hasExclusions && !noMountainsRequested && isNatureParkPosterScene(clean);
@@ -187,7 +207,7 @@ export function buildEnrichedImagePrompt(
       );
     }
     if (options.forFallbackProvider) {
-      return `${clean}, ${literalDirective}, no watermark${noLogoRequested ? ", no logo" : wantsLogo ? "" : ", no logo"}${noTextRequested ? ", strictly no text, no letters, no words" : ""}, real DSLR photograph, photorealistic, ultra-detailed 8k${explicitMood ? "" : ", natural daylight"}, sharp focus on subject, authentic realistic textures, cinematic depth of field, balanced exposure and rich natural color grading, no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark`;
+      return `${clean}, ${literalDirective}, no watermark${noLogoRequested ? ", no logo" : wantsLogo ? "" : ", no logo"}${noTextRequested ? ", strictly no text, no letters, no words" : ""}, real DSLR photograph, photorealistic, ultra-detailed 8k${explicitMood ? "" : ", natural daylight"}, sharp focus on subject, authentic realistic textures, cinematic depth of field, balanced exposure and rich natural color grading, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark`;
     }
     return (
       `Edit the attached photo accurately and photorealistically according to the user's request. ` +
@@ -200,13 +220,24 @@ export function buildEnrichedImagePrompt(
   if (wantsLogo && !poster) {
     const textPart = noTextRequested
       ? ", icon mark only, strictly no text, no letters, no words"
-      : ", include only the exact brand text requested with crisp modern lettering";
+      : ", include only the exact brand text requested with crisp modern lettering below the emblem";
+    if (suppress3dStyle) {
+      if (options.forFallbackProvider) {
+        return `${clean}, minimal clean centered vector brand logo emblem on solid clean background, sharp geometric lines, balanced negative space${textPart}, no photo scenery, no landscape, no watermark, no signature`;
+      }
+      return (
+        `Create a crisp minimalist centered brand logo emblem / monogram mark with clean geometric balance on a clean solid background (${ratio} square framing). ` +
+        `Focus strictly on the logo mark and any exact brand name requested; do not add scenic landscapes or unrelated backgrounds. ` +
+        `${banClause} User request: ${clean}`
+      );
+    }
     if (options.forFallbackProvider) {
-      return `${clean}, minimal clean centered vector brand logo emblem on solid clean background, sharp geometric lines, balanced negative space${textPart}, no photo scenery, no landscape, no watermark, no signature`;
+      return `${clean}, premium 3D glossy emblem with depth, bevel, and soft shadow, centered on clean studio background, ${DEFAULT_3D_QUALITY_CLAUSE}${textPart}, no photo scenery, no landscape, no watermark, no signature`;
     }
     return (
-      `Create a crisp minimalist centered brand logo emblem / monogram mark with clean geometric balance on a clean solid background (${ratio} square framing). ` +
-      `Focus strictly on the logo mark and any exact brand name requested; do not add scenic landscapes or unrelated backgrounds. ` +
+      `Create a premium 3D glossy emblem with depth, bevel, and soft shadow, centered on a clean background matching the user's request (${ratio} framing). ` +
+      `${DEFAULT_3D_QUALITY_CLAUSE}. ` +
+      `Focus strictly on the 3D emblem/logo subject requested; do not add scenic landscapes or unrelated backgrounds. ` +
       `${banClause} User request: ${clean}`
     );
   }
@@ -257,6 +288,15 @@ export function buildEnrichedImagePrompt(
       ", majestic snow-dusted mountains background, crystal-clear natural spring water stream foreground with realistic reflections and ripples, lush green park framing both left and right sides with manicured lawns trees flowers pathways and benches";
   }
 
+  const foodSpecFull = isFoodScene && !suppress3dStyle ? `${FOOD_3D_QUALITY_CLAUSE}. ` : "";
+  const foodSpecConcise = isFoodScene && !suppress3dStyle ? `, ${FOOD_3D_QUALITY_CLAUSE}` : "";
+  const pizzaPressSpecFull = isPizzaPressLayout
+    ? "Hero restaurant layout: clean top header area reserved for big 3D brand headline; center studio showcase featuring all five items clearly arranged together — large gourmet melted-cheese pizza in the center surrounded by crispy golden cheese fries, juicy gourmet burger, toasted shawarma wrap, and chilled cold drink bottle/glass with condensation droplets (show all 5 items clearly, no extra unrelated dishes); clean bottom footer zone. "
+    : "";
+  const pizzaPressSpecConcise = isPizzaPressLayout
+    ? ", top header space for brand title, center 3D food showcase with large pizza in center, cheese fries, burger, shawarma, and chilled cold drink, bottom footer space"
+    : "";
+
   const posterSpecFull =
     poster && !noTextRequested
       ? `Composed by a senior graphic designer as a real-world photographic poster (${ratio} framing) with clean balanced negative space and an uncluttered area for clean legible title typography layout. `
@@ -279,18 +319,28 @@ export function buildEnrichedImagePrompt(
       : ", no logo, no branding";
     const textPart = noTextRequested
       ? ", strictly no text, no letters, no words, no numbers"
-      : ", no badge or overlay text unless the user explicitly asks for it";
-    return `${clean}, no watermark${logoPart}, no signature${textPart}, follow the user's prompt colors and exclusions exactly, real DSLR photograph, photorealistic, ultra-detailed 8k, natural cinematic lighting, sharp focus, authentic realistic textures, depth of field, rich color grading${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark${noLogoRequested ? ", no logo" : wantsLogo ? "" : ", no logo"}`;
+      : ", no badge or overlay text unless asked";
+    const qualityBase = "real DSLR photograph, photorealistic, ultra-detailed 8k, crisp sharp focus";
+    const quality3dTail = suppress3dStyle ? "" : `, ${DEFAULT_3D_QUALITY_CLAUSE}`;
+    return `${clean}, no watermark${logoPart}, no signature, ${qualityBase}${foodSpecConcise}${pizzaPressSpecConcise}${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text${quality3dTail}, follow prompt colors and exclusions exactly${textPart}`;
   }
 
-  const lead = "Create a real-world full-frame DSLR photograph matching the user's exact request";
-  const lightingClause = explicitMood
+  const lead = suppress3dStyle
+    ? "Create a crisp professional clean image matching the user's exact request"
+    : "Create a real-world full-frame DSLR photograph and ultra-detailed 3D professional render matching the user's exact request";
+  const lightingClause = hasWhiteOrLightBg
+    ? "studio lighting strictly matching the requested clean white/light background"
+    : explicitMood
     ? "lighting and mood strictly matching the user's request"
-    : "natural cinematic lighting, natural daylight";
+    : "natural cinematic lighting, studio highlights";
+
+  const qualityBlock = suppress3dStyle
+    ? `Crisp clean editorial quality, ${lightingClause}, sharp focus, authentic textures, rich color grading.`
+    : `Photorealistic, ultra-detailed DSLR photo quality, ${DEFAULT_3D_QUALITY_CLAUSE}, ${lightingClause}, rich color grading.`;
 
   return (
-    `${lead}. Photorealistic, ultra-detailed DSLR photo quality, ${lightingClause}, sharp focus on subject, authentic realistic textures, shallow-to-balanced depth of field, and rich editorial color grading. ` +
-    `${posterSpecFull}${natureSpecFull}${banClause} User request: ${clean}`
+    `${lead}. ${qualityBlock} ` +
+    `${foodSpecFull}${pizzaPressSpecFull}${posterSpecFull}${natureSpecFull}${banClause} User request: ${clean}`
   );
 }
 
@@ -316,6 +366,8 @@ export function enhanceLocalPrompt(
 
   const lower = clean.toLowerCase();
   const nonPhotoRequested = hasExplicitNonPhotoStyle(clean);
+  const suppress3dStyle = nonPhotoRequested || FLAT_OR_MINIMAL_SUPPRESS_3D_RE.test(clean);
+  const isFoodScene = !nonPhotoRequested && FOOD_OR_RESTAURANT_RE.test(clean);
   const noTextRequested = Boolean(options.backgroundOnly) || hasNoTextDirective(clean);
   const noLogoRequested = hasNoLogoDirective(clean);
   const wantsLogo = !noLogoRequested && LOGO_REQUEST_RE.test(clean);
@@ -395,15 +447,17 @@ export function enhanceLocalPrompt(
   }
 
   // Non-contradictory technical quality terms only.
-  const qualityParts: string[] = nonPhotoRequested
+  const qualityParts: string[] = suppress3dStyle
     ? ["high-resolution crisp detail", "clean balanced composition", "rich color fidelity"]
     : [
-        "ultra-detailed photorealistic DSLR photograph",
+        DEFAULT_3D_QUALITY_CLAUSE,
+        ...(isFoodScene ? [FOOD_3D_QUALITY_CLAUSE] : []),
+        ...(wantsLogo && !isPoster
+          ? ["premium 3D glossy emblem with depth, bevel, and soft shadow, centered"]
+          : []),
         EXPLICIT_LIGHTING_OR_MOOD_RE.test(clean)
           ? "lighting strictly matching the prompt"
           : "natural cinematic lighting",
-        "sharp focus and authentic textures",
-        "balanced composition and rich color grading",
       ];
 
   if (isPoster && !noTextRequested) {

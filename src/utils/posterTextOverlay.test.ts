@@ -48,9 +48,11 @@ function createMockCanvasContext(): {
     save: noop,
     restore: noop,
     translate: noop,
+    scale: noop,
     rotate: noop,
     beginPath: noop,
     closePath: noop,
+    clip: noop,
     moveTo: noop,
     lineTo: noop,
     quadraticCurveTo: noop,
@@ -60,6 +62,7 @@ function createMockCanvasContext(): {
     fill: noop,
     stroke: noop,
     fillRect: noop,
+    strokeRect: noop,
     drawImage: noop,
     createLinearGradient: () => gradStub,
     createRadialGradient: () => gradStub,
@@ -71,6 +74,7 @@ function createMockCanvasContext(): {
     fillText: (text: string, x: number, y: number) => {
       textCalls.push({ text, x, y, font: currentFont });
     },
+    strokeText: noop,
   } as unknown as CanvasRenderingContext2D;
 
   return { ctx, textCalls };
@@ -384,5 +388,65 @@ describe("extractPosterTextPlan", () => {
     assert.equal(extractPosterTextPlan("a photo of a fairground at sunset"), null);
     assert.equal(extractPosterTextPlan("16:9 poster: pahad park neeli nehar"), null);
     assert.equal(extractPosterTextPlan("create a poster for a coffee shop"), null);
+  });
+
+  it("renders Pizza Press layout with 5 items and strictly ordered Contact, Location, WhatsApp footer without inventing numbers", () => {
+    const barePrompt =
+      "Create a poster for Pizza Press with big Pizza Press title at top, pizza, cheese fries, burger, shawarma and cold drink in center, and Contact, Location, WhatsApp icons at bottom";
+    const barePlan = extractPosterTextPlan(barePrompt);
+    assert.ok(barePlan, "Pizza Press prompt must produce a PosterTextPlan");
+    assert.equal(barePlan.fields.isPizzaPress, true);
+    assert.equal(barePlan.fields.brand, "Pizza Press");
+    assert.equal(barePlan.fields.contact, undefined);
+    assert.equal(barePlan.fields.address, undefined);
+    assert.equal(barePlan.fields.whatsapp, undefined);
+
+    const { ctx: bareCtx, textCalls: bareCalls } = createMockCanvasContext();
+    renderProfessionalPosterToContext(bareCtx, barePlan, null);
+    const bareDrawn = bareCalls.map((c) => c.text);
+    assert.ok(bareDrawn.includes("Pizza Press"));
+    assert.ok(bareDrawn.includes("PIZZA"));
+    assert.ok(bareDrawn.includes("CHEESE FRIES"));
+    assert.ok(bareDrawn.includes("BURGER"));
+    assert.ok(bareDrawn.includes("SHAWARMA"));
+    assert.ok(bareDrawn.includes("COLD DRINK"));
+    const cCall = bareCalls.find((c) => c.text === "CONTACT");
+    const lCall = bareCalls.find((c) => c.text === "LOCATION");
+    const wCall = bareCalls.find((c) => c.text === "WHATSAPP");
+    assert.ok(cCall && lCall && wCall, "All 3 footer labels must render on canvas");
+    assert.ok(cCall.x < lCall.x && lCall.x < wCall.x, "Footer order must be Contact -> Location -> WhatsApp");
+
+    const bareSvg = renderDeterministicPosterSvg(barePlan);
+    assert.doesNotMatch(bareSvg, /\b03\d{2}/, "Must never invent fake phone digits when omitted");
+    assert.ok(bareSvg.indexOf(">CONTACT<") < bareSvg.indexOf(">LOCATION<"));
+    assert.ok(bareSvg.indexOf(">LOCATION<") < bareSvg.indexOf(">WHATSAPP<"));
+
+    // With explicit Contact, Location, WhatsApp values provided by user
+    const richPrompt = [
+      "Create a fast food restaurant poster for Pizza Press:",
+      "Brand: Pizza Press",
+      "Ribbon: MEGA 5-IN-1 COMBO",
+      "Contact: 0300-1112233",
+      "Location: Main Market Gulberg Lahore",
+      "WhatsApp: 0321-9998877",
+    ].join("\n");
+    const richPlan = extractPosterTextPlan(richPrompt);
+    assert.ok(richPlan);
+    assert.equal(richPlan.fields.isPizzaPress, true);
+    assert.equal(richPlan.fields.contact, "0300-1112233");
+    assert.equal(richPlan.fields.address, "Main Market Gulberg Lahore");
+    assert.equal(richPlan.fields.whatsapp, "0321-9998877");
+    const richSvg = renderDeterministicPosterSvg(richPlan);
+    assert.match(richSvg, />0300-1112233</);
+    assert.match(richSvg, />Main Market Gulberg Lahore</);
+    assert.match(richSvg, />0321-9998877</);
+  });
+
+  it("extracts quoted brand text on logo requests for 3D emblem + overlaid brand typography", () => {
+    const logoPlan = extractPosterTextPlan('Create a 3D logo for "Meri Cycle" with a red bicycle');
+    assert.ok(logoPlan);
+    assert.equal(logoPlan.fields.isLogoWithBrandText, true);
+    assert.deepEqual(logoPlan.lines, ["Meri Cycle"]);
+    assert.equal(logoPlan.fields.textPosition, "bottom");
   });
 });

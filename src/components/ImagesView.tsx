@@ -20,7 +20,11 @@ import {
   enhanceLocalPrompt,
   hasNoTextDirective,
 } from "../utils/imagePromptEnricher";
-import { extractPosterTextPlan } from "../utils/posterTextOverlay";
+import {
+  buildUniversalDeterministicFallbackDataUrl,
+  extractPosterTextPlan,
+  renderPosterCanvas,
+} from "../utils/posterTextOverlay";
 import { translateRomanUrduVisualCommand } from "../utils/romanUrduVisualTranslator";
 import {
   buildPosterPromptFromTemplateFields,
@@ -92,6 +96,7 @@ interface ResultImage {
   provider?: string;
   model?: string;
   canRegenerateWithAi?: boolean;
+  isInterimPreview?: boolean;
   httpStatus?: number;
   saved: boolean;
 }
@@ -287,6 +292,33 @@ export function ImagesView({
       const nextComposed = buildPosterPromptFromTemplateFields(templateBasePrompt, updated, true);
       lastComposedTemplatePromptRef.current = nextComposed;
       setPrompt(nextComposed);
+
+      // Re-render live deterministic preview immediately when user edits footer/headline fields
+      if (result && (result.provider === "poster-template" || result.canRegenerateWithAi) && !loading) {
+        const plan = extractPosterTextPlan(nextComposed);
+        if (plan) {
+          void renderPosterCanvas(plan, null)
+            .then((nextUrl) => {
+              if (!nextUrl) return;
+              setResult((prev) =>
+                prev && prev.provider === "poster-template"
+                  ? { ...prev, dataUrl: nextUrl, prompt: nextComposed }
+                  : prev
+              );
+            })
+            .catch(() => {
+              const universal = buildUniversalDeterministicFallbackDataUrl({
+                prompt: nextComposed,
+                aspectRatio: activeSizePreset.aspectRatio,
+              });
+              setResult((prev) =>
+                prev && prev.provider === "poster-template"
+                  ? { ...prev, dataUrl: universal.dataUrl, prompt: nextComposed }
+                  : prev
+              );
+            });
+        }
+      }
     }
   };
 
@@ -399,6 +431,11 @@ export function ImagesView({
     inFlightRef.current = false;
     setLoading(false);
     setStatusText("");
+    setResult((prev) =>
+      prev?.isInterimPreview
+        ? { ...prev, isInterimPreview: false, canRegenerateWithAi: true }
+        : prev
+    );
   };
 
   const runGeneration = async (overrideSeed?: number) => {
@@ -443,6 +480,8 @@ export function ImagesView({
         seed: activeSeed,
         sourceImageDataUrl: mode === "edit" ? sourceImage : null,
         editMode: mode === "edit" ? editMode : "",
+        maxAttempts: mode === "edit" ? 3 : 4,
+        totalBudgetMs: mode === "edit" ? 100_000 : 135_000,
         isSignedIn: Boolean(user),
         idToken,
         signal: controller.signal,
@@ -451,6 +490,31 @@ export function ImagesView({
             setStatusText(nextStatus);
           }
         },
+        onInterimImage: (interim) => {
+          if (controller.signal.aborted) return;
+          setResult({
+            dataUrl: interim.dataUrl,
+            prompt: interim.prompt,
+            aspectRatio: interim.aspectRatio,
+            width: interim.width ?? activeSizePreset.width,
+            height: interim.height ?? activeSizePreset.height,
+            seed: interim.seed ?? activeSeed,
+            provider: interim.provider,
+            model: interim.model,
+            canRegenerateWithAi: false,
+            isInterimPreview: true,
+            httpStatus: interim.httpStatus,
+            saved: true,
+          });
+          onSaveToLibrary({
+            id: `img-${interim.idempotencyKey}`,
+            title: interim.prompt.slice(0, 60) || "Omni image",
+            type: "image",
+            dataUrl: interim.dataUrl,
+            prompt: interim.prompt,
+            createdAt: Date.now(),
+          });
+        },
         refreshSessionFn: () => {
           onRefreshToken?.();
         },
@@ -458,6 +522,11 @@ export function ImagesView({
 
       if (!response.ok) {
         if (response.aborted) {
+          setResult((prev) =>
+            prev?.isInterimPreview
+              ? { ...prev, isInterimPreview: false, canRegenerateWithAi: true }
+              : prev
+          );
           return;
         }
         if (response.loginRequired && !user) {
@@ -493,6 +562,7 @@ export function ImagesView({
         canRegenerateWithAi: Boolean(
           response.canRegenerateWithAi || response.provider === "poster-template"
         ),
+        isInterimPreview: Boolean(response.isInterimPreview),
         httpStatus: response.httpStatus,
         saved: true,
       });
@@ -833,8 +903,16 @@ export function ImagesView({
                   type="text"
                   value={exactFields.address || ""}
                   onChange={(e) => updateExactField("address", e.target.value)}
-                  placeholder="Address (optional)"
-                  aria-label="Address"
+                  placeholder="Location / Address (optional)"
+                  aria-label="Location or address"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={exactFields.whatsapp || ""}
+                  onChange={(e) => updateExactField("whatsapp", e.target.value)}
+                  placeholder="WhatsApp number (optional)"
+                  aria-label="WhatsApp number"
                   className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
                 />
                 <input
@@ -843,7 +921,7 @@ export function ImagesView({
                   onChange={(e) => updateExactField("checklist", e.target.value)}
                   placeholder="Checklist items separated by / (optional)"
                   aria-label="Checklist items"
-                  className="sm:col-span-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
                 />
               </div>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -1058,21 +1136,28 @@ export function ImagesView({
                 <RefreshCw className="w-4 h-4" />
                 <span>New Variation</span>
               </button>
-              {(result.canRegenerateWithAi || result.provider === "poster-template") && (
-                <>
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={handleNewVariation}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-900/50 disabled:opacity-60 transition-colors cursor-pointer"
-                  >
-                    <RotateCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-                    <span>Regenerate with AI</span>
-                  </button>
-                  <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60">
-                    Generated in-app
-                  </span>
-                </>
+              {result.isInterimPreview ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+                  <span>Generating professional 3D image…</span>
+                </span>
+              ) : (
+                (result.canRegenerateWithAi || result.provider === "poster-template") && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleNewVariation}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-900/50 disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      <RotateCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+                      <span>Regenerate with AI</span>
+                    </button>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60">
+                      Generated in-app
+                    </span>
+                  </>
+                )
               )}
               <button
                 type="button"
