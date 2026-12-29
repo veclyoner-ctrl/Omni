@@ -832,7 +832,7 @@ function stableHash(input: string): number {
 
 export function deriveSiteNameFromPrompt(prompt: string, category: WebsiteCategoryId): string {
   const clean = (prompt || "").replace(/\s+/g, " ").trim();
-  const exactMatch = clean.match(/(?:exact\s+)?(?:title|heading|site name|business name)(?:\s+and\s+(?:title|heading))?\s*(?:must be|is|:)\s*["']?([A-Z][A-Za-z0-9&'\- ]{1,60}?)(?:["'.]|$)/i); if (exactMatch?.[1]) return exactMatch[1].trim(); const namedMatch =
+  const exactMatch = clean.match(/(?:exact\s+)?(?:title|heading|site name|business name)(?:\s+and\s+(?:title|heading))?\s*(?:must be:?|is:?|:)\s*["']?([A-Z][A-Za-z0-9&'\- ]{1,60}?)(?:["'.]|$)/i); if (exactMatch?.[1]) return exactMatch[1].trim(); const namedMatch =
     clean.match(/\b(?:called|named|for)\s+["']?([A-Z][A-Za-z0-9&'\-]+(?:\s+[A-Z&][A-Za-z0-9&'\-]+){0,3})/) ||
     clean.match(/^([A-Z][A-Za-z0-9&'\-]+(?:\s+[A-Z][A-Za-z0-9&'\-]+){0,2})\s+(?:website|site|store|studio)/);
   if (namedMatch?.[1]) {
