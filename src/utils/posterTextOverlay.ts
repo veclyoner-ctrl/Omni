@@ -90,7 +90,7 @@ export async function applyPosterTextOverlay(
   imageUrl: string,
   lines: string[],
 ): Promise<string> {
-  if (typeof document === 'undefined' || lines.length === 0) return imageUrl;
+  if (typeof document === 'undefined') return imageUrl;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   await new Promise<void>((resolve, reject) => {
@@ -99,7 +99,7 @@ export async function applyPosterTextOverlay(
     img.src = imageUrl;
   });
   const width = img.naturalWidth || 1024;
-  const height = img.naturalHeight || 1024;
+  const height = Math.floor((img.naturalHeight || 1024) * 0.92);
   const margin = Math.round(width * 0.055);
   const panelWidth = width - margin * 2;
   const innerWidth = panelWidth - margin * 1.1;
@@ -136,7 +136,7 @@ export async function applyPosterTextOverlay(
   if (!ctx) return imageUrl;
   ctx.fillStyle = '#101828';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height, 0, 0, width, height);
   const panelY = canvas.height - panelHeight - margin;
   ctx.beginPath();
   ctx.roundRect(margin, panelY, panelWidth, panelHeight, Math.round(width * 0.028));
