@@ -26,7 +26,12 @@ import {
 } from "../../src/utils/answerCompleteness.ts";
 import { reserveOmniAllowance, refundOmniAllowance, type OmniAllowanceEnv, type OmniAllowanceReservation } from "./_shared/allowances.ts";
 import { generateOmniImage, type WorkersAIBindingLike } from "./_shared/geminiImage.ts";
+import { getGeminiKeySlots, type GeminiKeyEnv } from "./_shared/geminiKeyRotation.ts";
 import { buildFriendlyImageFailureMessage } from "./_shared/imageRoute.ts";
+import {
+  extractPosterTextPlan,
+  POSTER_BACKGROUND_MARKER,
+} from "../../src/utils/posterTextOverlay.ts";
 import {
   buildUnderspecifiedVisualReply,
   inferImageAspectRatio,
@@ -87,8 +92,12 @@ interface WorkersAIBinding {
   ): Promise<unknown>;
 }
 
-interface Env extends OmniAllowanceEnv {
+interface Env extends OmniAllowanceEnv, GeminiKeyEnv {
   GEMINI_API_KEY?: string;
+  GEMINI_API_KEY_1?: string;
+  GEMINI_API_KEY_2?: string;
+  GEMINI_API_KEY_3?: string;
+  GEMINI_API_KEY_4?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
@@ -1356,7 +1365,14 @@ const { request, env } = context;
       return errorNdjson("Please enter a message first.", request);
     }
 
-    const apiKey = (env?.GEMINI_API_KEY || (typeof process !== "undefined" && process.env?.GEMINI_API_KEY) || "").trim();
+    const keySlots = getGeminiKeySlots({
+      GEMINI_API_KEY: env?.GEMINI_API_KEY || (typeof process !== "undefined" ? process.env?.GEMINI_API_KEY : undefined),
+      GEMINI_API_KEY_1: env?.GEMINI_API_KEY_1 || (typeof process !== "undefined" ? process.env?.GEMINI_API_KEY_1 : undefined),
+      GEMINI_API_KEY_2: env?.GEMINI_API_KEY_2 || (typeof process !== "undefined" ? process.env?.GEMINI_API_KEY_2 : undefined),
+      GEMINI_API_KEY_3: env?.GEMINI_API_KEY_3 || (typeof process !== "undefined" ? process.env?.GEMINI_API_KEY_3 : undefined),
+      GEMINI_API_KEY_4: env?.GEMINI_API_KEY_4 || (typeof process !== "undefined" ? process.env?.GEMINI_API_KEY_4 : undefined),
+    });
+    const apiKey = keySlots[0]?.key || "";
 
     // 0. Deterministic Very Dirty Language Guard (short-circuits BEFORE any AI call)
     const severeAbuseReply = getSevereAbuseReply(cleanPrompt);
@@ -1527,11 +1543,22 @@ const { request, env } = context;
       }
 
       const isEditWithSource = imageEdit && imageParts.length > 0;
-      const inferredAspectRatio = inferImageAspectRatio(effectiveMediaPrompt);
+      const posterPlan = !isEditWithSource ? extractPosterTextPlan(effectiveMediaPrompt) : null;
+      const isPosterMode =
+        !isEditWithSource &&
+        (effectiveMediaPrompt.includes(POSTER_BACKGROUND_MARKER) || posterPlan !== null);
+      const inferredAspectRatio = isPosterMode && !/\b(16:9|9:16|1:1|3:4|4:3|4:5|2:3|3:2|21:9)\b/.test(effectiveMediaPrompt)
+        ? "4:5"
+        : inferImageAspectRatio(effectiveMediaPrompt);
       const isBriefRequest = effectiveMediaPrompt.trim().split(/\s+/).length <= 3;
-      const instructionText = buildEnrichedImagePrompt(effectiveMediaPrompt, {
+      const promptForModel =
+        isPosterMode && posterPlan && !effectiveMediaPrompt.includes(POSTER_BACKGROUND_MARKER)
+          ? posterPlan.backgroundPrompt
+          : effectiveMediaPrompt;
+      const instructionText = buildEnrichedImagePrompt(promptForModel, {
         aspectRatio: inferredAspectRatio,
         isEdit: isEditWithSource,
+        isPoster: isPosterMode || undefined,
         brief: isBriefRequest,
         forFallbackProvider: false,
       });
@@ -1592,6 +1619,8 @@ const { request, env } = context;
                 fetchFn,
                 sleepFn,
                 isEdit: isEditWithSource,
+                posterMode: isPosterMode,
+                keySlots,
                 ai: env?.AI as unknown as WorkersAIBindingLike | undefined,
                 cloudflareAccountId: (env?.CLOUDFLARE_ACCOUNT_ID || "").trim() || undefined,
                 cloudflareApiToken: (env?.CLOUDFLARE_API_TOKEN || "").trim() || undefined,
@@ -1601,7 +1630,16 @@ const { request, env } = context;
             );
 
             if (generatedImage.ok) {
-              const { dataUrl, mimeType, model: imgModel, fallbackUsed, provider, width, height } = generatedImage;
+              const {
+                dataUrl,
+                mimeType,
+                model: imgModel,
+                fallbackUsed,
+                provider,
+                keySlot,
+                width,
+                height,
+              } = generatedImage;
               const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
               emit({
                 type: "image",
@@ -1615,6 +1653,8 @@ const { request, env } = context;
                 model: imgModel,
                 fallbackUsed: Boolean(fallbackUsed),
                 provider: provider || "gemini",
+                ...(typeof keySlot === "number" ? { keySlot } : {}),
+                posterMode: isPosterMode,
               });
               emit({
                 type: "done",
@@ -1630,14 +1670,30 @@ const { request, env } = context;
                 generatedImage.errorStatus,
                 isEditWithSource
               );
-              emit({ type: "delta", text: retryMsg });
-              emit({
-                type: "done",
-                text: retryMsg,
-                showNextStepLine: false,
-                creditDeducted: 0,
-                retryImagePrompt: cleanPrompt,
-              });
+              if (generatedImage.posterFallbackDisabled && isPosterMode) {
+                emit({
+                  type: "poster_fallback",
+                  prompt: cleanPrompt,
+                  aspectRatio: inferredAspectRatio,
+                  code: "POSTER_GEMINI_UNAVAILABLE",
+                  posterFallbackDisabled: true,
+                });
+                emit({
+                  type: "done",
+                  text: "",
+                  showNextStepLine: false,
+                  creditDeducted: 0,
+                });
+              } else {
+                emit({ type: "delta", text: retryMsg });
+                emit({
+                  type: "done",
+                  text: retryMsg,
+                  showNextStepLine: false,
+                  creditDeducted: 0,
+                  retryImagePrompt: cleanPrompt,
+                });
+              }
             }
           } catch (err) {
             await refundOnce();

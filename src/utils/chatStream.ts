@@ -14,6 +14,14 @@ export interface ChatStreamCallbacks {
     alt?: string;
     aspectRatio?: string;
     edited?: boolean;
+    provider?: string;
+    keySlot?: number;
+    posterMode?: boolean;
+  }) => void;
+  onPosterFallback?: (ev: {
+    prompt: string;
+    aspectRatio?: string;
+    code?: string;
   }) => void;
   onLoginRequired?: (ev: { message?: string; action?: string }) => void;
   onQuotaExceeded?: (ev: {
@@ -322,6 +330,17 @@ export async function streamChatWithRetry(
                 alt: typeof ev.alt === "string" ? ev.alt : undefined,
                 aspectRatio: typeof ev.aspectRatio === "string" ? ev.aspectRatio : undefined,
                 edited: Boolean(ev.edited),
+                provider: typeof ev.provider === "string" ? ev.provider : undefined,
+                keySlot: typeof ev.keySlot === "number" ? ev.keySlot : undefined,
+                posterMode: typeof ev.posterMode === "boolean" ? ev.posterMode : undefined,
+              });
+            } else if (type === "poster_fallback") {
+              attemptSawImage = true;
+              receivedImage = true;
+              callbacks.onPosterFallback?.({
+                prompt: typeof ev.prompt === "string" ? ev.prompt : "",
+                aspectRatio: typeof ev.aspectRatio === "string" ? ev.aspectRatio : undefined,
+                code: typeof ev.code === "string" ? ev.code : undefined,
               });
             } else if (type === "login_required") {
               attemptSawTerminal = true;

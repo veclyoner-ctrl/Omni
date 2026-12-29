@@ -1,5 +1,9 @@
 import { reencodeDataUrlTighter } from "./imageUpload.ts";
-import { applyPosterTextOverlay, extractPosterTextPlan } from "./posterTextOverlay.ts";
+import {
+  applyPosterTextOverlay,
+  extractPosterTextPlan,
+  renderPosterCanvas,
+} from "./posterTextOverlay.ts";
 
 export interface ImageClientRequestParams {
   prompt: string;
@@ -31,6 +35,9 @@ export type ImageClientRequestResult =
       aspectRatio: string;
       edited: boolean;
       model?: string;
+      provider?: string;
+      keySlot?: number;
+      posterMode?: boolean;
       credits?: number;
       idempotencyKey: string;
     }
@@ -98,6 +105,10 @@ export async function requestImageWithAutoRetry(
   } = params;
   const posterPlan = !editMode && !params.sourceImageDataUrl ? extractPosterTextPlan(prompt) : null;
   const effectivePrompt = posterPlan ? posterPlan.backgroundPrompt : prompt;
+  const effectiveAspectRatio =
+    posterPlan && (!aspectRatio || aspectRatio === "1:1") && !/\b(16:9|9:16|1:1|3:4|4:3|4:5|2:3|3:2|21:9)\b/.test(prompt)
+      ? "4:5"
+      : aspectRatio;
 
   const idempotencyKey =
     params.idempotencyKey ||
@@ -156,9 +167,10 @@ export async function requestImageWithAutoRetry(
         signal: attemptController.signal,
         body: JSON.stringify({
           prompt: effectivePrompt.trim(),
-          aspectRatio,
+          aspectRatio: effectiveAspectRatio,
           sourceImageDataUrl: currentSourceDataUrl,
           editMode,
+          ...(posterPlan ? { posterMode: true } : {}),
           idempotencyKey: `${idempotencyKey}${attemptSuffix}`,
         }),
       });
@@ -209,17 +221,43 @@ export async function requestImageWithAutoRetry(
       }
 
       if (resp.ok && typeof data.dataUrl === "string" && data.dataUrl) {
+        const renderedDataUrl = posterPlan
+          ? await applyPosterTextOverlay(String(data.dataUrl), posterPlan).catch(() => String(data.dataUrl))
+          : String(data.dataUrl);
         return {
           ok: true,
-          dataUrl: await applyPosterTextOverlay(String(data.dataUrl), posterPlan?.lines || []).catch(() => String(data.dataUrl)),
+          dataUrl: renderedDataUrl,
           mimeType: typeof data.mimeType === "string" ? data.mimeType : "image/png",
           prompt: String(data.prompt || prompt.trim()),
-          aspectRatio: String(data.aspectRatio || aspectRatio),
+          aspectRatio: posterPlan ? "4:5" : String(data.aspectRatio || effectiveAspectRatio),
           edited: Boolean(data.edited ?? isEdit),
           model: typeof data.model === "string" ? data.model : undefined,
+          provider: typeof data.provider === "string" ? data.provider : undefined,
+          keySlot: typeof data.keySlot === "number" ? data.keySlot : undefined,
+          posterMode: Boolean(posterPlan || data.posterMode),
           credits: typeof data.credits === "number" ? data.credits : undefined,
           idempotencyKey,
         };
+      }
+
+      // If Gemini failed on a poster (no free fallback allowed), immediately
+      // render the deterministic 1080x1350 template on its built-in background.
+      if (posterPlan && (data?.posterFallbackDisabled || data?.code === "POSTER_GEMINI_UNAVAILABLE")) {
+        const templateUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
+        if (templateUrl) {
+          return {
+            ok: true,
+            dataUrl: templateUrl,
+            mimeType: "image/png",
+            prompt: prompt.trim(),
+            aspectRatio: "4:5",
+            edited: false,
+            model: "deterministic-poster-template",
+            provider: "poster-template",
+            posterMode: true,
+            idempotencyKey,
+          };
+        }
       }
 
       const isTransient =
@@ -229,6 +267,23 @@ export async function requestImageWithAutoRetry(
         Boolean(data?.retryable);
 
       if (!isTransient) {
+        if (posterPlan) {
+          const templateUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
+          if (templateUrl) {
+            return {
+              ok: true,
+              dataUrl: templateUrl,
+              mimeType: "image/png",
+              prompt: prompt.trim(),
+              aspectRatio: "4:5",
+              edited: false,
+              model: "deterministic-poster-template",
+              provider: "poster-template",
+              posterMode: true,
+              idempotencyKey,
+            };
+          }
+        }
         return {
           ok: false,
           aborted: false,
@@ -247,6 +302,25 @@ export async function requestImageWithAutoRetry(
     } finally {
       clearTimeout(timeoutId);
       signal?.removeEventListener("abort", onParentAbort);
+    }
+  }
+
+  // Final deterministic template fallback for posters if all Gemini keys/attempts failed
+  if (posterPlan && !signal?.aborted) {
+    const templateUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
+    if (templateUrl) {
+      return {
+        ok: true,
+        dataUrl: templateUrl,
+        mimeType: "image/png",
+        prompt: prompt.trim(),
+        aspectRatio: "4:5",
+        edited: false,
+        model: "deterministic-poster-template",
+        provider: "poster-template",
+        posterMode: true,
+        idempotencyKey,
+      };
     }
   }
 

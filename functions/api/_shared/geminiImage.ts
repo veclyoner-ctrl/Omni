@@ -1,4 +1,14 @@
 import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher.ts";
+import { POSTER_BACKGROUND_MARKER } from "../../../src/utils/posterTextOverlay.ts";
+import {
+  clearGeminiSlotCooldown,
+  INTERNAL_SKIP_KEY_ROTATION_HEADER,
+  isGeminiBillingOrPermissionError,
+  isGeminiQuotaError,
+  orderGeminiKeySlots,
+  recordGeminiSlotCooldown,
+  type GeminiKeySlot,
+} from "./geminiKeyRotation.ts";
 
 // Ordered strictly using documented Gemini Interactions image generation & editing models.
 // Note: "gemini-3.1-flash-lite-image" is the default general generation/editing model;
@@ -31,10 +41,20 @@ export const IMAGE_EDIT_FALLBACK_MODELS = [
 export function buildImageHealthReport(options: {
   hasGeminiKey: boolean;
   hasWorkersAi: boolean;
+  geminiKeySlotsConfigured?: number;
 }) {
+  const slotCount =
+    typeof options.geminiKeySlotsConfigured === "number"
+      ? options.geminiKeySlotsConfigured
+      : options.hasGeminiKey
+      ? 1
+      : 0;
   return {
     primaryImageModel: PUBLIC_IMAGE_MODELS[0],
     primaryImageModelConfigured: options.hasGeminiKey,
+    imageKeySlotsConfigured: slotCount,
+    imageKeyRotation:
+      slotCount > 1 ? "configured" : options.hasGeminiKey ? "single-key" : "not-configured",
     imageGeneration: options.hasGeminiKey ? "gemini-primary" : "pollinations-fallback",
     imageEditing:
       options.hasGeminiKey && options.hasWorkersAi
@@ -45,6 +65,7 @@ export function buildImageHealthReport(options: {
         ? "gemini + img2img-fallback"
         : "img2img-fallback",
     imageFallback: "configured",
+    posterFallback: "none",
     imageFallbackProvider: IMAGE_FALLBACK_PROVIDER,
     imageFallbackModels: IMAGE_FALLBACK_MODELS,
     imageTextFallbackModels: WORKERS_AI_T2I_MODELS,
@@ -114,6 +135,8 @@ export interface GeminiImageResult {
   model: string;
   fallbackUsed?: boolean;
   provider?: "gemini" | "pollinations" | "workers-ai" | "aihorde";
+  keySlot?: number;
+  keySlotsTried?: number[];
   width?: number;
   height?: number;
   attempts?: number;
@@ -126,6 +149,8 @@ export interface GeminiImageFailure {
   retryAfterHeader: string | null;
   quotaHit: boolean;
   freeTierZeroQuota?: boolean;
+  posterFallbackDisabled?: boolean;
+  keySlotsTried?: number[];
   attempts?: number;
 }
 export type GeminiImageOutcome = GeminiImageResult | GeminiImageFailure;
@@ -441,6 +466,7 @@ function logImageDiagnostic(details: {
   stage: string;
   attempt: number;
   model: string;
+  keySlot?: number;
   statusClass: string;
   errorStatus?: string;
   durationMs: number;
@@ -451,6 +477,7 @@ function logImageDiagnostic(details: {
     stage: details.stage,
     attempt: details.attempt,
     model: details.model,
+    ...(typeof details.keySlot === "number" ? { keySlot: details.keySlot } : {}),
     statusClass: details.statusClass,
     errorStatus: details.errorStatus,
     durationMs: details.durationMs,
@@ -462,6 +489,30 @@ function logImageDiagnostic(details: {
   } else {
     console.warn("[omni/image] diagnostic", payload);
   }
+}
+
+function normalizeImageKeySlots(
+  apiKey: string | null | undefined,
+  keySlots?: GeminiKeySlot[],
+): GeminiKeySlot[] {
+  const result: GeminiKeySlot[] = [];
+  const seen = new Set<string>();
+  const add = (slot: GeminiKeySlot) => {
+    const trimmed = (slot.key || "").trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    result.push({ slot: slot.slot, name: slot.name, key: trimmed });
+  };
+  if (Array.isArray(keySlots)) {
+    for (const s of keySlots) add(s);
+  }
+  if (result.length === 0) {
+    const trimmed = (apiKey || "").trim();
+    if (trimmed) {
+      add({ slot: 1, name: "GEMINI_API_KEY", key: trimmed });
+    }
+  }
+  return result;
 }
 
 export async function generateGeminiImage(
@@ -477,6 +528,7 @@ export async function generateGeminiImage(
     randomFn?: () => number;
     onProgress?: (statusText: string) => void;
     isEdit?: boolean;
+    keySlots?: GeminiKeySlot[];
   },
 ): Promise<GeminiImageOutcome> {
   const isEdit = options?.isEdit ?? hasInlineImagePart(parts);
@@ -493,12 +545,31 @@ export async function generateGeminiImage(
     };
   }
 
+  const effectiveSlots = normalizeImageKeySlots(apiKey, options?.keySlots);
+  if (effectiveSlots.length === 0) {
+    return {
+      ok: false,
+      status: 503,
+      errorStatus: "GEMINI_API_KEY_MISSING",
+      rawText: "No Gemini API key configured.",
+      retryAfterHeader: null,
+      quotaHit: false,
+      keySlotsTried: [],
+      attempts: 0,
+    };
+  }
+
+  const orderedSlots = orderGeminiKeySlots(effectiveSlots);
   const timeoutMs = options?.timeoutMs ?? GEMINI_IMAGE_TIMEOUT_MS;
   const totalBudgetMs = options?.totalBudgetMs ?? GEMINI_IMAGE_TOTAL_BUDGET_MS;
   const backoffMs = options?.backoffMs ?? 280;
   const sleepFn = options?.sleepFn ?? DEFAULT_SLEEP;
   const randomFn = options?.randomFn ?? Math.random;
   const startedAt = Date.now();
+  const keySlotsTried = new Set<number>();
+  // Slots that failed with billing/auth/invalid-key or zero free-tier quota
+  // for this request are skipped on subsequent models.
+  const deadSlotsForRequest = new Set<number>();
 
   let totalAttempts = 0;
   let lastStatus = 0;
@@ -526,6 +597,7 @@ export async function generateGeminiImage(
   };
 
   const invokeSingleAttempt = async (
+    slot: GeminiKeySlot,
     model: string,
     requestInput: Array<Record<string, unknown>>,
     formatVariant: ResponseFormatVariant,
@@ -539,11 +611,13 @@ export async function generateGeminiImage(
         rawText: string;
         retryAfterHeader: string | null;
         quotaError: boolean;
+        keyOrBillingError: boolean;
         freeTierZeroQuota: boolean;
         transient: boolean;
       }
   > => {
     totalAttempts += 1;
+    keySlotsTried.add(slot.slot);
     const attemptStart = Date.now();
     const remaining = totalBudgetMs - (attemptStart - startedAt);
     const effectiveTimeoutMs = Math.max(500, Math.min(timeoutMs, remaining));
@@ -556,8 +630,9 @@ export async function generateGeminiImage(
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
+          "x-goog-api-key": slot.key,
           "Api-Revision": "2026-05-20",
+          [INTERNAL_SKIP_KEY_ROTATION_HEADER]: "explicit",
         },
         signal: controller.signal,
         body: JSON.stringify({
@@ -582,8 +657,9 @@ export async function generateGeminiImage(
           parsedErrorStatus = `HTTP_${response.status}`;
         }
         const freeTierZero = isFreeTierZeroQuota429(response.status, parsedErrorStatus, rawText);
+        const keyOrBillingError = isGeminiBillingOrPermissionError(response.status, `${parsedErrorStatus} ${rawText}`);
         const quotaError =
-          response.status === 429 ||
+          isGeminiQuotaError(response.status, `${parsedErrorStatus} ${rawText}`) ||
           /resource_exhausted|rate.?limit|quota|too many requests|limit exceeded/i.test(
             `${parsedErrorStatus} ${rawText}`
           );
@@ -591,6 +667,7 @@ export async function generateGeminiImage(
           stage: "gemini_interactions",
           attempt: totalAttempts,
           model,
+          keySlot: slot.slot,
           statusClass: classifyHttpStatus(
             response.status,
             freeTierZero ? "FREE_TIER_ZERO_QUOTA" : parsedErrorStatus
@@ -607,8 +684,9 @@ export async function generateGeminiImage(
           rawText,
           retryAfterHeader,
           quotaError,
+          keyOrBillingError,
           freeTierZeroQuota: freeTierZero,
-          transient: !freeTierZero && (isTransientHttpStatus(response.status) || quotaError),
+          transient: !freeTierZero && !keyOrBillingError && (isTransientHttpStatus(response.status) || quotaError),
         };
       }
 
@@ -620,6 +698,7 @@ export async function generateGeminiImage(
           stage: "gemini_interactions",
           attempt: totalAttempts,
           model,
+          keySlot: slot.slot,
           statusClass: "malformed",
           errorStatus: "MALFORMED_RESPONSE",
           durationMs,
@@ -633,6 +712,7 @@ export async function generateGeminiImage(
           rawText: rawText.slice(0, 300),
           retryAfterHeader: null,
           quotaError: false,
+          keyOrBillingError: false,
           freeTierZeroQuota: false,
           transient: true,
         };
@@ -640,11 +720,13 @@ export async function generateGeminiImage(
 
       const image = getImageFromInteraction(parsed);
       if (image) {
+        clearGeminiSlotCooldown(slot.slot);
         const mimeType = image.mimeType.startsWith("image/") ? image.mimeType : "image/png";
         logImageDiagnostic({
           stage: "gemini_interactions",
           attempt: totalAttempts,
           model,
+          keySlot: slot.slot,
           statusClass: "ok",
           durationMs,
           isEdit,
@@ -659,6 +741,8 @@ export async function generateGeminiImage(
             model,
             fallbackUsed: Boolean(fallbackStep),
             provider: "gemini",
+            keySlot: slot.slot,
+            keySlotsTried: Array.from(keySlotsTried),
             attempts: totalAttempts,
           },
         };
@@ -668,6 +752,7 @@ export async function generateGeminiImage(
         stage: "gemini_interactions",
         attempt: totalAttempts,
         model,
+        keySlot: slot.slot,
         statusClass: "empty",
         errorStatus: "NO_IMAGE_OUTPUT",
         durationMs,
@@ -681,6 +766,7 @@ export async function generateGeminiImage(
         rawText: rawText.slice(0, 300),
         retryAfterHeader: null,
         quotaError: false,
+        keyOrBillingError: false,
         freeTierZeroQuota: false,
         transient: true,
       };
@@ -697,6 +783,7 @@ export async function generateGeminiImage(
         stage: "gemini_interactions",
         attempt: totalAttempts,
         model,
+        keySlot: slot.slot,
         statusClass: classifyHttpStatus(status, errorStatus),
         errorStatus,
         durationMs: Date.now() - attemptStart,
@@ -710,6 +797,7 @@ export async function generateGeminiImage(
         rawText: error instanceof Error ? error.message : String(error),
         retryAfterHeader: null,
         quotaError: false,
+        keyOrBillingError: false,
         freeTierZeroQuota: false,
         transient: true,
       };
@@ -718,6 +806,9 @@ export async function generateGeminiImage(
 
   for (let i = 0; i < PUBLIC_IMAGE_MODELS.length; i++) {
     if (totalBudgetMs - (Date.now() - startedAt) <= 500) break;
+
+    const liveSlots = orderedSlots.filter((s) => !deadSlotsForRequest.has(s.slot));
+    if (liveSlots.length === 0) break;
 
     const model = PUBLIC_IMAGE_MODELS[i];
     if (i > 0) {
@@ -730,117 +821,168 @@ export async function generateGeminiImage(
       if (!canContinue) break;
     }
 
-    let attemptRes = await invokeSingleAttempt(model, input, "full");
-    if (attemptRes.ok) return attemptRes.result;
+    let shouldStopAllModels = false;
+    for (let sIdx = 0; sIdx < liveSlots.length; sIdx++) {
+      if (totalBudgetMs - (Date.now() - startedAt) <= 500) break;
+      const slot = liveSlots[sIdx];
+      let attemptRes = await invokeSingleAttempt(slot, model, input, "full");
+      if (attemptRes.ok) return attemptRes.result;
 
-    lastStatus = attemptRes.status;
-    lastErrorStatus = attemptRes.errorStatus;
-    lastRawText = attemptRes.rawText;
-    lastRetryAfterHeader = attemptRes.retryAfterHeader;
-    if (attemptRes.quotaError) {
-      quotaFailure = {
-        status: attemptRes.status,
-        errorStatus: attemptRes.errorStatus,
-        rawText: attemptRes.rawText,
-        retryAfterHeader: attemptRes.retryAfterHeader,
-        freeTierZeroQuota: attemptRes.freeTierZeroQuota,
-      };
-    }
+      lastStatus = attemptRes.status;
+      lastErrorStatus = attemptRes.errorStatus;
+      lastRawText = attemptRes.rawText;
+      lastRetryAfterHeader = attemptRes.retryAfterHeader;
+      if (attemptRes.quotaError) {
+        quotaFailure = {
+          status: attemptRes.status,
+          errorStatus: attemptRes.errorStatus,
+          rawText: attemptRes.rawText,
+          retryAfterHeader: attemptRes.retryAfterHeader,
+          freeTierZeroQuota: attemptRes.freeTierZeroQuota,
+        };
+      }
 
-    // Fast-fail out of Gemini when the API key has Free Tier limit: 0 so
-    // fallback edit/generation engines execute immediately without burning time.
-    if (attemptRes.freeTierZeroQuota) {
+      // Rotate across remaining key slots on quota (429), billing, or 403/401/invalid-key errors.
+      if (attemptRes.freeTierZeroQuota || attemptRes.keyOrBillingError) {
+        deadSlotsForRequest.add(slot.slot);
+        recordGeminiSlotCooldown(
+          slot.slot,
+          attemptRes.status,
+          attemptRes.rawText || attemptRes.errorStatus,
+          attemptRes.retryAfterHeader
+        );
+        if (sIdx < liveSlots.length - 1) {
+          console.warn(
+            `[omni/image] slot ${slot.slot} returned ${attemptRes.status}; rotating to slot ${liveSlots[sIdx + 1].slot}`
+          );
+          continue;
+        }
+        if (liveSlots.every((s) => deadSlotsForRequest.has(s.slot))) {
+          shouldStopAllModels = true;
+        }
+        break;
+      }
+
+      if (attemptRes.quotaError) {
+        if (orderedSlots.length > 1) {
+          recordGeminiSlotCooldown(
+            slot.slot,
+            attemptRes.status,
+            attemptRes.rawText || attemptRes.errorStatus,
+            attemptRes.retryAfterHeader
+          );
+          if (sIdx < liveSlots.length - 1) {
+            console.warn(
+              `[omni/image] slot ${slot.slot} hit quota (${attemptRes.status}); rotating to slot ${liveSlots[sIdx + 1].slot}`
+            );
+            continue;
+          }
+        }
+        break;
+      }
+
+      // Fallback 1: If optional parameters (mime_type / aspect_ratio) were rejected (400/422),
+      // retry with safe default response_format without losing the image or prompt.
+      const isPromptRejection = looksLikePromptRejection(
+        attemptRes.status,
+        attemptRes.errorStatus,
+        attemptRes.rawText
+      );
+      if (
+        !isPromptRejection &&
+        (looksLikeParamRejection(attemptRes.status, attemptRes.errorStatus, attemptRes.rawText) ||
+          attemptRes.status === 400 ||
+          attemptRes.status === 422)
+      ) {
+        options?.onProgress?.("Still working on your image…");
+        const safeFormat: ResponseFormatVariant = isEdit ? "minimal" : "aspect_only";
+        const paramRetry = await invokeSingleAttempt(slot, model, input, safeFormat, "safe_params");
+        if (paramRetry.ok) return paramRetry.result;
+        lastStatus = paramRetry.status;
+        lastErrorStatus = paramRetry.errorStatus;
+        lastRawText = paramRetry.rawText;
+
+        if (safeFormat !== "minimal") {
+          const minRetry = await invokeSingleAttempt(slot, model, input, "minimal", "minimal_params");
+          if (minRetry.ok) return minRetry.result;
+          lastStatus = minRetry.status;
+          lastErrorStatus = minRetry.errorStatus;
+          lastRawText = minRetry.rawText;
+        }
+        attemptRes = paramRetry;
+      }
+
+      // Fallback 2: If prompt was rejected for length/complexity, retry once with safely simplified concise prompt.
+      if (looksLikePromptRejection(attemptRes.status, attemptRes.errorStatus, attemptRes.rawText)) {
+        const simplifiedText = buildSimplifiedEditPrompt(parts, isEdit);
+        const rawInputText = input
+          .filter((p) => p.type === "text" && typeof p.text === "string")
+          .map((p) => String(p.text))
+          .join(" ")
+          .trim();
+        if (simplifiedText && simplifiedText !== rawInputText) {
+          options?.onProgress?.("Still working on your image…");
+          const simplifiedInput = toInteractionInput(parts, simplifiedText);
+          const promptRetry = await invokeSingleAttempt(
+            slot,
+            model,
+            simplifiedInput,
+            isEdit ? "minimal" : "aspect_only",
+            "simplified_prompt"
+          );
+          if (promptRetry.ok) return promptRetry.result;
+          lastStatus = promptRetry.status;
+          lastErrorStatus = promptRetry.errorStatus;
+          lastRawText = promptRetry.rawText;
+        }
+      }
+
+      // Fallback 3: On the primary model (i === 0), do one quick bounded backoff retry on non-429 transient failures
+      // (network, timeout, 5xx, empty/no-image, malformed JSON) before rotating to alternate models.
+      if (
+        i === 0 &&
+        sIdx === 0 &&
+        attemptRes.transient &&
+        attemptRes.status !== 429 &&
+        !attemptRes.quotaError
+      ) {
+        options?.onProgress?.(isEdit ? "Still working on your edit…" : "Still working on your image…");
+        const canRetrySameModel = await waitWithBudget(0);
+        if (canRetrySameModel) {
+          const transientRetry = await invokeSingleAttempt(
+            slot,
+            model,
+            input,
+            isEdit ? "minimal" : "full",
+            "transient_retry"
+          );
+          if (transientRetry.ok) return transientRetry.result;
+          lastStatus = transientRetry.status;
+          lastErrorStatus = transientRetry.errorStatus;
+          lastRawText = transientRetry.rawText;
+          lastRetryAfterHeader = transientRetry.retryAfterHeader;
+          if (transientRetry.quotaError) {
+            quotaFailure = {
+              status: transientRetry.status,
+              errorStatus: transientRetry.errorStatus,
+              rawText: transientRetry.rawText,
+              retryAfterHeader: transientRetry.retryAfterHeader,
+              freeTierZeroQuota: transientRetry.freeTierZeroQuota,
+            };
+            if (transientRetry.freeTierZeroQuota) {
+              deadSlotsForRequest.add(slot.slot);
+              continue;
+            }
+          }
+        }
+      }
+
+      // Non-quota/non-auth failure on this slot: stop rotating slots on this model and try next model.
       break;
     }
 
-    // Fallback 1: If optional parameters (mime_type / aspect_ratio) were rejected (400/422),
-    // retry with safe default response_format without losing the image or prompt.
-    const isPromptRejection = looksLikePromptRejection(
-      attemptRes.status,
-      attemptRes.errorStatus,
-      attemptRes.rawText
-    );
-    if (
-      !isPromptRejection &&
-      (looksLikeParamRejection(attemptRes.status, attemptRes.errorStatus, attemptRes.rawText) ||
-        attemptRes.status === 400 ||
-        attemptRes.status === 422)
-    ) {
-      options?.onProgress?.("Still working on your image…");
-      const safeFormat: ResponseFormatVariant = isEdit ? "minimal" : "aspect_only";
-      const paramRetry = await invokeSingleAttempt(model, input, safeFormat, "safe_params");
-      if (paramRetry.ok) return paramRetry.result;
-      lastStatus = paramRetry.status;
-      lastErrorStatus = paramRetry.errorStatus;
-      lastRawText = paramRetry.rawText;
-
-      if (safeFormat !== "minimal") {
-        const minRetry = await invokeSingleAttempt(model, input, "minimal", "minimal_params");
-        if (minRetry.ok) return minRetry.result;
-        lastStatus = minRetry.status;
-        lastErrorStatus = minRetry.errorStatus;
-        lastRawText = minRetry.rawText;
-      }
-      attemptRes = paramRetry;
-    }
-
-    // Fallback 2: If prompt was rejected for length/complexity, retry once with safely simplified concise prompt.
-    if (looksLikePromptRejection(attemptRes.status, attemptRes.errorStatus, attemptRes.rawText)) {
-      const simplifiedText = buildSimplifiedEditPrompt(parts, isEdit);
-      const rawInputText = input
-        .filter((p) => p.type === "text" && typeof p.text === "string")
-        .map((p) => String(p.text))
-        .join(" ")
-        .trim();
-      if (simplifiedText && simplifiedText !== rawInputText) {
-        options?.onProgress?.("Still working on your image…");
-        const simplifiedInput = toInteractionInput(parts, simplifiedText);
-        const promptRetry = await invokeSingleAttempt(
-          model,
-          simplifiedInput,
-          isEdit ? "minimal" : "aspect_only",
-          "simplified_prompt"
-        );
-        if (promptRetry.ok) return promptRetry.result;
-        lastStatus = promptRetry.status;
-        lastErrorStatus = promptRetry.errorStatus;
-        lastRawText = promptRetry.rawText;
-      }
-    }
-
-    // Fallback 3: On the primary model (i === 0), do one quick bounded backoff retry on non-429 transient failures
-    // (network, timeout, 5xx, empty/no-image, malformed JSON) before rotating to alternate models.
-    if (
-      i === 0 &&
-      attemptRes.transient &&
-      attemptRes.status !== 429 &&
-      !attemptRes.quotaError
-    ) {
-      options?.onProgress?.(isEdit ? "Still working on your edit…" : "Still working on your image…");
-      const canRetrySameModel = await waitWithBudget(0);
-      if (canRetrySameModel) {
-        const transientRetry = await invokeSingleAttempt(
-          model,
-          input,
-          isEdit ? "minimal" : "full",
-          "transient_retry"
-        );
-        if (transientRetry.ok) return transientRetry.result;
-        lastStatus = transientRetry.status;
-        lastErrorStatus = transientRetry.errorStatus;
-        lastRawText = transientRetry.rawText;
-        lastRetryAfterHeader = transientRetry.retryAfterHeader;
-        if (transientRetry.quotaError) {
-          quotaFailure = {
-            status: transientRetry.status,
-            errorStatus: transientRetry.errorStatus,
-            rawText: transientRetry.rawText,
-            retryAfterHeader: transientRetry.retryAfterHeader,
-            freeTierZeroQuota: transientRetry.freeTierZeroQuota,
-          };
-          if (transientRetry.freeTierZeroQuota) break;
-        }
-      }
+    if (shouldStopAllModels) {
+      break;
     }
   }
 
@@ -853,6 +995,7 @@ export async function generateGeminiImage(
       retryAfterHeader: quotaFailure.retryAfterHeader,
       quotaHit: true,
       freeTierZeroQuota: quotaFailure.freeTierZeroQuota,
+      keySlotsTried: Array.from(keySlotsTried),
       attempts: totalAttempts,
     };
   }
@@ -865,6 +1008,7 @@ export async function generateGeminiImage(
     retryAfterHeader: lastRetryAfterHeader,
     quotaHit: false,
     freeTierZeroQuota: false,
+    keySlotsTried: Array.from(keySlotsTried),
     attempts: totalAttempts,
   };
 }
@@ -1971,6 +2115,8 @@ export async function generateOmniImage(
     seedGenerator?: (attempt: number) => number;
     isEdit?: boolean;
     editMode?: string;
+    posterMode?: boolean;
+    keySlots?: GeminiKeySlot[];
     ai?: WorkersAIBindingLike;
     cloudflareAccountId?: string;
     cloudflareApiToken?: string;
@@ -1979,12 +2125,23 @@ export async function generateOmniImage(
   },
 ): Promise<GeminiImageOutcome> {
   const fetchFn = options?.fetchFn ?? fetch;
-  const trimmedKey = (apiKey || "").trim();
+  const effectiveSlots = normalizeImageKeySlots(apiKey, options?.keySlots);
+  const trimmedKey = effectiveSlots[0]?.key || "";
   const sourceImage = extractFirstInlineImageFromParts(parts);
   const isEdit = options?.isEdit ?? Boolean(sourceImage);
+  const rawPartsText = parts
+    .map((p) =>
+      p && typeof p === "object" && "text" in p && typeof (p as { text?: unknown }).text === "string"
+        ? (p as { text: string }).text
+        : ""
+    )
+    .join(" ");
+  const isPosterNoFallback =
+    !isEdit &&
+    (Boolean(options?.posterMode) || rawPartsText.includes(POSTER_BACKGROUND_MARKER));
 
   let geminiFailure: GeminiImageFailure | null = null;
-  if (trimmedKey) {
+  if (effectiveSlots.length > 0) {
     const geminiResult = await generateGeminiImage(trimmedKey, parts, aspectRatio, fetchFn, {
       timeoutMs: options?.geminiTimeoutMs ?? GEMINI_IMAGE_TIMEOUT_MS,
       totalBudgetMs: options?.totalBudgetMs ?? GEMINI_IMAGE_TOTAL_BUDGET_MS,
@@ -1993,18 +2150,43 @@ export async function generateOmniImage(
       randomFn: options?.randomFn,
       onProgress: options?.onProgress,
       isEdit,
+      keySlots: effectiveSlots,
     });
     if (geminiResult.ok) {
       return geminiResult;
     }
     geminiFailure = geminiResult;
-    console.warn("[omni/image] Gemini image failed; trying fallback provider", {
-      isEdit,
-      status: geminiResult.status,
-      errorStatus: geminiResult.errorStatus,
-      freeTierZeroQuota: Boolean(geminiResult.freeTierZeroQuota),
-      attempts: geminiResult.attempts,
-    });
+    console.warn(
+      isPosterNoFallback
+        ? "[omni/image] Gemini image failed for poster (free fallbacks disabled)"
+        : "[omni/image] Gemini image failed; trying fallback provider",
+      {
+        isEdit,
+        posterMode: isPosterNoFallback,
+        status: geminiResult.status,
+        errorStatus: geminiResult.errorStatus,
+        freeTierZeroQuota: Boolean(geminiResult.freeTierZeroQuota),
+        keySlotsTried: geminiResult.keySlotsTried,
+        attempts: geminiResult.attempts,
+      }
+    );
+  }
+
+  // HARD GUARANTEE: Posters / text-heavy designs MUST NEVER fall back to
+  // Pollinations, Workers AI, Flux, or any free provider that renders garbled text.
+  if (isPosterNoFallback) {
+    return geminiFailure
+      ? { ...geminiFailure, posterFallbackDisabled: true }
+      : {
+          ok: false,
+          status: 503,
+          errorStatus: "POSTER_GEMINI_UNAVAILABLE",
+          rawText: "Gemini image generation is unavailable for poster background.",
+          retryAfterHeader: null,
+          quotaHit: false,
+          posterFallbackDisabled: true,
+          keySlotsTried: [],
+        };
   }
 
   const cleanPrompt = extractPromptTextFromParts(parts);

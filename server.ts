@@ -16,6 +16,7 @@ import {
   buildFriendlyImageFailureMessage,
   executeOmniImageRequest,
 } from "./functions/api/_shared/imageRoute.ts";
+import { getGeminiKeySlots } from "./functions/api/_shared/geminiKeyRotation.ts";
 import { handleGeminiVideoRequest } from "./functions/api/_shared/geminiVideo.ts";
 import {
   clearOmniSessionCookieHeader,
@@ -518,6 +519,7 @@ async function callPublicImageChain(
   options?: {
     onProgress?: (statusText: string) => void;
     isEdit?: boolean;
+    posterMode?: boolean;
   }
 ): Promise<
   | {
@@ -527,14 +529,18 @@ async function callPublicImageChain(
       model: string;
       fallbackUsed?: boolean;
       provider?: string;
+      keySlot?: number;
       width?: number;
       height?: number;
     }
-  | { ok: false; status: number; errorStatus: string; quotaHit?: boolean; retryAfterMs?: number; isEstimated?: boolean }
+  | { ok: false; status: number; errorStatus: string; quotaHit?: boolean; retryAfterMs?: number; isEstimated?: boolean; posterFallbackDisabled?: boolean }
 > {
+  const keySlots = getGeminiKeySlots(process.env);
   const result = await generateOmniImage(apiKey, parts, aspectRatio, {
     onProgress: options?.onProgress,
     isEdit: options?.isEdit,
+    posterMode: options?.posterMode,
+    keySlots,
     cloudflareAccountId: (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim() || undefined,
     cloudflareApiToken: (process.env.CLOUDFLARE_API_TOKEN || "").trim() || undefined,
     aiHordeApiKey: (process.env.AI_HORDE_API_KEY || "").trim() || undefined,
@@ -3190,9 +3196,10 @@ async function startServer() {
       return;
     }
 
+    const keySlots = getGeminiKeySlots(process.env);
     const result = await executeOmniImageRequest({
       userId: verifiedUser.sub,
-      apiKey: (process.env.GEMINI_API_KEY || "").trim(),
+      apiKey: keySlots[0]?.key || "",
       env: process.env,
       body: (req.body ?? {}) as Record<string, unknown>,
     });
@@ -3380,13 +3387,15 @@ async function startServer() {
 
   // --- Health Check Endpoint (Cloudflare Pages parity with functions/api/health.ts) ---
   app.get("/api/health", (_req, res) => {
-    const hasKey = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const geminiKeySlots = getGeminiKeySlots(process.env).length;
+    const hasKey = geminiKeySlots > 0;
     const hasCfRest = Boolean(
       process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim()
     );
     const imageHealth = buildImageHealthReport({
       hasGeminiKey: hasKey,
       hasWorkersAi: hasCfRest,
+      geminiKeySlotsConfigured: geminiKeySlots,
     });
     res.status(200).json({
       ok: true,
@@ -3394,6 +3403,8 @@ async function startServer() {
       time: Date.now(),
       checks: {
         chat: hasKey ? "configured" : "not-configured",
+        geminiKeyRotation: geminiKeySlots > 1 ? "configured" : hasKey ? "single-key" : "not-configured",
+        geminiKeySlotsConfigured: geminiKeySlots,
         ...imageHealth,
         models: [
           "gemini-flash-lite-latest",

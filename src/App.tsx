@@ -176,6 +176,11 @@ import {
   buildClientImageFailureMessage,
   requestImageWithAutoRetry,
 } from "./utils/imageRequestClient";
+import {
+  applyPosterTextOverlay,
+  extractPosterTextPlan,
+  renderPosterCanvas,
+} from "./utils/posterTextOverlay";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
 
@@ -2368,22 +2373,104 @@ export default function App() {
             cancelScheduledDelta();
             sawReceivedImage = true;
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
-            updateAssistantMessage(chatId, assistantId, (m) => ({
-              ...m,
-              statusText: undefined,
-              isRetryingImage: false,
-              retryImagePrompt: undefined,
-              retryKind: undefined,
-              content: "",
-              image: {
-                dataUrl: ev.dataUrl,
-                mimeType: ev.mimeType || "image/png",
-                prompt: ev.alt || text || "Omni image",
-                aspectRatio: ev.aspectRatio || (isImgIntentNow ? inferImageAspectRatio(text) : undefined),
-                edited: Boolean(ev.edited),
-                savedToLibrary: false,
-              },
-            }));
+            const posterPlan = !ev.edited ? extractPosterTextPlan(ev.alt || text) : null;
+            const applyPoster = (finalDataUrl: string, finalRatio?: string) => {
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                statusText: undefined,
+                isRetryingImage: false,
+                retryImagePrompt: undefined,
+                retryKind: undefined,
+                content: "",
+                image: {
+                  dataUrl: finalDataUrl,
+                  mimeType: ev.mimeType || "image/png",
+                  prompt: ev.alt || text || "Omni image",
+                  aspectRatio:
+                    finalRatio ||
+                    ev.aspectRatio ||
+                    (isImgIntentNow ? inferImageAspectRatio(text) : undefined),
+                  edited: Boolean(ev.edited),
+                  savedToLibrary: false,
+                },
+              }));
+            };
+            if (posterPlan) {
+              void applyPosterTextOverlay(ev.dataUrl, posterPlan)
+                .then((composited) => applyPoster(composited, "4:5"))
+                .catch(() => applyPoster(ev.dataUrl, ev.aspectRatio));
+            } else {
+              applyPoster(ev.dataUrl, ev.aspectRatio);
+            }
+          },
+          onPosterFallback: (ev) => {
+            cancelScheduledDelta();
+            sawReceivedImage = true;
+            replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
+            const posterPrompt = ev.prompt || text;
+            const posterPlan = extractPosterTextPlan(posterPrompt);
+            if (!posterPlan) {
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                statusText: undefined,
+                isRetryingImage: false,
+                content: buildClientImageFailureMessage(posterPrompt, false),
+                retryImagePrompt: posterPrompt,
+                retryKind: "image",
+                showNextStepLine: false,
+              }));
+              return;
+            }
+            void renderPosterCanvas(posterPlan, null)
+              .then((templateUrl) => {
+                if (!templateUrl) {
+                  updateAssistantMessage(chatId, assistantId, (m) => ({
+                    ...m,
+                    statusText: undefined,
+                    isRetryingImage: false,
+                    content: buildClientImageFailureMessage(posterPrompt, false),
+                    retryImagePrompt: posterPrompt,
+                    retryKind: "image",
+                    showNextStepLine: false,
+                  }));
+                  return;
+                }
+                addLibraryItem({
+                  id: `img-${assistantId}`,
+                  title: posterPrompt.slice(0, 60) || "Omni poster",
+                  type: "image",
+                  dataUrl: templateUrl,
+                  prompt: posterPrompt,
+                  createdAt: Date.now(),
+                });
+                updateAssistantMessage(chatId, assistantId, (m) => ({
+                  ...m,
+                  statusText: undefined,
+                  isRetryingImage: false,
+                  retryImagePrompt: undefined,
+                  retryKind: undefined,
+                  content: "",
+                  image: {
+                    dataUrl: templateUrl,
+                    mimeType: "image/png",
+                    prompt: posterPrompt,
+                    aspectRatio: "4:5",
+                    edited: false,
+                    savedToLibrary: true,
+                  },
+                }));
+              })
+              .catch(() => {
+                updateAssistantMessage(chatId, assistantId, (m) => ({
+                  ...m,
+                  statusText: undefined,
+                  isRetryingImage: false,
+                  content: buildClientImageFailureMessage(posterPrompt, false),
+                  retryImagePrompt: posterPrompt,
+                  retryKind: "image",
+                  showNextStepLine: false,
+                }));
+              });
           },
           onLoginRequired: (ev) => {
             cancelScheduledDelta();

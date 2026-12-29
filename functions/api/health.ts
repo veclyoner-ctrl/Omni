@@ -75,6 +75,7 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
   const imageHealth = buildImageHealthReport({
     hasGeminiKey: hasKey,
     hasWorkersAi: hasWorkersAI,
+    geminiKeySlotsConfigured: geminiKeySlots,
   });
 
   const payload = {

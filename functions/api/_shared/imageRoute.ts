@@ -15,6 +15,11 @@ import {
   isUnderspecifiedVisualRequest,
 } from "../../../src/utils/imageLimit.ts";
 import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher.ts";
+import {
+  extractPosterTextPlan,
+  POSTER_BACKGROUND_MARKER,
+} from "../../../src/utils/posterTextOverlay.ts";
+import { getGeminiKeySlots, type GeminiKeyEnv } from "./geminiKeyRotation.ts";
 
 export const MAX_SOURCE_IMAGE_BYTES = 8 * 1024 * 1024;
 export const ALLOWED_SOURCE_IMAGE_MIME_TYPES = new Set([
@@ -116,6 +121,7 @@ export interface ExecuteImageRequestBody {
   sourceImageDataUrl?: string | null;
   editMode?: string;
   idempotencyKey?: string;
+  posterMode?: boolean;
 }
 
 export interface ExecuteImageResponse {
@@ -164,12 +170,13 @@ export async function executeOmniImageRequest(
   params: {
     userId: string;
     apiKey: string;
-    env: OmniAllowanceEnv & {
-      AI?: WorkersAIBindingLike;
-      CLOUDFLARE_ACCOUNT_ID?: string;
-      CLOUDFLARE_API_TOKEN?: string;
-      AI_HORDE_API_KEY?: string;
-    };
+    env: OmniAllowanceEnv &
+      GeminiKeyEnv & {
+        AI?: WorkersAIBindingLike;
+        CLOUDFLARE_ACCOUNT_ID?: string;
+        CLOUDFLARE_API_TOKEN?: string;
+        AI_HORDE_API_KEY?: string;
+      };
     body: ExecuteImageRequestBody;
     ai?: WorkersAIBindingLike;
   },
@@ -222,7 +229,20 @@ export async function executeOmniImageRequest(
       ? body.aspectRatio
       : inferImageAspectRatio(cleanPrompt);
 
-  const trimmedKey = (apiKey || "").trim();
+  const keySlots = getGeminiKeySlots({
+    GEMINI_API_KEY: env?.GEMINI_API_KEY || apiKey,
+    GEMINI_API_KEY_1: env?.GEMINI_API_KEY_1,
+    GEMINI_API_KEY_2: env?.GEMINI_API_KEY_2,
+    GEMINI_API_KEY_3: env?.GEMINI_API_KEY_3,
+    GEMINI_API_KEY_4: env?.GEMINI_API_KEY_4,
+  });
+  const trimmedKey = keySlots[0]?.key || (apiKey || "").trim();
+  const posterPlan = !isEdit ? extractPosterTextPlan(cleanPrompt) : null;
+  const isPosterMode =
+    !isEdit &&
+    (Boolean(body.posterMode) ||
+      cleanPrompt.includes(POSTER_BACKGROUND_MARKER) ||
+      posterPlan !== null);
   const aiBinding = params.ai ?? env?.AI;
   const cloudflareAccountId = (env?.CLOUDFLARE_ACCOUNT_ID || "").trim();
   const cloudflareApiToken = (env?.CLOUDFLARE_API_TOKEN || "").trim();
@@ -230,6 +250,7 @@ export async function executeOmniImageRequest(
   const hasWorkersAi = Boolean(aiBinding || (cloudflareAccountId && cloudflareApiToken));
   if (
     isEdit &&
+    keySlots.length === 0 &&
     !trimmedKey &&
     !hasWorkersAi &&
     deps.enablePublicImg2ImgFallback === false
@@ -300,7 +321,9 @@ export async function executeOmniImageRequest(
 
     try {
       let rawPromptForModel = cleanPrompt;
-      if (editMode === "background") {
+      if (isPosterMode && posterPlan && !cleanPrompt.includes(POSTER_BACKGROUND_MARKER)) {
+        rawPromptForModel = posterPlan.backgroundPrompt;
+      } else if (editMode === "background") {
         rawPromptForModel = `Keep the person/subject exact identity, face, hair, and pose intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
       } else if (editMode === "outfit") {
         rawPromptForModel = `Keep the person face, expression, identity, pose, and background consistent, and change the outfit to: ${cleanPrompt}`;
@@ -311,6 +334,7 @@ export async function executeOmniImageRequest(
       const enrichedPrompt = buildEnrichedImagePrompt(rawPromptForModel, {
         aspectRatio: safeAspectRatio,
         isEdit,
+        isPoster: isPosterMode || undefined,
         forFallbackProvider: false,
       });
 
@@ -337,6 +361,8 @@ export async function executeOmniImageRequest(
           backoffMs: deps.backoffMs,
           isEdit,
           editMode,
+          posterMode: isPosterMode,
+          keySlots,
           ai: aiBinding,
           cloudflareAccountId: cloudflareAccountId || undefined,
           cloudflareApiToken: cloudflareApiToken || undefined,
@@ -360,6 +386,9 @@ export async function executeOmniImageRequest(
             model: generated.model,
             fallbackUsed: Boolean(generated.fallbackUsed),
             provider: generated.provider || "gemini",
+            ...(typeof generated.keySlot === "number" ? { keySlot: generated.keySlot } : {}),
+            keySlotsConfigured: keySlots.length,
+            posterMode: isPosterMode,
           },
         };
         if (cacheKey) {
@@ -381,7 +410,16 @@ export async function executeOmniImageRequest(
         status: failureStatus,
         body: {
           error: buildFriendlyImageFailureMessage(cleanPrompt, isEdit),
-          code: generated.quotaHit ? "UPSTREAM_RATE_LIMIT" : "IMAGE_GENERATION_FAILED",
+          code: generated.posterFallbackDisabled
+            ? "POSTER_GEMINI_UNAVAILABLE"
+            : generated.quotaHit
+            ? "UPSTREAM_RATE_LIMIT"
+            : "IMAGE_GENERATION_FAILED",
+          provider: "gemini",
+          posterMode: isPosterMode,
+          posterFallbackDisabled: Boolean(generated.posterFallbackDisabled),
+          ...(Array.isArray(generated.keySlotsTried) ? { keySlotsTried: generated.keySlotsTried } : {}),
+          keySlotsConfigured: keySlots.length,
           retryable: true,
           creditDeducted: 0,
         },

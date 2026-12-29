@@ -3,9 +3,17 @@ import assert from "node:assert/strict";
 import {
   createGeminiRotatingFetch,
   getGeminiKeySlots,
+  INTERNAL_SKIP_KEY_ROTATION_HEADER,
   nextGeminiQuotaReset,
   resetGeminiKeyCooldownsForTest,
 } from "../../functions/api/_shared/geminiKeyRotation.ts";
+import {
+  generateGeminiImage,
+  generateOmniImage,
+} from "../../functions/api/_shared/geminiImage.ts";
+import { executeOmniImageRequest } from "../../functions/api/_shared/imageRoute.ts";
+import { onRequestGet as healthGet } from "../../functions/api/health.ts";
+import { POSTER_BACKGROUND_MARKER } from "./posterTextOverlay.ts";
 
 const ENV = {
   GEMINI_API_KEY: "slot-one-key",
@@ -68,6 +76,191 @@ describe("backend Gemini API key rotation", () => {
     assert.equal(calls, 1);
     await rotating("https://example.com/api", {});
     assert.equal(calls, 2);
+  });
+
+  it("skips middleware double-rotation when explicit image rotation header is present", async () => {
+    let calls = 0;
+    let sawInternalHeader = false;
+    const rotating = createGeminiRotatingFetch(ENV, async (_input: any, init?: any) => {
+      calls++;
+      const headers = new Headers(init?.headers);
+      sawInternalHeader = headers.has(INTERNAL_SKIP_KEY_ROTATION_HEADER);
+      return new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 429 });
+    });
+    const res = await rotating(GEMINI_URL, {
+      method: "POST",
+      headers: {
+        "x-goog-api-key": "slot-two-key",
+        [INTERNAL_SKIP_KEY_ROTATION_HEADER]: "explicit",
+      },
+      body: "{}",
+    });
+    assert.equal(res.status, 429);
+    assert.equal(calls, 1);
+    assert.equal(sawInternalHeader, false);
+  });
+
+  it("rotates across all 4 Gemini key slots in generateGeminiImage on 429/403/billing and reports keySlot", async () => {
+    const slots = getGeminiKeySlots(ENV);
+    const seenKeys: string[] = [];
+    const fetchFn: typeof fetch = async (_input, init) => {
+      const key = new Headers(init?.headers).get("x-goog-api-key") || "";
+      seenKeys.push(key);
+      if (key === "slot-one-key") {
+        return new Response(
+          JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED", message: "limit: 0 on Free Tier" } }),
+          { status: 429 },
+        );
+      }
+      if (key === "slot-two-key") {
+        return new Response(
+          JSON.stringify({ error: { status: "PERMISSION_DENIED", message: "billing disabled" } }),
+          { status: 403 },
+        );
+      }
+      if (key === "slot-three-key") {
+        return new Response(
+          JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED", message: "quota exceeded" } }),
+          { status: 429 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ output_image: { data: "aGVsbG8=", mime_type: "image/png" } }),
+        { status: 200 },
+      );
+    };
+
+    const result = await generateGeminiImage(
+      "",
+      [{ text: "Create a poster background" }],
+      "4:5",
+      fetchFn,
+      { keySlots: slots, backoffMs: 0 },
+    );
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.keySlot, 4);
+    assert.deepEqual(seenKeys, [
+      "slot-one-key",
+      "slot-two-key",
+      "slot-three-key",
+      "slot-four-key",
+    ]);
+  });
+
+  it("NEVER calls Pollinations, Workers AI, Flux, or AI Horde when poster mode fails across all Gemini keys", async () => {
+    const slots = getGeminiKeySlots(ENV);
+    const seenUrls: string[] = [];
+    let workersCalled = false;
+
+    const result = await generateOmniImage(
+      "",
+      [{ text: `deep navy background ${POSTER_BACKGROUND_MARKER}` }],
+      "4:5",
+      {
+        posterMode: true,
+        keySlots: slots,
+        backoffMs: 0,
+        ai: {
+          async run() {
+            workersCalled = true;
+            throw new Error("Workers AI must NEVER be called for posters");
+          },
+        },
+        fetchFn: (async (input) => {
+          const url = String(input);
+          seenUrls.push(url);
+          return new Response(
+            JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED", message: "quota exceeded" } }),
+            { status: 429 },
+          );
+        }) as typeof fetch,
+      },
+    );
+
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.posterFallbackDisabled, true);
+    assert.equal(workersCalled, false);
+    assert.ok(seenUrls.every((u) => u.includes("generativelanguage.googleapis.com")));
+    assert.ok(!seenUrls.some((u) => u.includes("pollinations")));
+    assert.ok(!seenUrls.some((u) => u.includes("aihorde")));
+    assert.ok(!seenUrls.some((u) => u.includes("cloudflare")));
+  });
+
+  it("executeOmniImageRequest rotates all 4 keys and returns keySlot metadata + blocks free poster fallback", async () => {
+    const seenKeys: string[] = [];
+    const seenHosts: string[] = [];
+    const refPrompt =
+      "Brand: THE INSPIRE BUSINESS & ACADEMY. " +
+      "Tagline: Learn Today, Design Tomorrow, Be Professional. " +
+      "Headline: GRAPHIC DESIGNING. " +
+      "Ribbon: COMPLETE COURSE. " +
+      "Sub: Learn Creative Skills for Better Future. " +
+      "Checklist: Learn from Basic to Advanced / Work on Real Projects / 100% Practical Training / Certificate Provided. " +
+      "TOOLS YOU WILL LEARN: Adobe Photoshop, Illustrator (Ai), Gemini — show Ps and Ai chips plus Gemini. " +
+      "DURATION: 02 MONTHS. Join Now. CONTACT: 03093534289. ADDRESS: Near NGS School, Mehrabad, Sadiqabad.";
+
+    const respOk = await executeOmniImageRequest(
+      {
+        userId: "user-poster-1",
+        apiKey: "",
+        env: { ...ENV },
+        body: { prompt: refPrompt, aspectRatio: "4:5", idempotencyKey: "poster-rot-1" },
+      },
+      {
+        backoffMs: 0,
+        sleepFn: async () => {},
+        reserveAllowance: async () => ({
+          ok: true,
+          reservation: {
+            userId: "user-poster-1",
+            pool: "images",
+            idempotencyKey: "poster-rot-1",
+            remaining: 4,
+            limit: 5,
+            nextRefillAt: Date.now() + 86_400_000,
+          },
+        }),
+        refundAllowance: async () => true,
+        fetchFn: (async (input, init) => {
+          seenHosts.push(new URL(String(input)).hostname);
+          const key = new Headers(init?.headers).get("x-goog-api-key") || "";
+          seenKeys.push(key);
+          const bodyStr = String(init?.body || "");
+          assert.match(bodyStr, new RegExp(POSTER_BACKGROUND_MARKER));
+          assert.doesNotMatch(bodyStr, /03093534289/);
+          if (key === "slot-one-key") {
+            return new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 429 });
+          }
+          return new Response(
+            JSON.stringify({ output_image: { data: "aGVsbG8=", mime_type: "image/png" } }),
+            { status: 200 },
+          );
+        }) as typeof fetch,
+      },
+    );
+
+    assert.equal(respOk.status, 200);
+    assert.equal(respOk.body.provider, "gemini");
+    assert.equal(respOk.body.keySlot, 2);
+    assert.equal(respOk.body.keySlotsConfigured, 4);
+    assert.equal(respOk.body.posterMode, true);
+    assert.deepEqual(seenKeys, ["slot-one-key", "slot-two-key"]);
+    assert.ok(seenHosts.every((h) => h === "generativelanguage.googleapis.com"));
+  });
+
+  it("reports imageKeySlotsConfigured, imageKeyRotation, and posterFallback: none in /api/health", async () => {
+    const resp = await healthGet({
+      request: new Request("https://omni-98f.pages.dev/api/health"),
+      env: { ...ENV, GOOGLE_CLIENT_ID: "c" },
+    });
+    const data = (await resp.json()) as { checks: Record<string, unknown> };
+    assert.equal(data.checks.geminiKeySlotsConfigured, 4);
+    assert.equal(data.checks.imageKeySlotsConfigured, 4);
+    assert.equal(data.checks.imageKeyRotation, "configured");
+    assert.equal(data.checks.posterFallback, "none");
   });
 
   it("daily reset is the next midnight in America/Los_Angeles", () => {

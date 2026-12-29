@@ -6,10 +6,15 @@ import {
 } from "./_shared/imageRoute.ts";
 
 import { type WorkersAIBindingLike } from "./_shared/geminiImage.ts";
+import { getGeminiKeySlots, type GeminiKeyEnv } from "./_shared/geminiKeyRotation.ts";
 
-interface Env extends OmniGoogleAuthEnv {
+interface Env extends OmniGoogleAuthEnv, GeminiKeyEnv {
   AI?: WorkersAIBindingLike;
   GEMINI_API_KEY?: string;
+  GEMINI_API_KEY_1?: string;
+  GEMINI_API_KEY_2?: string;
+  GEMINI_API_KEY_3?: string;
+  GEMINI_API_KEY_4?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   CLOUDFLARE_API_TOKEN?: string;
   AI_HORDE_API_KEY?: string;
@@ -83,9 +88,10 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
     return jsonResponse({ error: "Invalid request body.", creditDeducted: 0 }, 400, request);
   }
 
+  const keySlots = getGeminiKeySlots(env || {});
   const result = await executeOmniImageRequest({
     userId,
-    apiKey: env?.GEMINI_API_KEY?.trim() || "",
+    apiKey: keySlots[0]?.key || "",
     env,
     ai: env?.AI,
     body,

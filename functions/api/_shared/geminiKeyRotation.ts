@@ -118,11 +118,55 @@ export function isGeminiQuotaError(status: number, bodyText: string): boolean {
 }
 
 export function isGeminiKeyError(status: number, bodyText: string): boolean {
+  if (status === 401) return true;
+  if (status === 403) {
+    return (
+      /API_KEY_INVALID|api key not valid|api_key|PERMISSION_DENIED|billing|BILLING_DISABLED|CONSUMER_SUSPENDED|API_KEY_SERVICE_BLOCKED|forbidden/i.test(
+        bodyText,
+      ) || bodyText.trim().length === 0
+    );
+  }
   return (
-    (status === 400 || status === 401 || status === 403) &&
-    /API_KEY_INVALID|api key not valid|api_key|PERMISSION_DENIED/i.test(bodyText)
+    status === 400 &&
+    /API_KEY_INVALID|api key not valid|api_key/i.test(bodyText)
   );
 }
+
+export function isGeminiBillingOrPermissionError(status: number, bodyText: string): boolean {
+  return (
+    status === 403 ||
+    status === 401 ||
+    /billing|BILLING_DISABLED|CONSUMER_SUSPENDED|API_KEY_SERVICE_BLOCKED|PERMISSION_DENIED|API_KEY_INVALID|api key not valid/i.test(
+      bodyText,
+    )
+  );
+}
+
+export function orderGeminiKeySlots(
+  slots: GeminiKeySlot[],
+  now: number = Date.now(),
+): GeminiKeySlot[] {
+  return orderedSlots(slots, now);
+}
+
+export function clearGeminiSlotCooldown(slot: number): void {
+  cooldownUntil.delete(slot);
+}
+
+export function recordGeminiSlotCooldown(
+  slot: number,
+  status: number,
+  bodyText: string,
+  retryAfterHeader: string | null = null,
+  now: Date = new Date(),
+): void {
+  const headers = new Headers();
+  if (retryAfterHeader) headers.set('retry-after', retryAfterHeader);
+  const wait = cooldownMs(status, bodyText, headers, now);
+  cooldownUntil.set(slot, now.getTime() + wait);
+}
+
+export const INTERNAL_SKIP_KEY_ROTATION_HEADER = 'x-omni-key-rotation';
 
 function shouldRotate(status: number, bodyText: string, url: URL): boolean {
   if (isGeminiQuotaError(status, bodyText)) return true;
@@ -171,6 +215,14 @@ export function createGeminiRotatingFetch(env: GeminiKeyEnv, baseFetch: FetchLik
     }
     if (url.hostname !== 'generativelanguage.googleapis.com') {
       return baseFetch(input, init);
+    }
+
+    // If caller manages rotation explicitly (e.g. generateGeminiImage), skip
+    // middleware rotation so we never double-rotate or clobber keySlot tracking.
+    const incomingHeaders = new Headers(init?.headers || input?.headers || undefined);
+    if (incomingHeaders.has(INTERNAL_SKIP_KEY_ROTATION_HEADER)) {
+      incomingHeaders.delete(INTERNAL_SKIP_KEY_ROTATION_HEADER);
+      return baseFetch(input, { ...(init || {}), headers: incomingHeaders });
     }
 
     const method = (init?.method || input?.method || 'GET').toUpperCase();
