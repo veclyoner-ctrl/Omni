@@ -1,4 +1,5 @@
 import { reencodeDataUrlTighter } from "./imageUpload.ts";
+import { applyPosterTextOverlay, extractPosterTextPlan } from "./posterTextOverlay.ts";
 
 export interface ImageClientRequestParams {
   prompt: string;
@@ -95,6 +96,8 @@ export async function requestImageWithAutoRetry(
     refreshSessionFn,
     reencodeFn = reencodeDataUrlTighter,
   } = params;
+  const posterPlan = !editMode && !params.sourceImageDataUrl ? extractPosterTextPlan(prompt) : null;
+  const effectivePrompt = posterPlan ? posterPlan.backgroundPrompt : prompt;
 
   const idempotencyKey =
     params.idempotencyKey ||
@@ -152,7 +155,7 @@ export async function requestImageWithAutoRetry(
         headers,
         signal: attemptController.signal,
         body: JSON.stringify({
-          prompt: prompt.trim(),
+          prompt: effectivePrompt.trim(),
           aspectRatio,
           sourceImageDataUrl: currentSourceDataUrl,
           editMode,
@@ -208,7 +211,7 @@ export async function requestImageWithAutoRetry(
       if (resp.ok && typeof data.dataUrl === "string" && data.dataUrl) {
         return {
           ok: true,
-          dataUrl: data.dataUrl,
+          dataUrl: posterPlan ? await applyPosterTextOverlay(data.dataUrl, posterPlan.lines).catch(() => data.dataUrl) : data.dataUrl,
           mimeType: typeof data.mimeType === "string" ? data.mimeType : "image/png",
           prompt: String(data.prompt || prompt.trim()),
           aspectRatio: String(data.aspectRatio || aspectRatio),

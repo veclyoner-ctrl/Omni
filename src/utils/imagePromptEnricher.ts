@@ -80,6 +80,8 @@ export function buildEnrichedImagePrompt(
 ): string {
   const clean = (rawPrompt || "").replace(/\s+/g, " ").trim();
   if (!clean) return "";
+  const posterBackgroundOnly = clean.includes("POSTER_BACKGROUND_ONLY_NO_TEXT");
+  const banClause = posterBackgroundOnly ? "BACKGROUND ONLY: absolutely no text, no letters, no words, no numbers, no typography, no signage, no watermark; leave the lower half clean and uncluttered for exact typography overlaid afterwards." : PHOTOREALISTIC_BAN_CLAUSE;
 
   const nonPhotoRequested = hasExplicitNonPhotoStyle(clean);
   const poster = options.isPoster ?? isPosterRequest(clean);
@@ -101,7 +103,7 @@ export function buildEnrichedImagePrompt(
       `Edit the attached photo accurately and photorealistically according to the user's request. ` +
       `Preserve the person's exact face, facial features, identity, expression, hair, skin tone, and pose unless explicitly asked to change them. ` +
       `Deliver award-winning 35mm DSLR photo quality with ultra-detailed realistic textures, natural lighting, sharp focus, balanced depth of field, and rich color grading. ` +
-      `${PHOTOREALISTIC_BAN_CLAUSE} User request: ${clean}`
+      `${banClause} User request: ${clean}`
     );
   }
 
@@ -144,6 +146,6 @@ export function buildEnrichedImagePrompt(
 
   return (
     `${lead}. Photorealistic, ultra-detailed DSLR photo quality, natural cinematic lighting, natural daylight, sharp focus on subject, authentic realistic textures, shallow-to-balanced depth of field, and rich editorial color grading. ` +
-    `${posterSpecFull}${natureSpecFull}${PHOTOREALISTIC_BAN_CLAUSE} User request: ${clean}`
+    `${posterSpecFull}${natureSpecFull}${banClause} User request: ${clean}`
   );
 }
