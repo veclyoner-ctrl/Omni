@@ -211,7 +211,7 @@ export async function requestImageWithAutoRetry(
       if (resp.ok && typeof data.dataUrl === "string" && data.dataUrl) {
         return {
           ok: true,
-          dataUrl: posterPlan ? await applyPosterTextOverlay(data.dataUrl, posterPlan.lines).catch(() => data.dataUrl) : data.dataUrl,
+          dataUrl: posterPlan ? await applyPosterTextOverlay(String(data.dataUrl), posterPlan.lines).catch(() => String(data.dataUrl)) : String(data.dataUrl),
           mimeType: typeof data.mimeType === "string" ? data.mimeType : "image/png",
           prompt: String(data.prompt || prompt.trim()),
           aspectRatio: String(data.aspectRatio || aspectRatio),
