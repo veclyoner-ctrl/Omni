@@ -55,8 +55,8 @@ test("detectOmniIntent - normal chat & educational queries", () => {
   assert.strictEqual(r4.kind, "chat");
 });
 
-test("detectOmniIntent - underspecified visual requests ask for details instead of generating", () => {
-  for (const vague of [
+test("detectOmniIntent - direct visual requests immediately route to image across EN, Roman Urdu, and Urdu", () => {
+  for (const directPrompt of [
     "Acha ma ik poster design karwana Chahta ho",
     "ma aik poster design karwana chahta hoon",
     "poster design chahiye",
@@ -66,15 +66,15 @@ test("detectOmniIntent - underspecified visual requests ask for details instead 
     "mujhe image chahiye",
     "thumbnail bana do",
     "logo chahiye",
+    "logo bana do",
+    "banner chahiye",
+    "tasveer banao",
     "make a poster",
     "create an image for me",
     "I need a thumbnail",
-  ]) {
-    const res = detectOmniIntent(vague);
-    assert.strictEqual(res.kind, "clarify_visual", `Expected clarify_visual for: ${vague}`);
-  }
-
-  for (const specific of [
+    "پوسٹر بنا دو",
+    "تصویر چاہیے",
+    "لوگو بنا دیں",
     "school admission poster design karwana hai, blue color",
     "I want a poster of a blue robot designed",
     "Make a poster of a blue robot drinking tea",
@@ -82,7 +82,22 @@ test("detectOmniIntent - underspecified visual requests ask for details instead 
     "mje thumbnail chahiye biology ki video ke liye",
     "logo for a coffee shop called Moon",
   ]) {
-    const res = detectOmniIntent(specific);
-    assert.strictEqual(res.kind, "image", `Expected image for: ${specific}`);
+    const res = detectOmniIntent(directPrompt);
+    assert.strictEqual(res.kind, "image", `Expected immediate image intent for: ${directPrompt}`);
   }
+
+  const logoRes = detectOmniIntent("logo bana do for Moon Cafe");
+  assert.strictEqual(logoRes.kind, "image");
+  assert.strictEqual(logoRes.mediaType, "logo");
+  assert.strictEqual(logoRes.aspectRatio, "1:1");
+
+  const bannerRes = detectOmniIntent("banner chahiye gaming channel ke liye");
+  assert.strictEqual(bannerRes.kind, "image");
+  assert.strictEqual(bannerRes.mediaType, "banner");
+  assert.strictEqual(bannerRes.aspectRatio, "16:9");
+
+  const posterRes = detectOmniIntent("poster banao Eid sale");
+  assert.strictEqual(posterRes.kind, "image");
+  assert.strictEqual(posterRes.mediaType, "poster");
+  assert.strictEqual(posterRes.aspectRatio, "3:4");
 });

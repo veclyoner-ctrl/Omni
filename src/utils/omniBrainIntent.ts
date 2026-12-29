@@ -1,17 +1,13 @@
 import type { WebsiteCategoryId } from "../types";
 import { inferCategoryFromPrompt } from "./websiteBuilder";
 import {
-  detectVisualArtifactKind,
   isImageCreateIntent,
   isMediaNegationOrExplainOnly,
   isSpecificNatureScenePrompt,
-  isUnderspecifiedVisualRequest,
-  type VisualArtifactKind,
 } from "./imageLimit";
 
 export type OmniIntent =
-  | { kind: "image"; cleanPrompt: string; mediaType?: "poster" | "banner" | "image"; aspectRatio?: string }
-  | { kind: "clarify_visual"; cleanPrompt: string; mediaType?: VisualArtifactKind }
+  | { kind: "image"; cleanPrompt: string; mediaType?: "poster" | "banner" | "logo" | "image"; aspectRatio?: string }
   | { kind: "website"; category?: WebsiteCategoryId }
   | { kind: "income"; category: "income" }
   | { kind: "unclear" }
@@ -35,13 +31,6 @@ export function detectOmniIntent(input: string, hasImageAttachment = false): Omn
   if (hasImageAttachment && /\b(edit|change|remove|replace|add|fix|enhance|background)\b/i.test(prompt)) {
     return { kind: "image", cleanPrompt: prompt, mediaType: "image", aspectRatio: aspect };
   }
-  if (!hasImageAttachment && isUnderspecifiedVisualRequest(prompt, false)) {
-    return {
-      kind: "clarify_visual",
-      cleanPrompt: prompt,
-      mediaType: detectVisualArtifactKind(prompt) || undefined,
-    };
-  }
   if (isSpecificNatureScenePrompt(prompt)) {
     return {
       kind: "image",
@@ -54,13 +43,18 @@ export function detectOmniIntent(input: string, hasImageAttachment = false): Omn
     (IMAGE_OBJECT.test(prompt) && (IMAGE_ACTION.test(prompt) || hasImageAttachment)) ||
     (!hasImageAttachment && isImageCreateIntent(prompt))
   ) {
-    const mediaType = /\b(poster|flyer)\b|پوسٹر/i.test(prompt)
-      ? "poster"
-      : /\b(banner|thumbnail)\b|بینر|تھمب\s*نیل|تھمبنیل/i.test(prompt)
-      ? "banner"
-      : "image";
+    const mediaType: "poster" | "banner" | "logo" | "image" =
+      /\b(logo|monogram|emblem|brand\s*mark)\b|لوگو/i.test(prompt)
+        ? "logo"
+        : /\b(banner|thumbnail)\b|بینر|تھمب\s*نیل|تھمبنیل/i.test(prompt)
+        ? "banner"
+        : /\b(poster|flyer|brochure)\b|پوسٹر|فلائر/i.test(prompt)
+        ? "poster"
+        : "image";
     const defaultRatio =
-      /\bthumbnail\b|تھمب\s*نیل|تھمبنیل/i.test(prompt)
+      mediaType === "logo"
+        ? "1:1"
+        : mediaType === "banner"
         ? "16:9"
         : mediaType === "poster"
         ? "3:4"

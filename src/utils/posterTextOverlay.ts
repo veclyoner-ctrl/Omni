@@ -2383,9 +2383,11 @@ export function renderDeterministicPosterSvg(plan: PosterTextPlan): string {
           `<text x="540" y="${Math.round(textY + idx * 96)}" text-anchor="middle" fill="#111827" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="84">${escapeXml(ln)}</text>`
       )
       .join("\n  ");
+    const subjectSvg = buildSubjectVectorSvg(plan.backgroundPrompt || head, Math.round(w / 2), pos === "top" ? 780 : Math.round(h / 2), 1.35);
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
   <rect width="${w}" height="${h}" fill="#FFFFFF"/>
+  ${subjectSvg}
   ${textNodes}
 </svg>`;
   }
@@ -2507,6 +2509,438 @@ export function renderDeterministicPosterSvg(plan: PosterTextPlan): string {
 export function buildDeterministicPosterDataUrl(plan: PosterTextPlan): string {
   const svg = renderDeterministicPosterSvg(plan);
   return `data:image/svg+xml;base64,${utf8ToBase64(svg)}`;
+}
+
+export type UniversalDesignKind =
+  | "poster"
+  | "banner"
+  | "thumbnail"
+  | "flyer"
+  | "logo"
+  | "image";
+
+export interface UniversalDesignOptions {
+  prompt: string;
+  mediaType?: UniversalDesignKind;
+  aspectRatio?: string;
+  width?: number;
+  height?: number;
+  sizePreset?: string;
+  seed?: number;
+}
+
+export interface ResolvedUniversalDimensions {
+  kind: UniversalDesignKind;
+  aspectRatio: string;
+  width: number;
+  height: number;
+}
+
+function detectUniversalDesignKind(prompt: string, explicitKind?: UniversalDesignKind): UniversalDesignKind {
+  if (explicitKind) return explicitKind;
+  const raw = (prompt || "").trim();
+  const hasNoLogo =
+    /\b(no\s+logos?|without\s+logos?|bina\s+logos?|baghair\s+logos?|logos?\s+nahi)\b|بغیر\s*لوگو|لوگو\s*نہیں/i.test(
+      raw
+    );
+  if (/\b(banners?|youtube\s*cover|header)\b|بینر/i.test(raw)) return "banner";
+  if (/\b(thumbnails?)\b|تھمب\s*نیل|تھمبنیل/i.test(raw)) return "thumbnail";
+  if (/\b(posters?)\b|پوسٹر/i.test(raw)) return "poster";
+  if (/\b(flyers?|brochures?)\b|فلائر/i.test(raw)) return "flyer";
+  if (!hasNoLogo && (/\b(logos?|monograms?|emblems?|brand\s*marks?)\b|لوگو/i.test(raw))) {
+    return "logo";
+  }
+  return "image";
+}
+
+export function resolveUniversalDesignDimensions(options: UniversalDesignOptions): ResolvedUniversalDimensions {
+  const kind = detectUniversalDesignKind(options.prompt, options.mediaType);
+  const explicitRatioMatch = (options.prompt || "").toLowerCase().match(/\b(21|16|9|4|3|5|2|1)\s*[:x×/]\s*(9|16|4|3|5|2|1)\b/);
+  let ratio = (options.aspectRatio || "").trim();
+  if (!ratio) {
+    if (explicitRatioMatch) {
+      ratio = `${explicitRatioMatch[1]}:${explicitRatioMatch[2]}`;
+    } else if (options.sizePreset === "poster_4_5") {
+      ratio = "4:5";
+    } else if (kind === "logo") {
+      ratio = "1:1";
+    } else if (kind === "banner" || kind === "thumbnail") {
+      ratio = "16:9";
+    } else if (kind === "poster" || kind === "flyer") {
+      ratio = "3:4";
+    } else {
+      ratio = "1:1";
+    }
+  }
+
+  let width = 1080;
+  let height = 1080;
+  switch (ratio) {
+    case "16:9":
+      width = 1600;
+      height = 900;
+      break;
+    case "21:9":
+      width = 1680;
+      height = 720;
+      break;
+    case "9:16":
+      width = 1080;
+      height = 1920;
+      break;
+    case "4:5":
+      width = 1080;
+      height = 1350;
+      break;
+    case "3:4":
+      width = 1080;
+      height = 1440;
+      break;
+    case "4:3":
+      width = 1200;
+      height = 900;
+      break;
+    case "3:2":
+      width = 1350;
+      height = 900;
+      break;
+    case "2:3":
+      width = 1000;
+      height = 1500;
+      break;
+    case "5:4":
+      width = 1250;
+      height = 1000;
+      break;
+    case "1:1":
+    default:
+      width = 1080;
+      height = 1080;
+      break;
+  }
+
+  if (typeof options.width === "number" && Number.isFinite(options.width) && options.width >= 320) {
+    width = Math.min(2048, Math.round(options.width));
+  }
+  if (typeof options.height === "number" && Number.isFinite(options.height) && options.height >= 320) {
+    height = Math.min(2048, Math.round(options.height));
+  }
+
+  return { kind, aspectRatio: ratio, width, height };
+}
+
+function resolveUniversalAccentColor(prompt: string, fallback = "#DC2626"): string {
+  const lower = (prompt || "").toLowerCase();
+  if (/\b(red|lal|crimson|scarlet)\b|سرخ|لال/i.test(lower)) return "#DC2626";
+  if (/\b(green|sabz|emerald)\b|سبز/i.test(lower)) return "#16A34A";
+  if (/\b(blue|neela|navy)\b|نیلا/i.test(lower)) return "#2563EB";
+  if (/\b(gold|yellow|peela|amber)\b|سنہری|پیلا/i.test(lower)) return "#D97706";
+  if (/\b(purple|violet)\b/i.test(lower)) return "#7C3AED";
+  if (/\b(pink|gulabi|rose)\b/i.test(lower)) return "#DB2777";
+  if (/\b(orange|narangi)\b/i.test(lower)) return "#EA580C";
+  return fallback;
+}
+
+function buildSubjectVectorSvg(
+  prompt: string,
+  cx: number,
+  cy: number,
+  scale = 1
+): string {
+  const lower = (prompt || "").toLowerCase();
+  const hasExcludedMountain =
+    /\b(?:no|without|bina|baghair)\s+(?:any\s+)?(?:mountain|mountains|pahad|pahar|hills?|valley|wadi)\b|\bkoi\s+(?:mountain|mountains|pahad|pahar)\s+(?:nahi|nhi|nahin)\b/i.test(
+      lower
+    );
+
+  // Bicycle / Cycle (e.g. red cycle "lal cycle" / "red bicycle")
+  if (
+    /\b(cycle|bicycle|bike)\b|سائیکل/i.test(lower) &&
+    !/\b(?:no|without|bina|baghair)\s+(?:cycle|bicycle|bike)\b|\bkoi\s+(?:cycle|bicycle|bike)\s+(?:nahi|nhi)\b/i.test(lower)
+  ) {
+    const frameColor = resolveUniversalAccentColor(prompt, "#DC2626");
+    return `<g transform="translate(${cx},${cy}) scale(${scale})">
+      <ellipse cx="0" cy="112" rx="180" ry="16" fill="rgba(17,24,39,0.08)"/>
+      <circle cx="-112" cy="48" r="64" fill="none" stroke="#111827" stroke-width="14"/>
+      <circle cx="-112" cy="48" r="10" fill="#111827"/>
+      <circle cx="112" cy="48" r="64" fill="none" stroke="#111827" stroke-width="14"/>
+      <circle cx="112" cy="48" r="10" fill="#111827"/>
+      <g stroke="#9CA3AF" stroke-width="2.5">
+        <line x1="-112" y1="-12" x2="-112" y2="108"/><line x1="-172" y1="48" x2="-52" y2="48"/>
+        <line x1="-154" y1="6" x2="-70" y2="90"/><line x1="-154" y1="90" x2="-70" y2="6"/>
+        <line x1="112" y1="-12" x2="112" y2="108"/><line x1="52" y1="48" x2="172" y2="48"/>
+        <line x1="70" y1="6" x2="154" y2="90"/><line x1="70" y1="90" x2="154" y2="6"/>
+      </g>
+      <path d="M-112,48 L-28,-46 L82,-46 L-8,48 Z M-28,-46 L-8,48 M112,48 L72,-78 L108,-82" fill="none" stroke="${frameColor}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-46,-64 L-12,-64" stroke="#111827" stroke-width="14" stroke-linecap="round"/>
+      <line x1="-28" y1="-46" x2="-30" y2="-64" stroke="#374151" stroke-width="8" stroke-linecap="round"/>
+      <path d="M98,-82 C122,-82 126,-64 106,-60" fill="none" stroke="#111827" stroke-width="9" stroke-linecap="round"/>
+      <circle cx="-8" cy="48" r="16" fill="#374151" stroke="${frameColor}" stroke-width="4"/>
+    </g>`;
+  }
+
+  // Coffee / Tea / Cafe cup
+  if (/\b(coffee|cafe|espresso|latte|chai|tea)\b|کافی|چائے/i.test(lower)) {
+    const accent = resolveUniversalAccentColor(prompt, "#B45309");
+    return `<g transform="translate(${cx},${cy}) scale(${scale})">
+      <ellipse cx="0" cy="84" rx="110" ry="18" fill="#E5E7EB"/>
+      <path d="M-74,-28 L74,-28 L58,64 C52,80 -52,80 -58,64 Z" fill="${accent}"/>
+      <path d="M70,-12 C104,-12 104,38 64,42" fill="none" stroke="${accent}" stroke-width="14" stroke-linecap="round"/>
+      <ellipse cx="0" cy="-28" rx="74" ry="16" fill="#78350F"/>
+      <ellipse cx="0" cy="-28" rx="60" ry="10" fill="#D97706"/>
+      <path d="M-30,-56 Q-44,-82 -24,-104 M0,-62 Q-14,-88 6,-112 M30,-56 Q16,-82 36,-104" fill="none" stroke="#D97706" stroke-width="7" stroke-linecap="round"/>
+    </g>`;
+  }
+
+  // Crescent Moon & Star (Eid / Ramadan / Islamic / Night)
+  if (/\b(eid|ramadan|ramzan|moon|crescent|masjid|mosque)\b|عید|رمضان|چاند/i.test(lower)) {
+    return `<g transform="translate(${cx},${cy}) scale(${scale})">
+      <path d="M22,-90 A90,90 0 1,0 22,90 A68,68 0 1,1 22,-90 Z" fill="#FACC15"/>
+      <polygon points="56,-28 65,-8 86,-8 69,5 75,26 56,14 37,26 43,5 26,-8 47,-8" fill="#FACC15"/>
+    </g>`;
+  }
+
+  // Fast food / Restaurant
+  if (/\b(burger|pizza|fries|food|restaurant|biryani|shawarma|fast\s*food)\b|برگر|پیزا|کھانا/i.test(lower)) {
+    return `<g transform="translate(${cx},${cy}) scale(${scale})">
+      <rect x="-86" y="34" width="172" height="36" rx="16" fill="#D97706"/>
+      <rect x="-92" y="12" width="184" height="26" rx="12" fill="#4A210D"/>
+      <polygon points="-88,8 88,8 88,18 40,18 22,34 6,18 -40,18 -56,34 -72,18 -88,18" fill="#FACC15"/>
+      <path d="M-86,4 A86,82 0 0,1 86,4 Z" fill="#F59E0B"/>
+      <ellipse cx="-26" cy="-42" rx="10" ry="4" fill="#FEF3C7"/>
+      <ellipse cx="18" cy="-46" rx="10" ry="4" fill="#FEF3C7"/>
+      <ellipse cx="44" cy="-24" rx="9" ry="4" fill="#FEF3C7"/>
+    </g>`;
+  }
+
+  // Mountain scenery ONLY when explicitly requested and NOT negated
+  if (!hasExcludedMountain && /\b(pahad|pahar|mountain|mountains|peak|valley|wadi|scenery|manzar)\b|پہاڑ|وادی/i.test(lower)) {
+    return `<g transform="translate(${cx},${cy}) scale(${scale})">
+      <circle cx="88" cy="-68" r="34" fill="#FACC15" opacity="0.9"/>
+      <polygon points="-170,86 -46,-74 78,86" fill="#1E3A8A"/>
+      <polygon points="-46,-74 -12,-30 -44,-22 -64,-34" fill="#F8FAFC"/>
+      <polygon points="-24,86 78,-54 176,86" fill="#2563EB"/>
+      <polygon points="78,-54 106,-16 80,-10 56,-22" fill="#FFFFFF"/>
+      <rect x="-185" y="84" width="370" height="16" rx="8" fill="#38BDF8" opacity="0.65"/>
+    </g>`;
+  }
+
+  return "";
+}
+
+function extractUniversalLines(prompt: string, plan: PosterTextPlan | null): string[] {
+  if (plan && plan.lines.length > 0) {
+    return plan.lines;
+  }
+  const clean = (prompt || "").trim();
+  const quoted = Array.from(clean.matchAll(/["“”'‘’]([^"“”'‘’]{2,90})["“”'‘’]/g))
+    .map((m) => m[1].trim())
+    .filter(Boolean);
+  if (quoted.length > 0) {
+    return Array.from(new Set(quoted)).slice(0, 4);
+  }
+  const labelledLines: string[] = [];
+  for (const rawLine of clean.split(/\r?\n/)) {
+    const m = rawLine.match(/^(?:title|headline|brand|name|naam|text|slogan|tagline|cta)\s*[:=-]\s*(.+)$/i);
+    if (m && m[1].trim()) {
+      labelledLines.push(m[1].trim());
+    }
+  }
+  return Array.from(new Set(labelledLines)).slice(0, 4);
+}
+
+/**
+ * Guaranteed deterministic SVG renderer covering ALL Omni creation types
+ * (poster, banner, thumbnail, flyer, logo, and image) when remote AI providers fail.
+ * Respects exact dimensions, exact user text verbatim (never invents fake text),
+ * requested colors/background, and clean subject vector artwork.
+ */
+export function renderUniversalDeterministicDesignSvg(options: UniversalDesignOptions): string {
+  const dims = resolveUniversalDesignDimensions(options);
+  const { kind, width: w, height: h } = dims;
+  const prompt = (options.prompt || "").trim();
+  const plan = extractPosterTextPlan(prompt);
+
+  // Preserve exact structured fast-food & academy deterministic SVG layouts
+  if (
+    plan &&
+    (plan.fields.isFastFood || plan.fields.isStructuredAcademy) &&
+    (kind === "poster" || kind === "flyer" || kind === "image")
+  ) {
+    const baseSvg = renderDeterministicPosterSvg(plan);
+    return baseSvg.replace(
+      `width="${POSTER_CANVAS_WIDTH}" height="${POSTER_CANVAS_HEIGHT}"`,
+      `width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"`
+    );
+  }
+
+  const lower = prompt.toLowerCase();
+  const isLightBg =
+    Boolean(plan?.fields.isLightBackground) ||
+    /\b(white\s+background|safed\s+background|plain\s+white|light\s+background|cream\s+background)\b/i.test(
+      lower
+    );
+  const accent = resolveUniversalAccentColor(prompt, isLightBg ? "#DC2626" : "#FACC15");
+  const lines = extractUniversalLines(prompt, plan);
+  const textPos = plan?.fields.textPosition || (/\b(upar|top|above|header)\b/i.test(lower) ? "top" : /\b(niche|bottom|footer)\b/i.test(lower) ? "bottom" : "center");
+
+  // 1) LOGO (1:1 minimalist emblem + exact brand text if given)
+  if (kind === "logo") {
+    const bgHex = isLightBg ? "#FFFFFF" : "#0F172A";
+    const fgHex = isLightBg ? "#111827" : "#F8FAFC";
+    const ringHex = accent;
+    const brandName = lines[0] || "";
+    const monogram = brandName
+      ? brandName
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((word) => word[0]?.toUpperCase() || "")
+          .join("")
+      : "";
+    const subjectSvg = buildSubjectVectorSvg(prompt, w / 2, brandName ? h * 0.42 : h * 0.5, 1.35);
+    const centerEmblem =
+      subjectSvg ||
+      `<g transform="translate(${w / 2},${brandName ? h * 0.42 : h * 0.5})">
+        <circle cx="0" cy="0" r="190" fill="none" stroke="${ringHex}" stroke-width="18"/>
+        <circle cx="0" cy="0" r="154" fill="none" stroke="${fgHex}" stroke-opacity="0.22" stroke-width="4"/>
+        <polygon points="0,-116 100,-58 100,58 0,116 -100,58 -100,-58" fill="${ringHex}" fill-opacity="0.18" stroke="${ringHex}" stroke-width="10"/>
+        ${
+          monogram
+            ? `<text x="0" y="28" text-anchor="middle" fill="${fgHex}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="96">${escapeXml(monogram)}</text>`
+            : `<polygon points="0,-54 46,32 -46,32" fill="${ringHex}"/>`
+        }
+      </g>`;
+    const brandLabelSvg = brandName
+      ? `<text x="${w / 2}" y="${Math.round(h * 0.78)}" text-anchor="middle" fill="${fgHex}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="${brandName.length > 16 ? 52 : 68}">${escapeXml(brandName)}</text>`
+      : "";
+    const subLabelSvg =
+      lines.length > 1
+        ? `<text x="${w / 2}" y="${Math.round(h * 0.86)}" text-anchor="middle" fill="${ringHex}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="32">${escapeXml(lines[1])}</text>`
+        : "";
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <rect width="${w}" height="${h}" fill="${bgHex}"/>
+  ${centerEmblem}
+  ${brandLabelSvg}
+  ${subLabelSvg}
+</svg>`;
+  }
+
+  // 2) BANNER / THUMBNAIL (16:9 widescreen framing)
+  if (kind === "banner" || kind === "thumbnail") {
+    const bgStart = isLightBg ? "#FFFFFF" : "#0A192F";
+    const bgEnd = isLightBg ? "#F3F4F6" : "#112240";
+    const fgHex = isLightBg ? "#111827" : "#F8FAFC";
+    const hasSubject = Boolean(buildSubjectVectorSvg(prompt, 0, 0, 1));
+    const artX = hasSubject && lines.length > 0 ? Math.round(w * 0.76) : Math.round(w * 0.5);
+    const subjectSvg =
+      buildSubjectVectorSvg(prompt, artX, Math.round(h * 0.5), 1.3) ||
+      `<g opacity="0.16"><circle cx="${w - 180}" cy="160" r="240" fill="${accent}"/><circle cx="160" cy="${h - 120}" r="180" fill="${accent}"/></g>`;
+    const textX = hasSubject ? 110 : Math.round(w / 2);
+    const anchor = hasSubject ? "start" : "middle";
+    const headline = lines[0] || "";
+    const subline = lines[1] || "";
+    const headLines = headline ? svgSplitLines(headline, hasSubject ? 18 : 26, 2) : [];
+    const headYStart = Math.round(h * 0.44 - (headLines.length - 1) * 44);
+    const headSvg = headLines
+      .map(
+        (ln, i) =>
+          `<text x="${textX}" y="${headYStart + i * 88}" text-anchor="${anchor}" fill="${fgHex}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="76">${escapeXml(ln)}</text>`
+      )
+      .join("\n  ");
+    const subSvg = subline
+      ? `<text x="${textX}" y="${headYStart + headLines.length * 88 + 20}" text-anchor="${anchor}" fill="${accent}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="38">${escapeXml(subline)}</text>`
+      : "";
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <defs>
+    <linearGradient id="bnBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${bgStart}"/>
+      <stop offset="100%" stop-color="${bgEnd}"/>
+    </linearGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#bnBg)"/>
+  <rect x="0" y="0" width="${w}" height="12" fill="${accent}"/>
+  <rect x="0" y="${h - 12}" width="${w}" height="12" fill="${accent}"/>
+  ${subjectSvg}
+  ${headSvg}
+  ${subSvg}
+</svg>`;
+  }
+
+  // 3) POSTER / FLYER / GENERAL IMAGE
+  const bgHex = isLightBg ? "#FFFFFF" : "#0A192F";
+  const fgHex = isLightBg ? "#111827" : "#F8FAFC";
+  const head = lines[0] || "";
+  const rest = lines.slice(1);
+  const headLines = head ? svgSplitLines(head, 16, 3) : [];
+  const artY =
+    head && textPos === "top"
+      ? Math.round(h * 0.58)
+      : head && textPos === "bottom"
+      ? Math.round(h * 0.38)
+      : head
+      ? Math.round(h * 0.62)
+      : Math.round(h * 0.5);
+  const subjectSvg =
+    buildSubjectVectorSvg(prompt, Math.round(w / 2), artY, 1.45) ||
+    (!isLightBg
+      ? `<g opacity="0.16"><circle cx="${w - 140}" cy="220" r="240" fill="${accent}"/><circle cx="160" cy="${h - 180}" r="220" fill="${accent}"/></g>`
+      : "");
+  const headY =
+    textPos === "top"
+      ? 144
+      : textPos === "bottom"
+      ? Math.max(220, h - 130 - headLines.length * 90)
+      : subjectSvg && !isLightBg
+      ? 180
+      : Math.round(h * 0.44);
+
+  const textNodes = headLines
+    .map(
+      (ln, idx) =>
+        `<text x="${Math.round(w / 2)}" y="${Math.round(headY + idx * 94)}" text-anchor="middle" fill="${fgHex}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="82">${escapeXml(ln)}</text>`
+    )
+    .join("\n  ");
+
+  const restNodes = rest
+    .map(
+      (ln, idx) =>
+        `<text x="${Math.round(w / 2)}" y="${Math.round(headY + headLines.length * 94 + 28 + idx * 54)}" text-anchor="middle" fill="${accent}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="36">${escapeXml(ln)}</text>`
+    )
+    .join("\n  ");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <rect width="${w}" height="${h}" fill="${bgHex}"/>
+  ${!isLightBg ? `<rect x="0" y="0" width="${w}" height="14" fill="${accent}"/><rect x="0" y="${h - 14}" width="${w}" height="14" fill="${accent}"/>` : ""}
+  ${subjectSvg}
+  ${textNodes}
+  ${restNodes}
+</svg>`;
+}
+
+export function buildUniversalDeterministicFallbackDataUrl(options: UniversalDesignOptions): {
+  dataUrl: string;
+  mimeType: "image/svg+xml";
+  kind: UniversalDesignKind;
+  aspectRatio: string;
+  width: number;
+  height: number;
+} {
+  const dims = resolveUniversalDesignDimensions(options);
+  const svg = renderUniversalDeterministicDesignSvg(options);
+  return {
+    dataUrl: `data:image/svg+xml;base64,${utf8ToBase64(svg)}`,
+    mimeType: "image/svg+xml",
+    kind: dims.kind,
+    aspectRatio: dims.aspectRatio,
+    width: dims.width,
+    height: dims.height,
+  };
 }
 
 /**

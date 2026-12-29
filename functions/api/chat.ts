@@ -35,6 +35,7 @@ import { getGeminiKeySlots, type GeminiKeyEnv } from "./_shared/geminiKeyRotatio
 import { buildFriendlyImageFailureMessage } from "./_shared/imageRoute.ts";
 import {
   buildDeterministicPosterDataUrl,
+  buildUniversalDeterministicFallbackDataUrl,
   extractPosterTextPlan,
   POSTER_BACKGROUND_MARKER,
   POSTER_CANVAS_HEIGHT,
@@ -42,6 +43,7 @@ import {
 } from "../../src/utils/posterTextOverlay.ts";
 import {
   buildUnderspecifiedVisualReply,
+  detectVisualArtifactKind,
   inferImageAspectRatio,
   isImageCreateIntent,
   isImageEditIntent,
@@ -69,6 +71,7 @@ import {
   wrapUntrustedContext,
 } from "./_shared/security.ts";
 import { buildEnrichedImagePrompt } from "../../src/utils/imagePromptEnricher.ts";
+import { translateRomanUrduVisualCommand } from "../../src/utils/romanUrduVisualTranslator.ts";
 
 export {
   type BrainIntent,
@@ -953,13 +956,26 @@ export function getLoginRequiredReply(
 
 function getImageSuccessCaption(latestPrompt: string, isEdit: boolean): string {
   const lang = detectLanguage(latestPrompt);
+  const kind = detectVisualArtifactKind(latestPrompt) || "image";
   if (lang === "urdu") {
-    return isEdit ? "آپ کی تصویر ایڈٹ کر دی گئی ہے۔ ڈاؤن لوڈ کرنے کے لیے نیچے بٹن دبائیں۔" : "آپ کی تصویر تیار ہے۔ ڈاؤن لوڈ کرنے کے لیے نیچے بٹن دبائیں۔";
+    if (isEdit) return "آپ کی تصویر ایڈٹ کر دی گئی ہے 👇";
+    if (kind === "logo") return "آپ کا لوگو تیار ہے 👇";
+    if (kind === "banner" || kind === "thumbnail") return "آپ کا بینر تیار ہے 👇";
+    if (kind === "poster" || kind === "flyer") return "آپ کا پوسٹر تیار ہے 👇";
+    return "آپ کی تصویر تیار ہے 👇";
   }
   if (lang === "roman-urdu") {
-    return isEdit ? "Aap ki photo edit kar di gayi hai. Download button se save kar lein." : "Aap ki image tayar hai. Download button se save kar lein.";
+    if (isEdit) return "Ye rahi aap ki edited tasveer 👇";
+    if (kind === "logo") return "Ye raha aap ka logo 👇";
+    if (kind === "banner" || kind === "thumbnail") return "Ye raha aap ka banner 👇";
+    if (kind === "poster" || kind === "flyer") return "Ye raha aap ka poster 👇";
+    return "Ye rahi aap ki tasveer 👇";
   }
-  return isEdit ? "Your edited image is ready. Click Download to save it." : "Your image is ready. Click Download to save it.";
+  if (isEdit) return "Here is your edited image 👇";
+  if (kind === "logo") return "Here is your logo 👇";
+  if (kind === "banner" || kind === "thumbnail") return "Here is your banner 👇";
+  if (kind === "poster" || kind === "flyer") return "Here is your poster 👇";
+  return "Here is your image 👇";
 }
 
 function isImageQuotaError(status: number, errorStatus: string, rawText = ""): boolean {
@@ -1469,20 +1485,6 @@ const { request, env } = context;
         ? resolveVisualFollowUpPrompt(cleanPrompt, history)
         : null;
     const effectiveMediaPrompt = followUpVisualPrompt || cleanPrompt;
-    const underspecifiedVisual =
-      !explainOnly &&
-      !hasPersonalAttachment &&
-      isUnderspecifiedVisualRequest(effectiveMediaPrompt, hasImageAttachment);
-    if (underspecifiedVisual) {
-      const clarifyText = buildUnderspecifiedVisualReply(cleanPrompt);
-      return ndjsonResponse(
-        [
-          { type: "delta", text: clarifyText },
-          { type: "done", text: clarifyText, showNextStepLine: false, creditDeducted: 0 },
-        ],
-        request
-      );
-    }
     const imageEdit = isImageEditIntent(effectiveMediaPrompt, hasImageAttachment);
     const imageCreate = !explainOnly && !imageEdit && isImageCreateIntent(effectiveMediaPrompt);
     const videoAction = !explainOnly && isVideoIntent(cleanPrompt);
@@ -1559,10 +1561,21 @@ const { request, env } = context;
         ? "4:5"
         : inferImageAspectRatio(effectiveMediaPrompt);
       const isBriefRequest = effectiveMediaPrompt.trim().split(/\s+/).length <= 3;
+      const translatedNonPoster =
+        !isEditWithSource && !posterPlan
+          ? translateRomanUrduVisualCommand(effectiveMediaPrompt)
+          : null;
       const promptForModel =
         isPosterMode && posterPlan && !effectiveMediaPrompt.includes(POSTER_BACKGROUND_MARKER)
           ? posterPlan.backgroundPrompt
+          : translatedNonPoster?.hasRomanUrdu && translatedNonPoster.englishVisualPrompt
+          ? translatedNonPoster.englishVisualPrompt
           : effectiveMediaPrompt;
+      const allowStructuredChatTemplate = Boolean(
+        isPosterMode &&
+          posterPlan &&
+          (posterPlan.fields.isFastFood || posterPlan.fields.isStructuredAcademy)
+      );
       const instructionText = buildEnrichedImagePrompt(promptForModel, {
         aspectRatio: inferredAspectRatio,
         isEdit: isEditWithSource,
@@ -1595,6 +1608,53 @@ const { request, env } = context;
             await refundOmniAllowance(env, imgReservation, fetchFn).catch(() => false);
           };
 
+          const emitDeterministicCreationFallback = () => {
+            if (allowStructuredChatTemplate && posterPlan) {
+              emit({
+                type: "image",
+                dataUrl: buildDeterministicPosterDataUrl(posterPlan),
+                mimeType: "image/svg+xml",
+                alt: cleanPrompt,
+                aspectRatio: inferredAspectRatio,
+                width: POSTER_CANVAS_WIDTH,
+                height: POSTER_CANVAS_HEIGHT,
+                edited: false,
+                model: "deterministic-poster-template",
+                fallbackUsed: true,
+                canRegenerateWithAi: true,
+                provider: "poster-template",
+                posterMode: true,
+                posterFallbackDisabled: true,
+              });
+            } else {
+              const universal = buildUniversalDeterministicFallbackDataUrl({
+                prompt: cleanPrompt,
+                aspectRatio: inferredAspectRatio,
+              });
+              emit({
+                type: "image",
+                dataUrl: universal.dataUrl,
+                mimeType: universal.mimeType,
+                alt: cleanPrompt,
+                aspectRatio: universal.aspectRatio,
+                width: universal.width,
+                height: universal.height,
+                edited: false,
+                model: "deterministic-poster-template",
+                fallbackUsed: true,
+                canRegenerateWithAi: true,
+                provider: "poster-template",
+                posterMode: isPosterMode,
+              });
+            }
+            emit({
+              type: "done",
+              text: getImageSuccessCaption(cleanPrompt, false),
+              showNextStepLine: false,
+              creditDeducted: 0,
+            });
+          };
+
           try {
             if (verifiedMediaUserId) {
               const reserved = await reserveOmniAllowance(
@@ -1605,28 +1665,8 @@ const { request, env } = context;
                 fetchFn
               );
               if (!reserved.ok) {
-                if (isPosterMode && posterPlan && reserved.reason !== "exhausted") {
-                  emit({
-                    type: "image",
-                    dataUrl: buildDeterministicPosterDataUrl(posterPlan),
-                    mimeType: "image/svg+xml",
-                    alt: cleanPrompt,
-                    aspectRatio: inferredAspectRatio,
-                    width: POSTER_CANVAS_WIDTH,
-                    height: POSTER_CANVAS_HEIGHT,
-                    edited: false,
-                    model: "deterministic-poster-template",
-                    fallbackUsed: true,
-                    provider: "poster-template",
-                    posterMode: true,
-                    posterFallbackDisabled: true,
-                  });
-                  emit({
-                    type: "done",
-                    text: getImageSuccessCaption(cleanPrompt, false),
-                    showNextStepLine: false,
-                    creditDeducted: 0,
-                  });
+                if (!isEditWithSource && reserved.reason !== "exhausted") {
+                  emitDeterministicCreationFallback();
                   return;
                 }
                 const retryMsg = getImageErrorReply(cleanPrompt, 429, reserved.reason, isEditWithSource);
@@ -1736,48 +1776,14 @@ const { request, env } = context;
                 }
               }
               await refundOnce();
-              if (isPosterMode && posterPlan) {
-                emit({
-                  type: "image",
-                  dataUrl: buildDeterministicPosterDataUrl(posterPlan),
-                  mimeType: "image/svg+xml",
-                  alt: cleanPrompt,
-                  aspectRatio: inferredAspectRatio,
-                  width: POSTER_CANVAS_WIDTH,
-                  height: POSTER_CANVAS_HEIGHT,
-                  edited: false,
-                  model: "deterministic-poster-template",
-                  fallbackUsed: true,
-                  provider: "poster-template",
-                  posterMode: true,
-                  posterFallbackDisabled: true,
-                });
-                emit({
-                  type: "done",
-                  text: getImageSuccessCaption(cleanPrompt, false),
-                  showNextStepLine: false,
-                  creditDeducted: 0,
-                });
-              } else if (generatedImage.posterFallbackDisabled && isPosterMode) {
-                emit({
-                  type: "poster_fallback",
-                  prompt: cleanPrompt,
-                  aspectRatio: inferredAspectRatio,
-                  code: "POSTER_GEMINI_UNAVAILABLE",
-                  posterFallbackDisabled: true,
-                });
-                emit({
-                  type: "done",
-                  text: "",
-                  showNextStepLine: false,
-                  creditDeducted: 0,
-                });
+              if (!isEditWithSource) {
+                emitDeterministicCreationFallback();
               } else {
                 const retryMsg = getImageErrorReply(
                   cleanPrompt,
                   generatedImage.status,
                   generatedImage.errorStatus,
-                  isEditWithSource
+                  true
                 );
                 emit({ type: "delta", text: retryMsg });
                 emit({
@@ -1791,34 +1797,14 @@ const { request, env } = context;
             }
           } catch (err) {
             await refundOnce();
-            if (isPosterMode && posterPlan) {
-              emit({
-                type: "image",
-                dataUrl: buildDeterministicPosterDataUrl(posterPlan),
-                mimeType: "image/svg+xml",
-                alt: cleanPrompt,
-                aspectRatio: inferredAspectRatio,
-                width: POSTER_CANVAS_WIDTH,
-                height: POSTER_CANVAS_HEIGHT,
-                edited: false,
-                model: "deterministic-poster-template",
-                fallbackUsed: true,
-                provider: "poster-template",
-                posterMode: true,
-                posterFallbackDisabled: true,
-              });
-              emit({
-                type: "done",
-                text: getImageSuccessCaption(cleanPrompt, false),
-                showNextStepLine: false,
-                creditDeducted: 0,
-              });
+            if (!isEditWithSource) {
+              emitDeterministicCreationFallback();
             } else {
               const retryMsg = getImageErrorReply(
                 cleanPrompt,
                 500,
                 err instanceof Error ? err.message : "IMAGE_PIPELINE_ERROR",
-                isEditWithSource
+                true
               );
               emit({ type: "delta", text: retryMsg });
               emit({

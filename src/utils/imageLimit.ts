@@ -86,12 +86,12 @@ function detectSimpleLang(input: string): "urdu" | "roman-urdu" | "english" {
 export function buildImageLimitReply(_state: ImageLimitState, promptText: string): string {
   const lang = detectSimpleLang(promptText);
   if (lang === "urdu") {
-    return "ابھی یہ تصویر مکمل نہیں ہو سکی — آپ کی تفصیل محفوظ ہے، آپ دوبارہ کوشش کر سکتے ہیں۔";
+    return "آپ کا ڈیزائن تیار کیا جا رہا ہے — آپ کسی بھی وقت Regenerate with AI سے نیا ورژن بنا سکتے ہیں۔";
   }
   if (lang === "roman-urdu") {
-    return "Abhi yeh image mukammal nahi ho saki — aap ka prompt mehfooz hai, aap dobara retry kar sakte hain.";
+    return "Aap ka design in-app tayar kar diya gaya hai — aap kisi bhi waqt Regenerate with AI ya New Variation try kar sakte hain.";
   }
-  return "I couldn't finish that image just now — your prompt is saved so you can retry anytime.";
+  return "Your visual is ready — you can click Regenerate with AI or New Variation anytime.";
 }
 
 function normalizeMediaText(text: string): string {
@@ -735,105 +735,22 @@ export function isSpecificNatureScenePrompt(text: string): boolean {
  * WITHOUT providing any subject, topic, purpose, text, brand/name, or style details.
  * Must NEVER catch specific prompts, explain/how-to questions, or photo edits.
  */
-export function isVagueBusinessCreationRequest(text: string): boolean { const tokens = normalizeMediaText(text || "").split(/\s+/).filter(Boolean); const biz = new Set(["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery", "shop", "store", "salon", "gym", "clinic", "school", "academy", "business"]); const verb = new Set(["banwana", "banvana", "banana", "banani", "bana", "banao", "banado", "chahiye", "chahie", "chaiye", "make", "create", "design", "need", "want"]); const filler = new Set(["mujhe", "mujha", "mujhko", "hamen", "hamein", "humein", "aik", "ek", "one", "something", "it", "ka", "ke", "ki", "liya", "liye", "lia", "waste", "wasty", "ha", "hai", "he", "please", "i", "for", "my", "a", "an", "the", "kuch"]); return tokens.some((t) => biz.has(t)) && tokens.some((t) => verb.has(t)) && tokens.every((t) => biz.has(t) || verb.has(t) || filler.has(t)); } export function isUnderspecifiedVisualRequest(text: string, hasImageAttachment = false): boolean {
-  if (hasImageAttachment) return false;
-  const trimmed = (text || "").trim();
-  if (!trimmed) return false;
-  if (isMediaNegationOrExplainOnly(trimmed)) return false;
-  if (hasTextMathCodeOrChallengeSignal(trimmed)) return false;
-  if (isSpecificNatureScenePrompt(trimmed)) return false;
+export function isVagueBusinessCreationRequest(text: string): boolean { const tokens = normalizeMediaText(text || "").split(/\s+/).filter(Boolean); const biz = new Set(["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery", "shop", "store", "salon", "gym", "clinic", "school", "academy", "business"]); const verb = new Set(["banwana", "banvana", "banana", "banani", "bana", "banao", "banado", "chahiye", "chahie", "chaiye", "make", "create", "design", "need", "want"]); const filler = new Set(["mujhe", "mujha", "mujhko", "hamen", "hamein", "humein", "aik", "ek", "one", "something", "it", "ka", "ke", "ki", "liya", "liye", "lia", "waste", "wasty", "ha", "hai", "he", "please", "i", "for", "my", "a", "an", "the", "kuch"]); return tokens.some((t) => biz.has(t)) && tokens.some((t) => verb.has(t)) && tokens.every((t) => biz.has(t) || verb.has(t) || filler.has(t)); }
 
-  // Aspect ratio numbers like 16:9 alone can sit outside filler; normalize preserves letters/numbers
-  if (/\b(21|16|9|4|3|5|2|1)\s*[:x×/]\s*(9|16|4|3|5|2|1)\b/i.test(trimmed)) {
-    return false;
-  }
-
-  const kind = detectVisualArtifactKind(trimmed);
-  const n = normalizeMediaText(trimmed);
-  if (!n) return false;
-
-  // Also catch ultra-vague "draw something" / "make something" when clearly image-less-noun
-  if (!kind) {
-    return n === "draw something" || n === "draw an image" || n === "draw image" || isVagueBusinessCreationRequest(trimmed);
-  }
-
-  // Require either a creation/need verb OR a bare 1-2 word artifact mention like "poster" / "logo please"
-  const tokens = n.split(/\s+/).filter(Boolean);
-  const hasVerb = hasVisualCreationOrNeedVerb(trimmed, n) || /\b(banwana|banvana|banwani|karwana|karwani)\b/.test(n);
-  const nonFillerTokens = tokens.filter((t) => !VISUAL_CLARIFY_FILLER_TOKENS.has(t));
-
-  if (!hasVerb && nonFillerTokens.length === 0 && tokens.length <= 3) {
-    return true;
-  }
-  if (!hasVerb) {
-    return false;
-  }
-
-  return nonFillerTokens.length === 0 || nonFillerTokens.every((t) => ["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery"].includes(t));
+export function isUnderspecifiedVisualRequest(_text: string, _hasImageAttachment = false): boolean {
+  // Rule: Always generate immediately for every image, poster, banner, or logo request — never block or defer for details.
+  return false;
 }
 
-export function buildUnderspecifiedVisualReply(text: string): string { const earlyKind = detectVisualArtifactKind(text || ""); if (!/[؀-ۿ]/.test(text || "") && (isVagueBusinessCreationRequest(text || "") || earlyKind === "poster" || earlyKind === "banner" || earlyKind === "flyer" || earlyKind === "logo")) { return `Bilkul! Poster banane se pehle kuch sawal hain — professional design ke liye category aur details select kar dein:
-1. **Category:** Poster, Banner, Logo, Menu, Thumbnail, Image ya Video — konsi chahiye?
-2. **Company / business ka naam** (restaurant / shop ka naam) exact spelling ke sath kya hai?
-3. **Offer / items / prices** kya show karne hain? (agar koi nahi to likhein: koi offer nahi)
-4. **Exact text** jo design par likhna hai — headline, tagline, address, Contact: phone / WhatsApp, social handle.
-5. **Design / theme:** colors, professional theme aur **Font style**? (masalan dark red + gold premium, clean white + green, bold fast-food style)
-6. **Ratio / size:** Poster 3:4 ya 4:5, Banner 16:9, Logo 1:1, Story/Reel/Video 9:16 — ya likhein: auto ratio.
-7. **Reference** photo ya purana logo hai to attach kar dein, warna likhein: no reference.
-Rules bundle (sab select): professional theme, correct ratio, **no watermark**, sirf exact text, koi extra / ghalat spelling nahi, clean layout.
-
-Ek hi message mein jawab bhej dein, masalan: Category: Poster, Naam: Pizza Burger Center, Offer: Large Pizza Rs. 999, Text: Fresh & Hot, Theme: dark red gold premium, Ratio: 3:4, Address: Main Road, Phone: 03xx-xxxxxxx. Details milte hi main master prompt bana kar design generate kar dunga — error nahi ayega.`; }
-  const kind = detectVisualArtifactKind(text) || "design";
+export function buildUnderspecifiedVisualReply(text: string): string {
   const lang = detectSimpleLang(text);
-
   if (lang === "urdu") {
-    const nounUrdu =
-      kind === "poster"
-        ? "پوسٹر"
-        : kind === "thumbnail"
-        ? "تھمب نیل"
-        : kind === "logo"
-        ? "لوگو"
-        : kind === "banner"
-        ? "بینر"
-        : kind === "wallpaper"
-        ? "وال پیپر"
-        : kind === "flyer"
-        ? "فلائر"
-        : "تصویر";
-    return (
-      `خوش آمدید! میں آپ کی کیا مدد کر سکتا ہوں؟\n\n` +
-      `آپ کو کیسا **${nounUrdu}** بنوانا ہے؟ کس موضوع (topic) پر ${nounUrdu} چاہیے، اس پر کیا ٹیکسٹ لکھنا ہے، رنگ/اسٹائل اور سائز بتا دیں، پھر میں بنا دوں گا۔\n` +
-      `- مثالیں: **Poster** (ایونٹ/سیل)، **Image** (منظر/فوٹو)، **Thumbnail** (یوٹیوب 16:9)، یا **Logo** (برانڈ کا نام)۔`
-    );
+    return "آپ کا ڈیزائن تیار کیا جا رہا ہے — مزید تفصیلات دینے پر ان کے مطابق دوبارہ بنا دیا جائے گا۔";
   }
-
-  if (kind === "poster" || kind === "banner" || kind === "flyer") {     return (       `Bilkul! Poster banane se pehle kuch sawal — main abhi poster generate nahi kar raha. Pehle aap ye details dein, phir main professional poster banaunga:
-
-` +       `1. **Company / business ka naam** kya hai? (exact spelling likhein)
-` +       `2. **Design / theme** kaisa ho aur colors kya hon? (maslan dark red)
-` +       `3. Poster par **exact text** kya likhna hai? Headline, offer, items aur prices sahi spelling ke sath likhein — main wahi text bilkul waisa hi likhunga, koi extra, ghalat ya gibberish text nahi hoga.
-` +       `4. **Font style** kaisa ho — bold, modern, classic ya koi khaas font?
-` +       `5. **Address / location** kya likhna hai?
-` +       `6. **Contact / order number** kya hai?
-
-` +       `Example jawab: Restaurant hai, naam Pizza Burger Center, dark red theme, bold font, address ..., order number ...
-` +       `Ye details bhej dein, us ke baad main poster generate kar dunga.`     );   }   if (lang === "roman-urdu") {
-    const nounRu =
-      kind === "design" ? "design" : kind;
-    return (
-      `Welcome! How can I help you?\n\n` +
-      `Aap ko kaisa **${nounRu}** design karwana hai? Topic/purpose, ${nounRu} par likha text, colors/style, aur size (jaise 3:4 ya 16:9) bata dein, phir main bana dunga.\n` +
-      `- Kis topic par ${nounRu} chahiye aur kya text likhna hai — examples: **Poster** (event/sale), **Image** (scene/photo), **Thumbnail** (YouTube 16:9), ya **Logo** (brand naam).`
-    );
+  if (lang === "roman-urdu") {
+    return "Aap ka design abhi banaya ja raha hai — agar aap naam, rang ya exact text batana chahein to woh bhi shamil ho jayega.";
   }
-
-  const nounEn = kind === "design" ? "visual" : kind;
-  return (
-    `Welcome! How can I help you?\n\n` +
-    `What kind of **${nounEn}** would you like me to create? Share the topic/purpose, any text to put on it, colors/style, and size (like 3:4 or 16:9).\n` +
-    `- What topic or subject should it show and what text goes on it — examples: **Poster** (event/sale), **Image** (scene/photo), **Thumbnail** (YouTube 16:9), or **Logo** (brand name).`
-  );
+  return "Creating your design now — share any brand name, colors, or exact text anytime if you'd like a customized variation.";
 }
 
 export function isVisualClarificationAssistantMessage(text: string): boolean {
@@ -908,9 +825,9 @@ export function isVagueImageRequest(text: string): boolean {
 export function isImageCreateIntent(text: string): boolean {
   const trimmed = (text || "").trim();
   if (!trimmed) return false;
-  if (/\b(poster|image|tasveer|banner|thumbnail)\b[^.!?\n]{0,40}\b(generate\s*(karo|karke|kar\s*do|kar\s*dein))\b/i.test(trimmed) && !/\b(do not|don't|never|mat|nahi|nahin|nhi)\s+(?:\w+\s+){0,2}(generate|banao|bana)\b/i.test(trimmed)) return true;
+  if (/\b(poster|image|tasveer|banner|thumbnail|logo|flyer)\b[^.!?\n]{0,40}\b(generate\s*(karo|karke|kar\s*do|kar\s*dein))\b/i.test(trimmed) && !/\b(do not|don't|never|mat|nahi|nahin|nhi)\s+(?:\w+\s+){0,2}(generate|banao|bana)\b/i.test(trimmed)) return true;
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
-  if (isUnderspecifiedVisualRequest(trimmed)) return false;
+  if (isVagueBusinessCreationRequest(trimmed)) return true;
   if (isSpecificNatureScenePrompt(trimmed)) return true;
 
   // Evaluate per-clause so "create" in sentence 1 cannot pair with a noun in sentence 2
@@ -1112,6 +1029,16 @@ export function inferImageAspectRatio(prompt: string): string {
     if (SUPPORTED_ASPECT_RATIOS.has(candidate)) {
       return candidate;
     }
+  }
+
+  const wantsLogo =
+    (/\b(logo|logos|monogram|emblem|brand\s*mark)\b|لوگو/i.test(lower)) &&
+    !/\b(no\s+logos?|without\s+logos?|bina\s+logos?|baghair\s+logos?|logos?\s+nahi)\b|بغیر\s*لوگو|لوگو\s*نہیں/i.test(
+      lower
+    );
+
+  if (wantsLogo && !/\b(poster|banner|thumbnail|flyer)\b|پوسٹر|بینر|فلائر/i.test(lower)) {
+    return "1:1";
   }
 
   if (isSpecificNatureScenePrompt(lower)) {

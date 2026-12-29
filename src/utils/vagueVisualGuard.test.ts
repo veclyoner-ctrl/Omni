@@ -64,43 +64,32 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     "پوسٹر کیسے بنائیں؟",
   ];
 
-  it("catches the exact live failure 'hi mujha aik poster bnana ha' and all vague variants", () => {
+  it("immediately routes short and direct requests like 'hi mujha aik poster bnana ha' to image generation without clarify-only dead-ends", () => {
     for (const prompt of VAGUE_PROMPTS) {
-      assert.equal(isUnderspecifiedVisualRequest(prompt), true, `Must catch vague: ${prompt}`);
-      assert.equal(isImageCreateIntent(prompt), false, `Must NOT route to image create: ${prompt}`);
-      assert.equal(isClientImageIntent(prompt), false, `Client must NOT mark image intent: ${prompt}`);
-      assert.equal(detectOmniIntent(prompt).kind, "clarify_visual", `detectOmniIntent must clarify: ${prompt}`);
+      assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT block or ask clarify-only: ${prompt}`);
+      assert.equal(isImageCreateIntent(prompt), true, `Must route immediately to image create: ${prompt}`);
+      assert.equal(isClientImageIntent(prompt), true, `Client must mark immediate image intent: ${prompt}`);
+      assert.equal(detectOmniIntent(prompt).kind, "image", `detectOmniIntent must return image: ${prompt}`);
       const status = createInitialReplyStatus(prompt, false);
-      assert.ok(!/creating image|editing image/i.test(status.text), `Status must not say Creating image for: ${prompt}`);
+      assert.ok(/creating|designing|generating|poster|logo|banner|image/i.test(status.text), `Status should indicate immediate generation for: ${prompt}`);
     }
   });
 
-  it("builds short, friendly replies in the user's language covering poster, image, thumbnail, and logo", () => {
-    const ruReply = buildUnderspecifiedVisualReply("Acha ma ik poster design karwana Chahta ho");
-    assert.ok(ruReply.includes("Poster banane se pehle kuch sawal"));
-    assert.ok(/Company \/ business ka naam/i.test(ruReply));
-    assert.ok(/exact text/i.test(ruReply) && /Design \/ theme/i.test(ruReply) && /Font style/i.test(ruReply));
-    assert.ok(/Poster banane se pehle/i.test(ruReply) && /exact text/i.test(ruReply) && /style/i.test(ruReply));
-    assert.ok(/Poster/i.test(ruReply) && /exact text/i.test(ruReply) && /Contact/i.test(ruReply) && /Address/i.test(ruReply));
-    assert.ok(!/\bUK\b/.test(ruReply));
-    assert.equal(isVisualClarificationAssistantMessage(ruReply), true);
-    assert.ok(ruReply.split("\n").length <= 12);
-
-    const ruReply2 = buildUnderspecifiedVisualReply("hi mujha aik poster bnana ha");
-    assert.ok(/Poster banane se pehle/i.test(ruReply2) && /Poster banane se pehle kuch sawal/.test(ruReply2));
-    assert.equal(isVisualClarificationAssistantMessage(ruReply2), true);
-
-    const enReply = buildUnderspecifiedVisualReply("make a poster");
-    assert.ok(/Poster banane se pehle/i.test(enReply) && /Poster/i.test(enReply) && /exact text/i.test(enReply) && /Contact/i.test(enReply));
-    assert.equal(isVisualClarificationAssistantMessage(enReply), true);
-
-    const urReply = buildUnderspecifiedVisualReply("مجھے ایک پوسٹر بنانا ہے");
-    assert.ok(/[\u0600-\u06FF]/.test(urReply));
-    assert.ok(/Poster/i.test(urReply) && /Logo/i.test(urReply));
-    assert.equal(isVisualClarificationAssistantMessage(urReply), true);
+  it("keeps positive in-app helper copy with zero refusal, redirect, or UK wording", () => {
+    for (const sample of [
+      "Acha ma ik poster design karwana Chahta ho",
+      "hi mujha aik poster bnana ha",
+      "make a poster",
+      "مجھے ایک پوسٹر بنانا ہے",
+    ]) {
+      const reply = buildUnderspecifiedVisualReply(sample);
+      assert.ok(!/cannot create|cannot generate|text-based AI|Canva|CapCut|external apps|\bUK\b/i.test(reply), `Disallowed refusal/redirect/UK text in: ${reply}`);
+      assert.ok(reply.length > 0);
+      assert.equal(isVisualClarificationAssistantMessage(reply), false);
+    }
   });
 
-  it("never blocks specific visual requests or how-to explanation questions", () => {
+  it("never blocks specific visual requests and still keeps how-to explanation questions in text chat", () => {
     for (const prompt of SPECIFIC_PROMPTS) {
       assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT block specific: ${prompt}`);
       assert.equal(isImageCreateIntent(prompt), true, `Must route to image create: ${prompt}`);
@@ -115,8 +104,7 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     }
   });
 
-  it("handles '/api/chat' directly for 'hi mujha aik poster bnana ha' without calling image gen or login_required or Try again", async () => {
-    let upstreamCalled = false;
+  it("handles '/api/chat' directly for 'hi mujha aik poster bnana ha' by generating an image (or requiring login when signed out), never clarify-only or refusal", async () => {
     const resp = await chatOnRequestPost(
       {
         request: new Request("https://example.com/api/chat", {
@@ -127,25 +115,19 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
         env: { GEMINI_API_KEY: "test-key", GOOGLE_CLIENT_ID: "test-client" },
       },
       {
-        fetchFn: (async () => {
-          upstreamCalled = true;
-          throw new Error("Upstream must NOT be called for underspecified visual prompt");
-        }) as typeof fetch,
+        fetchFn: (async () => new Response(JSON.stringify({ error: "unused" }), { status: 500 })) as typeof fetch,
       }
     );
 
     assert.equal(resp.status, 200);
-    assert.equal(upstreamCalled, false);
     const body = await resp.text();
-    assert.ok(!body.includes('"type":"image"'));
-    assert.ok(!body.includes('"type":"login_required"'));
+    assert.ok(body.includes('"type":"login_required"'));
+    assert.ok(body.includes('"action":"image"'));
     assert.ok(!body.includes('"retryImagePrompt"'));
-    assert.ok(body.includes('"creditDeducted":0'));
-    assert.ok(/Poster banane se pehle/i.test(body));
-    assert.ok(/Poster/i.test(body) && /exact text/i.test(body) && /Contact/i.test(body));
+    assert.ok(!/cannot create|cannot generate|Canva|CapCut/i.test(body));
   });
 
-  it("prevents direct '/api/image' from reserving quota or calling providers on vague requests without a source image", async () => {
+  it("allows direct '/api/image' on short requests like 'hi mujha aik poster bnana ha' and guarantees HTTP 200 image output", async () => {
     let reserveCalled = false;
     let generateCalled = false;
 
@@ -159,25 +141,43 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
       {
         reserveAllowance: async () => {
           reserveCalled = true;
-          throw new Error("Must not reserve quota");
+          return {
+            ok: true,
+            reservation: {
+              userId: "u-1",
+              pool: "images",
+              idempotencyKey: "k-1",
+              remaining: 999,
+              limit: 999,
+              nextRefillAt: null,
+            },
+          };
         },
         generateImage: async () => {
           generateCalled = true;
-          throw new Error("Must not generate");
+          return {
+            ok: false,
+            status: 503,
+            errorStatus: "UNAVAILABLE",
+            rawText: "Provider busy",
+            retryAfterHeader: null,
+            quotaHit: false,
+          };
         },
       }
     );
 
-    assert.equal(res.status, 400);
-    assert.equal(res.body.needsDetails, true);
-    assert.equal(res.body.creditDeducted, 0);
-    assert.equal(reserveCalled, false);
-    assert.equal(generateCalled, false);
-    assert.ok(/Poster banane se pehle/i.test(String(res.body.error || "")));
+    assert.equal(reserveCalled, true);
+    assert.equal(generateCalled, true);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.provider, "poster-template");
+    assert.equal(res.body.canRegenerateWithAi, true);
+    assert.ok(String(res.body.dataUrl || "").startsWith("data:image/svg+xml;base64,"));
   });
 
-  it("allows follow-up answers supplying missing details after clarification without blocking", () => {
-    const clarifyReply = buildUnderspecifiedVisualReply("hi mujha aik poster bnana ha");
+  it("allows follow-up answers supplying missing details from legacy clarification history without blocking", () => {
+    const clarifyReply =
+      "Poster banane se pehle kuch sawal:\n1. Company / business ka naam\n2. Exact text, Contact, Address";
     const history = [
       { role: "user", content: "hi mujha aik poster bnana ha" },
       { role: "assistant", content: clarifyReply },
@@ -191,12 +191,11 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.equal(isUnderspecifiedVisualRequest(resolved || ""), false);
     assert.equal(isImageCreateIntent(resolved || ""), true);
 
-    const designClarify = buildUnderspecifiedVisualReply("Acha ma ik poster design karwana Chahta ho");
     const resolvedDesign = resolveVisualFollowUpPrompt(
       "School admission 2026, blue and white theme, Admission Open text",
       [
         { role: "user", content: "Acha ma ik poster design karwana Chahta ho" },
-        { role: "assistant", content: designClarify },
+        { role: "assistant", content: clarifyReply },
       ]
     );
     assert.ok(resolvedDesign?.startsWith("poster:"));
@@ -215,39 +214,60 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.equal(resolveVisualFollowUpPrompt("How to make a thumbnail?", history), null);
   });
 
-  it("handles '/api/chat' directly for exact phrase 'Acha ma ik poster design karwana Chahta ho' without image error, Retry, or UK greeting", async () => {
-    let upstreamCalled = false;
-    const resp = await chatOnRequestPost(
-      {
-        request: new Request("https://example.com/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            prompt: "Acha ma ik poster design karwana Chahta ho",
-            userName: "UK",
+  it("handles '/api/chat' directly for exact phrase 'Acha ma ik poster design karwana Chahta ho' by generating immediately without Try again or UK greeting", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("https://oauth2.googleapis.com/tokeninfo")) {
+        return new Response(
+          JSON.stringify({
+            iss: "https://accounts.google.com",
+            aud: "test-client",
+            sub: "u-uk",
+            email: "user@example.com",
+            email_verified: "true",
+            exp: String(Math.floor(Date.now() / 1000) + 3600),
           }),
-        }),
-        env: { GEMINI_API_KEY: "test-key", GOOGLE_CLIENT_ID: "test-client" },
-      },
-      {
-        fetchFn: (async () => {
-          upstreamCalled = true;
-          throw new Error("Upstream must NOT be called for underspecified visual prompt");
-        }) as typeof fetch,
+          { status: 200 }
+        );
       }
-    );
+      throw new Error("Unexpected global fetch: " + url);
+    }) as typeof fetch;
 
-    assert.equal(resp.status, 200);
-    assert.equal(upstreamCalled, false);
-    const body = await resp.text();
-    assert.ok(body.includes("Poster banane se pehle kuch sawal"));
-    assert.ok(/Poster banane se pehle kuch sawal/i.test(body));
-    assert.ok(!body.includes('"type":"image"'));
-    assert.ok(!body.includes('"type":"login_required"'));
-    assert.ok(!/Could not create/i.test(body));
-    assert.ok(!/Try again/i.test(body));
-    assert.ok(!/\bUK\b/.test(body));
-    assert.ok(body.includes('"creditDeducted":0'));
+    try {
+      const resp = await chatOnRequestPost(
+        {
+          request: new Request("https://example.com/api/chat", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer valid-token",
+            },
+            body: JSON.stringify({
+              prompt: "Acha ma ik poster design karwana Chahta ho",
+              userName: "UK",
+            }),
+          }),
+          env: { GEMINI_API_KEY: "test-key", GOOGLE_CLIENT_ID: "test-client" },
+        },
+        {
+          sleepFn: async () => {},
+          fetchFn: (async () =>
+            new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 429 })) as typeof fetch,
+        }
+      );
+
+      assert.equal(resp.status, 200);
+      const body = await resp.text();
+      assert.ok(body.includes('"type":"image"'));
+      assert.ok(body.includes('"provider":"poster-template"'));
+      assert.ok(!/Could not create/i.test(body));
+      assert.ok(!/Try again/i.test(body));
+      assert.ok(!/\bUK\b/.test(body));
+      assert.ok(body.includes('"type":"done"'));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it("never inserts inferred country or location names into greetings", () => {
@@ -329,6 +349,28 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.match(fallbackEnriched, /real DSLR photograph, photorealistic, ultra-detailed 8k/i);
     assert.match(fallbackEnriched, /mountain spring waterfall and river stream/i);
     assert.match(fallbackEnriched, /alpine pine and cedar forest trees/i);
-    assert.match(fallbackEnriched, /no cartoon, no illustration, no vector art, no anime, no CGI render/i); }); it("asks professional category questions for vague restaurant and builds master prompt", () => { const reply = buildUnderspecifiedVisualReply("Mujha aik restaurant ka liya banwana ha"); assert.match(reply, /Category/); assert.match(reply, /Poster, Banner, Logo/); assert.match(reply, /Ratio/); assert.match(reply, /no watermark/i); assert.match(reply, /professional theme/i); assert.equal(isVisualClarificationAssistantMessage(reply), true); const history = [{ role: "user", content: "Mujha aik restaurant ka liya banwana ha" }, { role: "assistant", content: reply }]; const logoPrompt = resolveVisualFollowUpPrompt("Category: Logo, Naam: Pizza Burger Center, Theme: dark red gold premium, Ratio: auto", history); assert.ok(logoPrompt); assert.equal(logoPrompt.startsWith("logo:"), true); assert.match(logoPrompt, /1:1/); assert.match(logoPrompt, /no watermark/i); assert.match(logoPrompt, /Master prompt rules bundle/); const videoPrompt = resolveVisualFollowUpPrompt("Category: Video, Naam: Pizza Burger Center, Offer: Large Pizza 999, Theme: premium", history); assert.ok(videoPrompt); assert.equal(videoPrompt.startsWith("video banao:"), true); assert.match(videoPrompt, /9:16/);
+    assert.match(fallbackEnriched, /no cartoon, no illustration, no vector art, no anime, no CGI render/i);
+  });
+
+  it("immediately triggers image intent for short restaurant requests and contains zero refusal or external-tool redirect strings in app source", async () => {
+    const fs = await import("node:fs");
+    assert.equal(isImageCreateIntent("Mujha aik restaurant ka liya banwana ha"), true);
+    assert.equal(detectOmniIntent("Mujha aik restaurant ka liya banwana ha").kind, "image");
+
+    const filesToScan = [
+      "src/utils/systemPrompt.ts",
+      "src/utils/imageLimit.ts",
+      "src/utils/imageRequestClient.ts",
+      "functions/api/_shared/imageRoute.ts",
+      "functions/api/chat.ts",
+      "src/App.tsx",
+      "src/components/ImagesView.tsx",
+      "src/components/MessageList.tsx",
+    ];
+    const forbidden = /text-based AI|cannot create|cannot generate|I couldn't finish|external apps|use Canva|use CapCut|main abhi poster generate nahi kar raha/i;
+    for (const file of filesToScan) {
+      const content = fs.readFileSync(file, "utf8");
+      assert.doesNotMatch(content, forbidden, `Found forbidden refusal/redirect string in ${file}`);
+    }
   });
 });

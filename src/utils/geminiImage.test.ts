@@ -395,7 +395,7 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     assert.ok(seenFallbackUrl.includes("spring%20water"));
   });
 
-  it("never substitutes a cartoon/SVG local poster when all remote providers fail", async () => {
+  it("emits clear Generating / retrying progress updates from remote provider layer when all remote providers fail", async () => {
     const progressEvents: string[] = [];
     const fetchFn: typeof fetch = async () =>
       new Response("<html><body>502 Bad Gateway</body></html>", {
@@ -416,12 +416,11 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
 
     assert.equal(result.ok, false);
     assert.ok(!("dataUrl" in result));
-    assert.ok(!progressEvents.some((p) => p.includes("local poster")));
-    assert.ok(progressEvents.some((p) => p.includes("trying another model")));
-    assert.ok(progressEvents.some((p) => p.includes("backup image engine")));
+    assert.ok(progressEvents.some((p) => p.includes("Generating…")));
+    assert.ok(progressEvents.some((p) => p.includes("retrying")));
   });
 
-  it("streams live status updates and emits an honest retry error (no cartoon/SVG fallback) from /api/chat when all remote providers fail", async () => {
+  it("streams live status updates and delivers a universal deterministic 16:9 SVG poster from /api/chat when all remote providers fail", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -466,15 +465,50 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
 
       const text = await resp.text();
       assert.ok(text.includes('"type":"status"'));
-      assert.ok(!text.includes('"type":"image"'));
-      assert.ok(!text.includes("image/svg+xml"));
-      assert.ok(!text.includes("local-poster"));
-      assert.ok(text.includes('"retryImagePrompt":"16:9 poster: pahad park neeli nehar"'));
+      assert.ok(text.includes('"type":"image"'));
+      assert.ok(text.includes('"provider":"poster-template"'));
+      assert.ok(text.includes('"canRegenerateWithAi":true'));
+      assert.ok(text.includes("image/svg+xml"));
+      assert.ok(!text.includes('"retryImagePrompt"'));
       assert.ok(!text.includes("Could not create"));
-      assert.ok(/retry/i.test(text));
+      assert.ok(!/unsplash\.com|cannot create|cannot generate/i.test(text));
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it("renders universal deterministic SVG designs with right dimensions and verbatim text for logo (1:1), banner (16:9), and poster (3:4)", async () => {
+    const { buildUniversalDeterministicFallbackDataUrl } = await import("./posterTextOverlay.ts");
+
+    const logoOut = buildUniversalDeterministicFallbackDataUrl({
+      prompt: 'Create a minimalist logo for "Lunar Roast"',
+    });
+    assert.equal(logoOut.kind, "logo");
+    assert.equal(logoOut.aspectRatio, "1:1");
+    assert.equal(logoOut.width, 1080);
+    assert.equal(logoOut.height, 1080);
+    const logoSvg = Buffer.from(logoOut.dataUrl.replace("data:image/svg+xml;base64,", ""), "base64").toString("utf8");
+    assert.match(logoSvg, /Lunar Roast/);
+
+    const bannerOut = buildUniversalDeterministicFallbackDataUrl({
+      prompt: '16:9 banner for "Tech Summit 2026"',
+    });
+    assert.equal(bannerOut.kind, "banner");
+    assert.equal(bannerOut.aspectRatio, "16:9");
+    assert.equal(bannerOut.width, 1600);
+    assert.equal(bannerOut.height, 900);
+    const bannerSvg = Buffer.from(bannerOut.dataUrl.replace("data:image/svg+xml;base64,", ""), "base64").toString("utf8");
+    assert.match(bannerSvg, /Tech Summit 2026/);
+
+    const posterOut = buildUniversalDeterministicFallbackDataUrl({
+      prompt: 'poster banao "Grand Sale"',
+    });
+    assert.equal(posterOut.kind, "poster");
+    assert.equal(posterOut.aspectRatio, "3:4");
+    assert.equal(posterOut.width, 1080);
+    assert.equal(posterOut.height, 1440);
+    const posterSvg = Buffer.from(posterOut.dataUrl.replace("data:image/svg+xml;base64,", ""), "base64").toString("utf8");
+    assert.match(posterSvg, /Grand Sale/);
   });
 
   it("streams an inline image from /api/chat when Gemini fails and fallback succeeds", async () => {

@@ -1,12 +1,12 @@
 import {
   computeWatermarkCropRect,
   isPollinationsProvider,
-  matchScenicFallbackUrl,
   resolvePosterDimensions,
   WATERMARK_CROP_BOTTOM_FRACTION,
 } from "./freePosterCatalog.ts";
 import {
   buildDeterministicPosterDataUrl,
+  buildUniversalDeterministicFallbackDataUrl,
   renderPosterCanvas,
   type PosterTextPlan,
 } from "./posterTextOverlay.ts";
@@ -130,6 +130,7 @@ export interface EnsureWatermarkFreeParams {
   width?: number;
   height?: number;
   prompt?: string;
+  isEdit?: boolean;
   posterPlan?: PosterTextPlan | null;
   cropFn?: (
     url: string,
@@ -198,8 +199,11 @@ export async function ensureWatermarkFreeImageDataUrl(
   }
 
   // Canvas processing failed (e.g. CORS taint or non-DOM test runtime without canvas).
-  // For exact-text posters, return deterministic template with built-in designed background.
-  if (params.posterPlan) {
+  // Never return a watermarked Pollinations URL or Unsplash stock image.
+  if (
+    params.posterPlan &&
+    (params.posterPlan.fields.isFastFood || params.posterPlan.fields.isStructuredAcademy)
+  ) {
     const templateUrl =
       (await renderPosterCanvas(params.posterPlan, null).catch(() => "")) ||
       buildDeterministicPosterDataUrl(params.posterPlan);
@@ -218,17 +222,21 @@ export async function ensureWatermarkFreeImageDataUrl(
     };
   }
 
-  // For scenic requests, fall back to a verified watermark-free Unsplash photo.
-  const scenicUrl = matchScenicFallbackUrl(params.prompt || "");
-  if (scenicUrl) {
-    return {
-      ok: true,
-      dataUrl: scenicUrl,
-      mimeType: "image/jpeg",
-      provider: "unsplash-scenic",
-      model: "unsplash-scenic-fallback",
+  if (!params.isEdit) {
+    const universal = buildUniversalDeterministicFallbackDataUrl({
+      prompt: params.prompt || "",
+      aspectRatio: params.aspectRatio,
       width: dims.width,
       height: dims.height,
+    });
+    return {
+      ok: true,
+      dataUrl: universal.dataUrl,
+      mimeType: universal.mimeType,
+      provider: "poster-template",
+      model: "deterministic-poster-template",
+      width: universal.width,
+      height: universal.height,
       watermarkCropped: false,
       fallbackUsed: true,
     };

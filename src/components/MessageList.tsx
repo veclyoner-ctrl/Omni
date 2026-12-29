@@ -17,6 +17,7 @@ import {
   KeyRound,
   ImageOff,
   RotateCw,
+  RefreshCw,
   Film,
   Maximize2,
 } from "lucide-react";
@@ -50,6 +51,8 @@ interface MessageListProps {
   onOpenAuth?: (reason?: string) => void;
   onEditMessage?: (msgId: string, newText: string, preservedAttachments?: Attachment[]) => void;
   onRetryImage?: (msgId: string, prompt: string) => void;
+  onNewVariationImage?: (msgId: string, prompt: string, aspectRatio?: string) => void;
+  onRegenerateImage?: (msgId: string, prompt: string, aspectRatio?: string) => void;
   onRetryChat?: (msgId: string, prompt: string) => void;
   onContinueMessage?: (msgId: string) => void;
   onOpenVideoStudio?: () => void;
@@ -527,6 +530,8 @@ export function MessageList({
   onOpenAuth,
   onEditMessage,
   onRetryImage,
+  onNewVariationImage,
+  onRegenerateImage,
   onRetryChat,
   onContinueMessage,
   onOpenVideoStudio,
@@ -891,6 +896,41 @@ export function MessageList({
                       <Download className="w-3.5 h-3.5" />
                       <span>Download</span>
                     </button>
+                    {!readOnly && onNewVariationImage && !msg.image.edited && (
+                      <button
+                        type="button"
+                        disabled={Boolean(msg.isRetryingImage)}
+                        onClick={() =>
+                          onNewVariationImage(msg.id, msg.image!.prompt, msg.image!.aspectRatio)
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-60 transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${msg.isRetryingImage ? "animate-spin" : ""}`} />
+                        <span>New Variation</span>
+                      </button>
+                    )}
+                    {!readOnly &&
+                      (onRegenerateImage || onRetryImage) &&
+                      (msg.image.canRegenerateWithAi || msg.image.provider === "poster-template") && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={Boolean(msg.isRetryingImage)}
+                            onClick={() =>
+                              onRegenerateImage
+                                ? onRegenerateImage(msg.id, msg.image!.prompt, msg.image!.aspectRatio)
+                                : onRetryImage?.(msg.id, msg.image!.prompt)
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-900/50 disabled:opacity-60 transition-colors cursor-pointer"
+                          >
+                            <RotateCw className={`w-3.5 h-3.5 ${msg.isRetryingImage ? "animate-spin" : ""}`} />
+                            <span>Regenerate with AI</span>
+                          </button>
+                          <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60">
+                            Generated in-app
+                          </span>
+                        </>
+                      )}
                     {!readOnly && (
                       <button
                         type="button"

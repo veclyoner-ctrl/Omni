@@ -72,15 +72,15 @@ describe("Unlimited usage (no app-level limits, caps, or timers)", () => {
     assert.equal(refilled.state.imagesRemaining, UNLIMITED_ALLOWANCE_VALUE);
   });
 
-  it("always returns friendly retry messages without limit-full or countdown wording", () => {
+  it("always returns friendly visual messages without limit-full, countdown, or refusal wording", () => {
     const start = 1_700_000_000_000;
     for (const samplePrompt of ["make a poster", "poster banao", "پوسٹر بناؤ"]) {
       const msg = buildImageLimitReply(
         { limitedUntil: start + 3600_000, isEstimated: true, setAt: start },
         samplePrompt
       );
-      assert.ok(!/limit full|24\s*hours?|10\s*hours?|15\s*hours?|exhausted|quota/i.test(msg), `Found limit wording: ${msg}`);
-      assert.ok(/retry|دوبارہ/i.test(msg), `Expected friendly retry text: ${msg}`);
+      assert.ok(!/limit full|24\s*hours?|10\s*hours?|15\s*hours?|exhausted|quota|couldn't finish|cannot create|cannot generate/i.test(msg), `Found disallowed wording: ${msg}`);
+      assert.ok(/regenerate|variation|ورژن/i.test(msg), `Expected friendly regenerate/variation text: ${msg}`);
     }
   });
 
@@ -343,7 +343,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
     exp: Math.floor(Date.now() / 1000) + 3600,
   });
 
-  it("asks clarifying details on vague requests like 'hi mujha aik poster bnana ha' and generates immediately on specific requests", async () => {
+  it("generates immediately on both short prompts like 'hi mujha aik poster bnana ha' and specific prompts with zero clarification dead-ends", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -354,41 +354,14 @@ describe("Cloudflare Pages chat generates images immediately with no options men
     }) as typeof fetch;
 
     try {
-      for (const vaguePrompt of ["hi mujha aik poster bnana ha", "poster bana do", "make a poster", "تصویر بناؤ"]) {
-        let providerCalls = 0;
-        const response = await chatOnRequestPost(
-          {
-            request: new Request("https://example.com/api/chat", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: "Bearer test-google-token",
-              },
-              body: JSON.stringify({ prompt: vaguePrompt }),
-            }),
-            env: {
-              GEMINI_API_KEY: "test-gemini-key",
-              GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
-            },
-          },
-          {
-            fetchFn: (async () => {
-              providerCalls++;
-              return new Response(
-                JSON.stringify({ output_image: { mime_type: "image/png", data: "aGVsbG8=" } }),
-                { status: 200 }
-              );
-            }) as typeof fetch,
-          }
-        );
-        const body = await response.text();
-        assert.equal(providerCalls, 0, `Must NOT call image provider for vague prompt: ${vaguePrompt}`);
-        assert.ok(!body.includes('"type":"image"'), `Must NOT emit image event for vague prompt: ${vaguePrompt}`);
-        assert.ok(!body.includes('"retryImagePrompt"'), `Must NOT show retry error for vague prompt: ${vaguePrompt}`);
-        assert.ok(body.includes('"type":"done"'), `Expected normal done reply for: ${vaguePrompt}`);
-      }
-
-      for (const specificPrompt of [
+      for (const directPrompt of [
+        "hi mujha aik poster bnana ha",
+        "poster bana do",
+        "logo bana do",
+        "banner chahiye",
+        "tasveer banao",
+        "make a poster",
+        "تصویر بناؤ",
         "Make a poster of a blue robot drinking tea",
         "poster bna do school function ke liye",
         "mje thumbnail chahiye biology ki video ke liye",
@@ -403,7 +376,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
                 "Content-Type": "application/json",
                 Authorization: "Bearer test-google-token",
               },
-              body: JSON.stringify({ prompt: specificPrompt }),
+              body: JSON.stringify({ prompt: directPrompt }),
             }),
             env: {
               GEMINI_API_KEY: "test-gemini-key",
@@ -421,8 +394,9 @@ describe("Cloudflare Pages chat generates images immediately with no options men
           }
         );
         const body = await response.text();
-        assert.equal(providerCalls, 1, `Expected immediate generation for: ${specificPrompt}`);
-        assert.ok(body.includes('"type":"image"'), `Missing image event for: ${specificPrompt}`);
+        assert.equal(providerCalls, 1, `Expected immediate generation for: ${directPrompt}`);
+        assert.ok(body.includes('"type":"image"'), `Missing image event for: ${directPrompt}`);
+        assert.ok(!body.includes('"retryImagePrompt"'), `Must NOT show retry error for: ${directPrompt}`);
         assert.ok(!body.includes('"type":"quota_exceeded"'));
         assert.ok(!body.includes('"type":"image_limit"'));
       }
@@ -431,7 +405,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
     }
   });
 
-  it("returns an honest friendly retry error (no cartoon/SVG fallback, no limit pill) when all remote providers fail", async () => {
+  it("delivers an in-app deterministic SVG design (never refusal/retry error or Unsplash) when all remote providers return 429", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -466,11 +440,14 @@ describe("Cloudflare Pages chat generates images immediately with no options men
       const body = await response.text();
       assert.ok(!body.includes('"type":"image_limit"'));
       assert.ok(!body.includes('"type":"quota_exceeded"'));
-      assert.ok(!/RESOURCE_EXHAUSTED|limit full|10-hour|15h/i.test(body));
-      assert.ok(!body.includes('"provider":"local-poster"'));
-      assert.ok(!body.includes("image/svg+xml"));
-      assert.ok(body.includes('"retryImagePrompt":"create a poster for a coffee shop"'));
-      assert.ok(/retry/i.test(body));
+      assert.ok(!/RESOURCE_EXHAUSTED|limit full|10-hour|15h|cannot create|cannot generate|Canva|CapCut/i.test(body));
+      assert.ok(!/unsplash\.com/i.test(body));
+      assert.ok(body.includes('"type":"image"'));
+      assert.ok(body.includes('"provider":"poster-template"'));
+      assert.ok(body.includes('"canRegenerateWithAi":true'));
+      assert.ok(body.includes("image/svg+xml"));
+      assert.ok(!body.includes('"retryImagePrompt"'));
+      assert.ok(body.includes('"type":"done"'));
     } finally {
       globalThis.fetch = originalFetch;
     }

@@ -10,11 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
-import {
-  buildUnderspecifiedVisualReply,
-  isUnderspecifiedVisualRequest,
-  type ImageLimitState,
-} from "../utils/imageLimit";
+import type { ImageLimitState } from "../utils/imageLimit";
 import type { ActiveLimitPill } from "../utils/allowances";
 import type { StreamAllowanceSnapshot } from "../utils/chatStream";
 import { downloadImageDataUrl } from "../utils/imageDownload";
@@ -94,11 +90,18 @@ interface ResultImage {
   height?: number;
   seed?: number;
   provider?: string;
+  model?: string;
+  canRegenerateWithAi?: boolean;
+  httpStatus?: number;
   saved: boolean;
 }
 
-function makeFreshSeed(): number {
-  return Math.floor(100_000 + Math.random() * 899_999_999);
+function makeFreshSeed(excludeSeed?: number): number {
+  let next = Math.floor(100_000 + Math.random() * 899_999_999);
+  if (typeof excludeSeed === "number" && next === excludeSeed) {
+    next = (next + 7919) % 899_999_999 + 100_000;
+  }
+  return next;
 }
 
 export function ImagesView({
@@ -125,6 +128,7 @@ export function ImagesView({
   const [statusText, setStatusText] = useState("");
   const [successNote, setSuccessNote] = useState("");
   const [notice, setNotice] = useState("");
+  const [errorDiagnostic, setErrorDiagnostic] = useState("");
   const [canRetry, setCanRetry] = useState(false);
   const [result, setResult] = useState<ResultImage | null>(null);
   const [seed, setSeed] = useState<number>(() => makeFreshSeed());
@@ -412,11 +416,6 @@ export function ImagesView({
       setNotice("Please upload an image to edit first.");
       return;
     }
-    if (mode === "create" && isUnderspecifiedVisualRequest(finalPrompt, false)) {
-      setCanRetry(false);
-      setNotice(buildUnderspecifiedVisualReply(finalPrompt));
-      return;
-    }
 
     const activeSeed = overrideSeed ?? seed;
     inFlightRef.current = true;
@@ -424,6 +423,7 @@ export function ImagesView({
     abortControllerRef.current = controller;
 
     setNotice("");
+    setErrorDiagnostic("");
     setSuccessNote("");
     setCanRetry(false);
     setLoading(true);
@@ -464,13 +464,21 @@ export function ImagesView({
           onRequireAuth(response.error || "Please sign in with Google to create or edit images.");
           return;
         }
+        const diagParts = [
+          response.provider ? `provider: ${response.provider}` : "",
+          response.httpStatus ? `status: ${response.httpStatus}` : "",
+          response.errorCode ? `code: ${response.errorCode}` : "",
+          typeof response.seed === "number" ? `seed: ${response.seed}` : "",
+        ].filter(Boolean);
         setNotice(response.error);
+        setErrorDiagnostic(diagParts.join(" · "));
         setCanRetry(true);
         return;
       }
 
       setCanRetry(false);
       setNotice("");
+      setErrorDiagnostic("");
       const resolvedSeed = response.seed ?? activeSeed;
       setSeed(resolvedSeed);
       setResult({
@@ -481,6 +489,11 @@ export function ImagesView({
         height: response.height ?? activeSizePreset.height,
         seed: resolvedSeed,
         provider: response.provider,
+        model: response.model,
+        canRegenerateWithAi: Boolean(
+          response.canRegenerateWithAi || response.provider === "poster-template"
+        ),
+        httpStatus: response.httpStatus,
         saved: true,
       });
       setSuccessNote(
@@ -509,11 +522,13 @@ export function ImagesView({
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await runGeneration();
+    const freshSeed = makeFreshSeed(seed);
+    setSeed(freshSeed);
+    await runGeneration(freshSeed);
   };
 
   const handleNewVariation = () => {
-    const nextSeed = makeFreshSeed();
+    const nextSeed = makeFreshSeed(result?.seed ?? seed);
     setSeed(nextSeed);
     void runGeneration(nextSeed);
   };
@@ -994,15 +1009,22 @@ export function ImagesView({
 
         {!loading && notice && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-3 bg-zinc-50 dark:bg-zinc-900">
-            <span>{notice}</span>
-            {canRetry && (
+            <div className="space-y-1">
+              <div>{notice}</div>
+              {errorDiagnostic && (
+                <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+                  {errorDiagnostic}
+                </div>
+              )}
+            </div>
+            {canRetry && mode === "edit" && (
               <button
                 type="button"
                 onClick={(e) => void handleGenerate(e as unknown as React.FormEvent)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 shrink-0 cursor-pointer"
               >
                 <RotateCw className="w-3.5 h-3.5" />
-                <span>Try again</span>
+                <span>Try edit again</span>
               </button>
             )}
           </div>
@@ -1036,6 +1058,22 @@ export function ImagesView({
                 <RefreshCw className="w-4 h-4" />
                 <span>New Variation</span>
               </button>
+              {(result.canRegenerateWithAi || result.provider === "poster-template") && (
+                <>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleNewVariation}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-900/50 disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    <RotateCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+                    <span>Regenerate with AI</span>
+                  </button>
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60">
+                    Generated in-app
+                  </span>
+                </>
+              )}
               <button
                 type="button"
                 disabled={result.saved}
@@ -1055,8 +1093,12 @@ export function ImagesView({
                 )}
               </button>
             </div>
-            <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-              {result.width}×{result.height} · Seed {result.seed} · Saved automatically to your local Library.
+            <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400 font-mono">
+              {result.provider ? `provider: ${result.provider}` : "provider: unknown"}
+              {result.model ? ` · model: ${result.model}` : ""}
+              {typeof result.seed === "number" ? ` · seed: ${result.seed}` : ""}
+              {typeof result.httpStatus === "number" ? ` · status: ${result.httpStatus}` : ""}
+              {` · ${result.width}×${result.height}`}
             </p>
           </div>
         )}

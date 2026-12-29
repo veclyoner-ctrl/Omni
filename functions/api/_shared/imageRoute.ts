@@ -10,19 +10,13 @@ import {
   type GeminiImageOutcome,
   type WorkersAIBindingLike,
 } from "./geminiImage.ts";
-import {
-  buildUnderspecifiedVisualReply,
-  inferImageAspectRatio,
-  isUnderspecifiedVisualRequest,
-} from "../../../src/utils/imageLimit.ts";
+import { inferImageAspectRatio } from "../../../src/utils/imageLimit.ts";
 import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher.ts";
 import { translateRomanUrduVisualCommand } from "../../../src/utils/romanUrduVisualTranslator.ts";
-import {
-  matchScenicFallbackUrl,
-  resolvePosterDimensions,
-} from "../../../src/utils/freePosterCatalog.ts";
+import { resolvePosterDimensions } from "../../../src/utils/freePosterCatalog.ts";
 import {
   buildDeterministicPosterDataUrl,
+  buildUniversalDeterministicFallbackDataUrl,
   extractPosterTextPlan,
   POSTER_BACKGROUND_MARKER,
   POSTER_CANVAS_HEIGHT,
@@ -111,17 +105,17 @@ export function validateSourceImageDataUrl(value: unknown):
 export function buildFriendlyImageFailureMessage(promptText: string, isEdit = false): string {
   if (/[\u0600-\u06FF]/.test(promptText)) {
     return isEdit
-      ? "ابھی اس تصویر میں ترمیم مکمل نہیں ہو سکی — آپ کی تصویر اور تفصیل محفوظ ہے، آپ دوبارہ کوشش کر سکتے ہیں۔"
-      : "ابھی یہ تصویر مکمل نہیں ہو سکی — آپ کی تفصیل محفوظ ہے، آپ دوبارہ کوشش کر سکتے ہیں۔";
+      ? "آپ کی تصویر اور تفصیل محفوظ ہے — براہِ کرم دوبارہ ترمیم کی کوشش کریں۔"
+      : "آپ کا ڈیزائن تیار ہے — آپ Regenerate with AI سے نیا ورژن بھی بنا سکتے ہیں۔";
   }
   if (/\b(banao|bnao|tasveer|tasweer|lagao|hatao|badlo|krni|hy|mene|mje|mujhe)\b/i.test(promptText)) {
     return isEdit
-      ? "Abhi is photo par edit mukammal nahi ho saka — aap ki photo aur prompt mehfooz hai, aap dobara retry kar sakte hain."
-      : "Abhi yeh image mukammal nahi ho saki — aap ka prompt mehfooz hai, aap dobara retry kar sakte hain.";
+      ? "Aap ki photo aur prompt mehfooz hai — edit ke liye dobara try karein."
+      : "Aap ka design tayar hai — aap Regenerate with AI bhi try kar sakte hain.";
   }
   return isEdit
-    ? "I couldn't finish editing that photo just now — your photo and prompt are saved so you can retry anytime."
-    : "I couldn't finish that image just now — your prompt is saved so you can retry anytime.";
+    ? "Your photo and prompt are saved — please try editing again."
+    : "Your design is ready — you can click Regenerate with AI anytime.";
 }
 
 export interface ExecuteImageRequestBody {
@@ -162,6 +156,27 @@ const completedImageSuccessCache = new Map<
   { expiresAt: number; response: ExecuteImageResponse }
 >();
 const IDEMPOTENT_SUCCESS_TTL_MS = 120_000;
+
+export function buildImageRequestCacheKey(params: {
+  userId: string;
+  idempotencyKey?: string;
+  prompt: string;
+  seed?: number;
+  width: number;
+  height: number;
+  aspectRatio: string;
+}): string {
+  const rawIdemp = (params.idempotencyKey || "").trim().slice(0, 128);
+  if (!rawIdemp) return "";
+  const canonical = `${params.prompt.trim()}|${params.seed ?? "noseed"}|${params.width}x${params.height}|${params.aspectRatio}`;
+  let h1 = 0x811c9dc5;
+  for (let i = 0; i < canonical.length; i++) {
+    h1 ^= canonical.charCodeAt(i);
+    h1 = Math.imul(h1, 0x01000193);
+  }
+  const digest = (h1 >>> 0).toString(16).padStart(8, "0");
+  return `${params.userId}:${rawIdemp}:${digest}:${canonical.length}`;
+}
 
 export function clearImageRouteIdempotencyCache(): void {
   inFlightImageRequests.clear();
@@ -227,18 +242,6 @@ export async function executeOmniImageRequest(
   }
 
   const isEdit = Boolean(sourceImageResult.image || editMode);
-  if (!isEdit && isUnderspecifiedVisualRequest(cleanPrompt, false)) {
-    return {
-      status: 400,
-      body: {
-        error: buildUnderspecifiedVisualReply(cleanPrompt),
-        code: "NEEDS_VISUAL_DETAILS",
-        needsDetails: true,
-        retryable: false,
-        creditDeducted: 0,
-      },
-    };
-  }
   const requestedAspectRatio =
     typeof body.aspectRatio === "string" && VALID_ASPECT_RATIOS.has(body.aspectRatio)
       ? body.aspectRatio
@@ -286,9 +289,9 @@ export async function executeOmniImageRequest(
     return {
       status: 503,
       body: {
-        error: "Photo editing is temporarily unavailable right now — your photo and prompt are saved so you can retry shortly.",
-        code: "IMAGE_EDIT_UNAVAILABLE",
-        retryable: false,
+        error: "Your photo and prompt are saved — please try editing again shortly.",
+        code: "IMAGE_EDIT_RETRY",
+        retryable: true,
         creditDeducted: 0,
       },
     };
@@ -298,7 +301,15 @@ export async function executeOmniImageRequest(
     typeof body?.idempotencyKey === "string" && body.idempotencyKey.trim()
       ? body.idempotencyKey.trim().slice(0, 128)
       : "";
-  const cacheKey = rawIdemp ? `${userId}:${rawIdemp}` : "";
+  const cacheKey = buildImageRequestCacheKey({
+    userId,
+    idempotencyKey: rawIdemp,
+    prompt: posterPlan ? posterPlan.backgroundPrompt : cleanPrompt,
+    seed: requestedSeed,
+    width: resolvedDims.width,
+    height: resolvedDims.height,
+    aspectRatio: safeAspectRatio,
+  });
 
   if (cacheKey) {
     const cached = completedImageSuccessCache.get(cacheKey);
@@ -327,8 +338,14 @@ export async function executeOmniImageRequest(
       rawIdemp || undefined
     );
 
-    if (!reservationResult.ok) {
-      if (isPosterMode && posterPlan && reservationResult.reason !== "exhausted") {
+    const buildDeterministicCreationResponse = (
+      extraFields?: Record<string, unknown>
+    ): ExecuteImageResponse => {
+      if (
+        isPosterMode &&
+        posterPlan &&
+        (posterPlan.fields.isFastFood || posterPlan.fields.isStructuredAcademy)
+      ) {
         return {
           status: 200,
           body: {
@@ -342,12 +359,50 @@ export async function executeOmniImageRequest(
             creditDeducted: 0,
             model: "deterministic-poster-template",
             fallbackUsed: true,
+            canRegenerateWithAi: true,
             provider: "poster-template",
             keySlotsConfigured: keySlots.length,
             posterMode: true,
             posterFallbackDisabled: true,
+            ...(requestedSeed !== undefined ? { seed: requestedSeed } : {}),
+            ...(extraFields || {}),
           },
         };
+      }
+      const universal = buildUniversalDeterministicFallbackDataUrl({
+        prompt: cleanPrompt,
+        aspectRatio: safeAspectRatio,
+        width: resolvedDims.width,
+        height: resolvedDims.height,
+        sizePreset: body.sizePreset,
+        seed: requestedSeed,
+      });
+      return {
+        status: 200,
+        body: {
+          dataUrl: universal.dataUrl,
+          mimeType: universal.mimeType,
+          prompt: cleanPrompt,
+          aspectRatio: universal.aspectRatio,
+          width: universal.width,
+          height: universal.height,
+          edited: false,
+          creditDeducted: 0,
+          model: "deterministic-poster-template",
+          fallbackUsed: true,
+          canRegenerateWithAi: true,
+          provider: "poster-template",
+          keySlotsConfigured: keySlots.length,
+          posterMode: isPosterMode,
+          ...(requestedSeed !== undefined ? { seed: requestedSeed } : {}),
+          ...(extraFields || {}),
+        },
+      };
+    };
+
+    if (!reservationResult.ok) {
+      if (!isEdit && reservationResult.reason !== "exhausted") {
+        return buildDeterministicCreationResponse();
       }
       return {
         status: reservationResult.reason === "exhausted" ? 429 : 503,
@@ -465,6 +520,7 @@ export async function executeOmniImageRequest(
 
       // Free no-key Pollinations Flux background fallback for exact-text posters.
       // STRICTLY sends only posterPlan.backgroundPrompt (zero user exact text).
+      let freeBgFailure: { status?: number; errorStatus?: string } | null = null;
       if (isPosterMode && posterPlan) {
         const freeBgFn = deps.generateFreeBackground ?? generatePollinationsFluxBackground;
         const freeBg = await freeBgFn(posterPlan.backgroundPrompt, safeAspectRatio, {
@@ -505,68 +561,39 @@ export async function executeOmniImageRequest(
           }
           return fluxResp;
         }
+        freeBgFailure = { status: freeBg.status, errorStatus: freeBg.errorStatus };
       }
 
       await refundOnce();
-      if (isPosterMode && posterPlan) {
-        return {
-          status: 200,
-          body: {
-            dataUrl: buildDeterministicPosterDataUrl(posterPlan),
-            mimeType: "image/svg+xml",
-            prompt: cleanPrompt,
-            aspectRatio: safeAspectRatio,
-            width: POSTER_CANVAS_WIDTH,
-            height: POSTER_CANVAS_HEIGHT,
-            edited: false,
-            creditDeducted: 0,
-            model: "deterministic-poster-template",
-            fallbackUsed: true,
-            provider: "poster-template",
-            posterMode: true,
-            posterFallbackDisabled: true,
-            ...(Array.isArray(generated.keySlotsTried) ? { keySlotsTried: generated.keySlotsTried } : {}),
-            keySlotsConfigured: keySlots.length,
-          },
-        };
-      }
-
-      // Scenic photo fallback so scenic prompts never dead-end on "Try again".
+      // Always deliver a deterministic in-app visual design for non-edit creation requests
+      // when every remote AI provider/key fails — never fail with an error or substitute stock photos.
       if (!isEdit) {
-        const scenicUrl = matchScenicFallbackUrl(cleanPrompt);
-        if (scenicUrl) {
-          return {
-            status: 200,
-            body: {
-              dataUrl: scenicUrl,
-              mimeType: "image/jpeg",
-              prompt: cleanPrompt,
-              aspectRatio: safeAspectRatio,
-              width: resolvedDims.width,
-              height: resolvedDims.height,
-              edited: false,
-              creditDeducted: 0,
-              model: "unsplash-scenic-fallback",
-              fallbackUsed: true,
-              provider: "unsplash-scenic",
-              keySlotsConfigured: keySlots.length,
-              posterMode: isPosterMode,
-            },
-          };
-        }
+        return buildDeterministicCreationResponse(
+          Array.isArray(generated.keySlotsTried)
+            ? { keySlotsTried: generated.keySlotsTried }
+            : undefined
+        );
       }
 
-      const failureStatus = generated.status === 429 ? 429 : 502;
+      const failureStatus =
+        freeBgFailure?.status === 429 || generated.status === 429 ? 429 : 502;
+      const upstreamStatus = freeBgFailure?.status ?? generated.status ?? 0;
+      const upstreamCode =
+        freeBgFailure?.errorStatus ||
+        (generated.posterFallbackDisabled
+          ? "POSTER_GEMINI_UNAVAILABLE"
+          : generated.quotaHit
+          ? "UPSTREAM_RATE_LIMIT"
+          : generated.errorStatus || "IMAGE_GENERATION_FAILED");
+
       return {
         status: failureStatus,
         body: {
           error: buildFriendlyImageFailureMessage(cleanPrompt, isEdit),
-          code: generated.posterFallbackDisabled
-            ? "POSTER_GEMINI_UNAVAILABLE"
-            : generated.quotaHit
-            ? "UPSTREAM_RATE_LIMIT"
-            : "IMAGE_GENERATION_FAILED",
-          provider: "gemini",
+          code: upstreamCode,
+          provider: freeBgFailure ? "pollinations-flux" : "gemini",
+          providerStatus: upstreamStatus,
+          ...(requestedSeed !== undefined ? { seed: requestedSeed } : {}),
           posterMode: isPosterMode,
           posterFallbackDisabled: Boolean(generated.posterFallbackDisabled),
           ...(Array.isArray(generated.keySlotsTried) ? { keySlotsTried: generated.keySlotsTried } : {}),
@@ -577,26 +604,8 @@ export async function executeOmniImageRequest(
       };
     } catch {
       await refundOnce();
-      if (isPosterMode && posterPlan) {
-        return {
-          status: 200,
-          body: {
-            dataUrl: buildDeterministicPosterDataUrl(posterPlan),
-            mimeType: "image/svg+xml",
-            prompt: cleanPrompt,
-            aspectRatio: safeAspectRatio,
-            width: POSTER_CANVAS_WIDTH,
-            height: POSTER_CANVAS_HEIGHT,
-            edited: false,
-            creditDeducted: 0,
-            model: "deterministic-poster-template",
-            fallbackUsed: true,
-            provider: "poster-template",
-            posterMode: true,
-            posterFallbackDisabled: true,
-            keySlotsConfigured: keySlots.length,
-          },
-        };
+      if (!isEdit) {
+        return buildDeterministicCreationResponse();
       }
       return {
         status: 502,

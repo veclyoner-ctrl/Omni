@@ -111,6 +111,12 @@ export interface MessageImage {
   aspectRatio?: string;
   edited?: boolean;
   savedToLibrary?: boolean;
+  provider?: string;
+  model?: string;
+  seed?: number;
+  width?: number;
+  height?: number;
+  canRegenerateWithAi?: boolean;
 }
 
 export interface MemoryItem {

@@ -8,12 +8,15 @@ import {
   FREE_IMAGE_BADGE_LABEL,
   IMAGES_STATE_STORAGE_KEY,
   IMAGES_STATE_VERSION,
+  isKnownStockOrCatalogUrl,
   isPollinationsProvider,
+  matchScenicFallbackUrl,
   migrateAndClearLegacyImageState,
   POSTER_SIZE_PRESETS,
   POSTER_TEMPLATES,
   shouldClearTemplateOnCustomInput,
   STYLE_PRESETS,
+  validateGeneratedImagePayload,
   VERIFIED_SCENIC_FALLBACK_URLS,
   WATERMARK_CROP_BOTTOM_FRACTION,
 } from "./freePosterCatalog.ts";
@@ -32,8 +35,15 @@ import {
   renderProfessionalPosterToContext,
 } from "./posterTextOverlay.ts";
 import { translateRomanUrduVisualCommand } from "./romanUrduVisualTranslator.ts";
-import { generatePollinationsFluxBackground } from "../../functions/api/_shared/geminiImage.ts";
-import { executeOmniImageRequest } from "../../functions/api/_shared/imageRoute.ts";
+import { requestImageWithAutoRetry } from "./imageRequestClient.ts";
+import {
+  generateFallbackImage,
+  generatePollinationsFluxBackground,
+} from "../../functions/api/_shared/geminiImage.ts";
+import {
+  buildImageRequestCacheKey,
+  executeOmniImageRequest,
+} from "../../functions/api/_shared/imageRoute.ts";
 
 const SAMPLE_PNG_BYTES = Uint8Array.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -301,7 +311,7 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     // Source rect: (0, 0, 1080, 1350) -> bottom 150px (10%) excluded
     assert.deepEqual(drawArgs, [0, 0, 1080, 1350, 0, 0, 1080, 1350]);
 
-    // Simulate CORS taint failure -> MUST fall back to verified Unsplash scenic photo, never watermarked input
+    // Simulate CORS taint failure on non-edit creation -> MUST fall back cleanly to deterministic in-app SVG, NEVER Unsplash or watermarked input
     const taintedFallback = await ensureWatermarkFreeImageDataUrl({
       dataUrl: "https://image.pollinations.ai/prompt/mountain?nologo=true",
       provider: "pollinations-flux",
@@ -312,9 +322,10 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
       cropFn: async () => null,
     });
     assert.equal(taintedFallback.ok, true);
-    assert.equal(taintedFallback.provider, "unsplash-scenic");
+    assert.equal(taintedFallback.provider, "poster-template");
     assert.equal(taintedFallback.fallbackUsed, true);
-    assert.ok(taintedFallback.dataUrl.startsWith("https://images.unsplash.com/"));
+    assert.ok(taintedFallback.dataUrl.startsWith("data:image/svg+xml;base64,"));
+    assert.doesNotMatch(taintedFallback.dataUrl, /unsplash\.com/i);
 
     // For exact-text poster when cropping fails -> MUST return deterministic template, never watermarked input
     const fastFoodPlan = extractPosterTextPlan(
@@ -595,6 +606,311 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     assert.equal(textDraws[0].text, "Meri Cycle");
     assert.equal(textDraws[0].fillStyle, "#111827");
     assert.ok(textDraws[0].y <= 150, `Expected canvas text near top (y<=150), got y=${textDraws[0].y}`);
+  });
+
+  it("sends full encoded English red-bicycle/white-background prompt and fresh seed with cache: no-store", async () => {
+    const cmd =
+      'Poster banao: sirf ek lal cycle safed background par, upar sirf ye text "Meri Cycle", bina logo, koi aadmi nahi, koi pahad nahi, koi khana nahi';
+    const plan = extractPosterTextPlan(cmd);
+    assert.ok(plan);
+
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const res = await generatePollinationsFluxBackground(plan.backgroundPrompt, "4:5", {
+      width: 768,
+      height: 960,
+      seed: 314159,
+      backoffMs: 0,
+      sleepFn: async () => {},
+      fetchFn: (async (input, init) => {
+        calls.push({ url: String(input), init });
+        return new Response(SAMPLE_PNG_BYTES, {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        });
+      }) as typeof fetch,
+    });
+
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.seed, 314159);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init?.cache, "no-store");
+
+    const parsed = new URL(calls[0].url);
+    assert.equal(parsed.origin, "https://image.pollinations.ai");
+    assert.equal(parsed.searchParams.get("seed"), "314159");
+    assert.equal(parsed.searchParams.get("width"), "768");
+    // 960 / 0.9 = 1067 (extra 10% bottom strip reserved for watermark crop)
+    assert.equal(parsed.searchParams.get("height"), "1067");
+    assert.equal(parsed.searchParams.get("model"), "flux");
+    assert.equal(parsed.searchParams.get("nologo"), "true");
+
+    const decodedPrompt = decodeURIComponent(parsed.pathname.replace(/^\/prompt\//, ""));
+    assert.match(decodedPrompt, /red bicycle/i);
+    assert.match(decodedPrompt, /white background/i);
+    assert.match(decodedPrompt, /no people/i);
+    assert.match(decodedPrompt, /no mountains/i);
+    assert.match(decodedPrompt, /no food/i);
+    assert.match(decodedPrompt, /no logo/i);
+    assert.doesNotMatch(decodedPrompt, /\b(lal|safed|pahad|aadmi|khana|bina|Meri Cycle)\b/i);
+    assert.doesNotMatch(decodedPrompt, /Create a stunning|ultra-high detail photography/i);
+  });
+
+  it("renders deterministic white-bg red-bicycle 'Meri Cycle' SVG on provider failure (402/502) and NEVER returns stock/Unsplash or error", async () => {
+    const cmd =
+      'Poster banao: sirf ek lal cycle safed background par, upar sirf ye text "Meri Cycle", bina logo, koi aadmi nahi, koi pahad nahi, koi khana nahi';
+
+    // Negated scenery must never trigger scenic fallback URL matching
+    assert.equal(matchScenicFallbackUrl(cmd), null);
+    assert.equal(matchScenicFallbackUrl("one red bicycle, no mountains, no lake"), null);
+
+    // Server route: upstream returns HTTP 402 -> must return HTTP 200 deterministic 'Meri Cycle' poster SVG, NEVER stock/Unsplash or error
+    const serverResp = await executeOmniImageRequest(
+      {
+        userId: "user-meri-cycle",
+        apiKey: "",
+        env: {},
+        body: {
+          prompt: cmd,
+          aspectRatio: "4:5",
+          sizePreset: "poster_default",
+          seed: 555666,
+          idempotencyKey: "meri-cycle-fail-1",
+        },
+      },
+      {
+        backoffMs: 0,
+        sleepFn: async () => {},
+        reserveAllowance: async () => ({
+          ok: true,
+          reservation: {
+            userId: "user-meri-cycle",
+            pool: "images",
+            idempotencyKey: "meri-cycle-fail-1",
+            remaining: 4,
+            limit: 5,
+            nextRefillAt: Date.now() + 86_400_000,
+          },
+        }),
+        refundAllowance: async () => true,
+        fetchFn: (async () =>
+          new Response(JSON.stringify({ error: "Payment Required" }), {
+            status: 402,
+            headers: { "Content-Type": "application/json", "Retry-After": "24" },
+          })) as typeof fetch,
+      },
+    );
+
+    assert.equal(serverResp.status, 200);
+    assert.equal(serverResp.body.provider, "poster-template");
+    assert.equal(serverResp.body.fallbackUsed, true);
+    assert.equal(serverResp.body.canRegenerateWithAi, true);
+    assert.equal(serverResp.body.width, 1080);
+    assert.equal(serverResp.body.height, 1350);
+    assert.equal(serverResp.body.seed, 555666);
+    const dataUrl = String(serverResp.body.dataUrl || "");
+    assert.ok(dataUrl.startsWith("data:image/svg+xml;base64,"));
+    assert.doesNotMatch(dataUrl, /unsplash\.com/i);
+    const decodedSvg = Buffer.from(dataUrl.replace("data:image/svg+xml;base64,", ""), "base64").toString("utf8");
+    assert.match(decodedSvg, /#FFFFFF/i);
+    assert.match(decodedSvg, /#111827/i);
+    assert.match(decodedSvg, />Meri Cycle</);
+    assert.match(decodedSvg, /#DC2626/i);
+
+    // Client retry helper: backend returns HTTP 502 -> must still return ok: true deterministic SVG for non-edit creation
+    const clientResp = await requestImageWithAutoRetry({
+      prompt: cmd,
+      aspectRatio: "4:5",
+      sizePreset: "poster_default",
+      seed: 555666,
+      isSignedIn: true,
+      idToken: "fake-token",
+      maxAttempts: 1,
+      baseDelayMs: 0,
+      sleepFn: async () => {},
+      fetchFn: (async () =>
+        new Response(
+          JSON.stringify({
+            error: "Upstream provider returned 402",
+            code: "PROVIDER_ERROR",
+            provider: "pollinations-flux",
+            providerStatus: 402,
+            seed: 555666,
+          }),
+          { status: 502, headers: { "Content-Type": "application/json" } },
+        )) as typeof fetch,
+    });
+
+    assert.equal(clientResp.ok, true);
+    if (!clientResp.ok) return;
+    assert.equal(clientResp.provider, "poster-template");
+    assert.equal(clientResp.fallbackUsed, true);
+    assert.equal(clientResp.canRegenerateWithAi, true);
+    assert.ok(clientResp.dataUrl.startsWith("data:image/svg+xml;base64,"));
+    assert.doesNotMatch(clientResp.dataUrl, /unsplash\.com/i);
+  });
+
+  it("honors Pollinations Retry-After header/body, emits countdown progress, rotates seed/model, and succeeds on retry", async () => {
+    const urls: string[] = [];
+    const sleeps: number[] = [];
+    const progress: string[] = [];
+    const res = await generateFallbackImage(
+      "one red bicycle centered on plain white background",
+      "4:5",
+      {
+        width: 768,
+        height: 960,
+        seed: 2026,
+        backoffMs: 0,
+        sleepFn: async (ms) => {
+          sleeps.push(ms);
+        },
+        onProgress: (msg) => {
+          progress.push(msg);
+        },
+        fetchFn: (async (input) => {
+          urls.push(String(input));
+          if (urls.length === 1) {
+            return new Response(JSON.stringify({ error: "Rate limited", retryAfter: 2 }), {
+              status: 429,
+              headers: { "Content-Type": "application/json", "Retry-After": "2" },
+            });
+          }
+          return new Response(SAMPLE_PNG_BYTES, {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+          });
+        }) as typeof fetch,
+      },
+    );
+
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(urls.length, 2);
+    assert.ok(sleeps.some((ms) => ms >= 2000), `Expected sleep >= 2000ms from Retry-After: ${JSON.stringify(sleeps)}`);
+    assert.ok(progress.some((msg) => /retrying in 2s/i.test(msg)), `Expected retrying in 2s progress: ${JSON.stringify(progress)}`);
+    assert.ok(urls[0].includes("model=flux"));
+    assert.ok(urls[1].includes("model=turbo"));
+    assert.notEqual(new URL(urls[0]).searchParams.get("seed"), new URL(urls[1]).searchParams.get("seed"));
+  });
+
+  it("rejects known stock/Unsplash URLs, invalid MIME, and empty/tiny payloads", () => {
+    assert.equal(isKnownStockOrCatalogUrl(VERIFIED_SCENIC_FALLBACK_URLS.snowPeaksLake), true);
+    assert.equal(isKnownStockOrCatalogUrl("https://images.unsplash.com/photo-123?w=1080"), true);
+    assert.equal(isKnownStockOrCatalogUrl("data:image/png;base64,AAAA"), false);
+
+    assert.deepEqual(
+      validateGeneratedImagePayload({
+        dataUrl: VERIFIED_SCENIC_FALLBACK_URLS.snowPeaksLake,
+        mimeType: "image/jpeg",
+        provider: "unsplash-scenic",
+      }),
+      { ok: false, reason: "REJECTED_STOCK_CATALOG_IMAGE" },
+    );
+    assert.deepEqual(
+      validateGeneratedImagePayload({
+        dataUrl: "",
+        mimeType: "image/png",
+      }),
+      { ok: false, reason: "EMPTY_IMAGE_DATA" },
+    );
+    assert.deepEqual(
+      validateGeneratedImagePayload({
+        dataUrl: "data:text/html;base64,PGh0bWw+PC9odG1sPg==",
+        mimeType: "text/html",
+      }),
+      { ok: false, reason: "INVALID_IMAGE_MIME_TYPE" },
+    );
+    assert.deepEqual(
+      validateGeneratedImagePayload({
+        dataUrl: "data:image/png;base64,AA==",
+        mimeType: "image/png",
+      }),
+      { ok: false, reason: "IMAGE_PAYLOAD_TOO_SMALL" },
+    );
+    const largeValidB64 = Buffer.from(SAMPLE_PNG_BYTES).toString("base64");
+    assert.deepEqual(
+      validateGeneratedImagePayload({
+        dataUrl: `data:image/png;base64,${largeValidB64}`,
+        mimeType: "image/png",
+        provider: "pollinations-flux",
+      }),
+      { ok: true },
+    );
+  });
+
+  it("changes cache key whenever final prompt or seed changes even with same idempotencyKey", () => {
+    const base = {
+      userId: "u1",
+      idempotencyKey: "same-key",
+      prompt: "one single red bicycle on plain white background",
+      seed: 1001,
+      width: 1080,
+      height: 1350,
+      aspectRatio: "4:5",
+    };
+    const keyA = buildImageRequestCacheKey(base);
+    const keyDifferentPrompt = buildImageRequestCacheKey({
+      ...base,
+      prompt: "one single blue bicycle on plain white background",
+    });
+    const keyDifferentSeed = buildImageRequestCacheKey({
+      ...base,
+      seed: 1002,
+    });
+    assert.ok(keyA.length > 0);
+    assert.notEqual(keyA, keyDifferentPrompt);
+    assert.notEqual(keyA, keyDifferentSeed);
+    assert.notEqual(keyDifferentPrompt, keyDifferentSeed);
+  });
+
+  it("sends distinct seeds and cache: no-store across sequential generation and New Variation calls", async () => {
+    const sent: Array<{ body: Record<string, unknown>; cache?: RequestCache }> = [];
+    const largeValidB64 = Buffer.from(SAMPLE_PNG_BYTES).toString("base64");
+    const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
+      sent.push({ body: parsed, cache: init?.cache });
+      return new Response(
+        JSON.stringify({
+          dataUrl: `data:image/png;base64,${largeValidB64}`,
+          mimeType: "image/png",
+          provider: "gemini",
+          model: "gemini-3.1-flash-lite-image",
+          seed: parsed.seed,
+          width: 1080,
+          height: 1350,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const r1 = await requestImageWithAutoRetry({
+      prompt: "one single red bicycle centered on a plain white background",
+      aspectRatio: "4:5",
+      seed: 111111,
+      isSignedIn: true,
+      idToken: "tok",
+      maxAttempts: 1,
+      fetchFn: mockFetch,
+    });
+    const r2 = await requestImageWithAutoRetry({
+      prompt: "one single red bicycle centered on a plain white background",
+      aspectRatio: "4:5",
+      seed: 222222,
+      isSignedIn: true,
+      idToken: "tok",
+      maxAttempts: 1,
+      fetchFn: mockFetch,
+    });
+
+    assert.equal(r1.ok, true);
+    assert.equal(r2.ok, true);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].cache, "no-store");
+    assert.equal(sent[1].cache, "no-store");
+    assert.equal(sent[0].body.seed, 111111);
+    assert.equal(sent[1].body.seed, 222222);
+    assert.notEqual(sent[0].body.seed, sent[1].body.seed);
   });
 });
 

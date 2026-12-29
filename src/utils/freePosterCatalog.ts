@@ -725,8 +725,12 @@ export function buildPosterPromptFromTemplateFields(
 const SCENIC_FALLBACK_RE =
   /\b(pahad|pahar|mountain|mountains|alpine|lake|jheel|valley|wadi|manzar|barf|hariyali|kashmir|hunza|swat|naran|kaghan|murree|sunrise|sunset|subah|shaam|nature|scenery|landscape|waterfall|abshar|forest|park|garden)\b|پہاڑ|جھیل|وادی|منظر/i;
 
+const NEGATED_SCENERY_RE =
+  /\b(?:no|without|bina|baghair)\s+(?:any\s+)?(?:pahad|pahar|mountain|mountains|hills?|valley|wadi|scenery|manzar|lake|jheel|water|pani|forest|park|trees?|darakht)\b|\bkoi\s+(?:pahad|pahar|mountain|mountains|hills?|valley|wadi|scenery|manzar|lake|jheel|water|pani|forest|park|trees?|darakht)\s+(?:nahi|nhi|nahin)\b/i;
+
 export function matchScenicFallbackUrl(prompt: string): string | null {
   const clean = (prompt || "").trim();
+  if (!clean || NEGATED_SCENERY_RE.test(clean)) return null;
   if (!SCENIC_FALLBACK_RE.test(clean)) return null;
   if (/\b(jheel|lake|neeli|emerald|water|pani|chashma)\b/i.test(clean)) {
     return VERIFIED_SCENIC_FALLBACK_URLS.emeraldLake;
@@ -738,6 +742,64 @@ export function matchScenicFallbackUrl(prompt: string): string | null {
     return VERIFIED_SCENIC_FALLBACK_URLS.mountainValley;
   }
   return VERIFIED_SCENIC_FALLBACK_URLS.snowPeaksLake;
+}
+
+const KNOWN_STOCK_URLS = new Set<string>(Object.values(VERIFIED_SCENIC_FALLBACK_URLS));
+
+export function isKnownStockOrCatalogUrl(urlOrDataUrl?: string | null): boolean {
+  const clean = String(urlOrDataUrl || "").trim();
+  if (!clean) return false;
+  if (KNOWN_STOCK_URLS.has(clean)) return true;
+  if (/^https?:\/\/images\.unsplash\.com\//i.test(clean)) return true;
+  return false;
+}
+
+export function validateGeneratedImagePayload(params: {
+  dataUrl: string;
+  mimeType?: string | null;
+  provider?: string | null;
+  allowTemplate?: boolean;
+}): { ok: true } | { ok: false; reason: string } {
+  const url = String(params.dataUrl || "").trim();
+  if (!url) return { ok: false, reason: "EMPTY_IMAGE_DATA" };
+
+  if (isKnownStockOrCatalogUrl(url)) {
+    return { ok: false, reason: "REJECTED_STOCK_CATALOG_IMAGE" };
+  }
+
+  const mime = String(params.mimeType || "").trim().toLowerCase();
+  if (url.startsWith("data:")) {
+    const commaIdx = url.indexOf(",");
+    if (commaIdx === -1) return { ok: false, reason: "MALFORMED_DATA_URL" };
+    const header = url.slice(5, commaIdx).toLowerCase();
+    const body = url.slice(commaIdx + 1);
+    const isSvg = header.startsWith("image/svg+xml") || mime === "image/svg+xml";
+    if (isSvg) {
+      return params.allowTemplate
+        ? { ok: true }
+        : { ok: false, reason: "UNEXPECTED_TEMPLATE_SVG" };
+    }
+    const isRaster = /^image\/(png|jpe?g|webp|gif|avif)/.test(header) || /^image\/(png|jpe?g|webp|gif|avif)/.test(mime);
+    if (!isRaster) {
+      return { ok: false, reason: "INVALID_IMAGE_MIME_TYPE" };
+    }
+    const approxBytes = header.includes(";base64")
+      ? Math.floor((body.length * 3) / 4)
+      : body.length;
+    if (approxBytes < 100) {
+      return { ok: false, reason: "IMAGE_PAYLOAD_TOO_SMALL" };
+    }
+    return { ok: true };
+  }
+
+  if (/^https?:\/\//i.test(url)) {
+    if (mime && !mime.startsWith("image/")) {
+      return { ok: false, reason: "INVALID_IMAGE_MIME_TYPE" };
+    }
+    return { ok: true };
+  }
+
+  return { ok: false, reason: "UNSUPPORTED_IMAGE_URL" };
 }
 
 /**

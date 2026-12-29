@@ -197,6 +197,20 @@ export function buildEnrichedImagePrompt(
     );
   }
 
+  if (wantsLogo && !poster) {
+    const textPart = noTextRequested
+      ? ", icon mark only, strictly no text, no letters, no words"
+      : ", include only the exact brand text requested with crisp modern lettering";
+    if (options.forFallbackProvider) {
+      return `${clean}, minimal clean centered vector brand logo emblem on solid clean background, sharp geometric lines, balanced negative space${textPart}, no photo scenery, no landscape, no watermark, no signature`;
+    }
+    return (
+      `Create a crisp minimalist centered brand logo emblem / monogram mark with clean geometric balance on a clean solid background (${ratio} square framing). ` +
+      `Focus strictly on the logo mark and any exact brand name requested; do not add scenic landscapes or unrelated backgrounds. ` +
+      `${banClause} User request: ${clean}`
+    );
+  }
+
   if (nonPhotoRequested) {
     const logoTail = noLogoRequested
       ? ", strictly no logo, no branding"

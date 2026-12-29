@@ -15,11 +15,13 @@ export interface ChatStreamCallbacks {
     aspectRatio?: string;
     width?: number;
     height?: number;
+    seed?: number;
     edited?: boolean;
     model?: string;
     provider?: string;
     keySlot?: number;
     posterMode?: boolean;
+    canRegenerateWithAi?: boolean;
   }) => void;
   onPosterFallback?: (ev: {
     prompt: string;

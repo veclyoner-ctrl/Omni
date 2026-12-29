@@ -140,6 +140,7 @@ export interface GeminiImageResult {
   keySlotsTried?: number[];
   width?: number;
   height?: number;
+  seed?: number;
   attempts?: number;
 }
 export interface GeminiImageFailure {
@@ -1937,6 +1938,43 @@ export async function runAiHordeImageEdit(
   }
 }
 
+let pollinationsQueueTail: Promise<void> = Promise.resolve();
+
+export function enqueuePollinationsTask<T>(task: () => Promise<T>): Promise<T> {
+  const next = pollinationsQueueTail.then(task, task);
+  pollinationsQueueTail = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+export function parseRetryAfterSeconds(
+  retryAfterHeader: string | null | undefined,
+  rawBody: string
+): number {
+  const headerVal = (retryAfterHeader || "").trim();
+  if (headerVal) {
+    if (/^\d+(?:\.\d+)?$/.test(headerVal)) {
+      const sec = Math.ceil(Number(headerVal));
+      if (Number.isFinite(sec) && sec > 0) return sec;
+    } else {
+      const parsedDate = Date.parse(headerVal);
+      if (Number.isFinite(parsedDate)) {
+        const deltaSec = Math.ceil((parsedDate - Date.now()) / 1000);
+        if (deltaSec > 0) return deltaSec;
+      }
+    }
+  }
+  const body = rawBody || "";
+  const textMatch = body.match(/retry[-_\s]*(?:after|in)?[:=\s]+["']?(\d+(?:\.\d+)?)s?/i);
+  if (textMatch) {
+    const sec = Math.ceil(Number(textMatch[1]));
+    if (Number.isFinite(sec) && sec > 0) return sec;
+  }
+  return 0;
+}
+
 export async function generateFallbackImage(
   prompt: string,
   aspectRatio = "1:1",
@@ -1953,6 +1991,7 @@ export async function generateFallbackImage(
     height?: number;
     seed?: number;
     models?: readonly string[];
+    skipEnrich?: boolean;
   },
 ): Promise<GeminiImageOutcome> {
   const rawClean = (prompt || "").replace(/\s+/g, " ").trim();
@@ -1979,11 +2018,13 @@ export async function generateFallbackImage(
     };
   }
 
-  const enrichedPrompt = buildEnrichedImagePrompt(rawClean, {
-    aspectRatio,
-    isEdit: false,
-    forFallbackProvider: true,
-  }).slice(0, MAX_FALLBACK_PROMPT_CHARS);
+  const enrichedPrompt = options?.skipEnrich
+    ? rawClean.replace(/\s+/g, " ").trim().slice(0, MAX_FALLBACK_PROMPT_CHARS)
+    : buildEnrichedImagePrompt(rawClean, {
+        aspectRatio,
+        isEdit: false,
+        forFallbackProvider: true,
+      }).slice(0, MAX_FALLBACK_PROMPT_CHARS);
 
   const fetchFn = options?.fetchFn ?? fetch;
   const timeoutMs = options?.timeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS;
@@ -2005,26 +2046,29 @@ export async function generateFallbackImage(
   let lastStatus = 0;
   let lastErrorStatus = "FALLBACK_IMAGE_FAILED";
   let lastRawText = "";
+  let lastRetryAfterHeader: string | null = null;
+  let waitedAfterRetry = false;
   const seenSeeds = new Set<number>();
 
   for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
     const model = modelsToTry[attempt];
     if (attempt === 0) {
-      options?.onProgress?.("Trying backup image engine...");
-    } else {
-      options?.onProgress?.("Creating image… trying another model…");
+      options?.onProgress?.("Generating…");
+    } else if (!waitedAfterRetry) {
+      options?.onProgress?.("Generating… retrying...");
       const waitMs = computeExponentialBackoffMs(attempt - 1, backoffMs, randomFn);
       if (waitMs > 0) {
         await sleepFn(waitMs);
       }
     }
+    waitedAfterRetry = false;
 
     let seed =
       attempt === 0 && typeof options?.seed === "number" && Number.isFinite(options.seed)
         ? Math.abs(Math.floor(options.seed))
         : options?.seedGenerator
         ? options.seedGenerator(attempt)
-        : Math.floor(Math.random() * 1_000_000_000);
+        : Math.floor(randomFn() * 1_000_000_000);
     while (seenSeeds.has(seed)) {
       seed = (seed + 7919) % 1_000_000_000;
     }
@@ -2040,28 +2084,40 @@ export async function generateFallbackImage(
     const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${requestHeight}&seed=${seed}${modelParam}&nologo=true`;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      const controller = new AbortController();
-      timeout = setTimeout(() => controller.abort(), timeoutMs);
-      const response = await fetchFn(url, {
-        method: "GET",
-        headers: {
-          Accept: "image/jpeg, image/png, image/webp, image/*;q=0.8",
-          "User-Agent": "OmniStudio/1.0",
-          "Cache-Control": "no-store",
-        },
-        signal: controller.signal,
+      const response = await enqueuePollinationsTask(async () => {
+        const controller = new AbortController();
+        timeout = setTimeout(() => controller.abort(), timeoutMs);
+        return fetchFn(url, {
+          method: "GET",
+          cache: "no-store",
+          headers: {
+            Accept: "image/jpeg, image/png, image/webp, image/*;q=0.8",
+            "User-Agent": "OmniStudio/1.0",
+            "Cache-Control": "no-store",
+            Pragma: "no-cache",
+          },
+          signal: controller.signal,
+        });
       });
 
       if (!response.ok) {
         if (timeout) clearTimeout(timeout);
         lastStatus = response.status;
         lastErrorStatus = `FALLBACK_HTTP_${response.status}`;
+        lastRetryAfterHeader = response.headers.get("retry-after");
         lastRawText = (await response.text().catch(() => "")).slice(0, 300);
-        const retryMatch = lastRawText.match(/Retry after (\d+)s/i);
-        const retrySec = retryMatch ? parseInt(retryMatch[1], 10) : 0;
-        if (response.status === 402 && retrySec > 0 && retrySec <= 6) {
-          options?.onProgress?.(`Free image engine busy… retrying in ${retrySec}s…`);
-          await sleepFn(retrySec * 1000 + 300);
+        const retrySec = parseRetryAfterSeconds(lastRetryAfterHeader, lastRawText);
+        const isRetryableStatus =
+          response.status === 402 ||
+          response.status === 429 ||
+          response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504;
+        if (isRetryableStatus && retrySec > 0 && attempt < modelsToTry.length - 1) {
+          const waitMs = Math.min(25_000, retrySec * 1000 + 250);
+          options?.onProgress?.(`Generating… retrying in ${retrySec}s…`);
+          await sleepFn(waitMs);
+          waitedAfterRetry = true;
         }
         continue;
       }
@@ -2107,6 +2163,7 @@ export async function generateFallbackImage(
         provider: "pollinations",
         width,
         height,
+        seed,
       };
     } catch (error) {
       if (timeout) clearTimeout(timeout);
@@ -2123,8 +2180,8 @@ export async function generateFallbackImage(
     status: lastStatus,
     errorStatus: lastErrorStatus,
     rawText: lastRawText,
-    retryAfterHeader: null,
-    quotaHit: false,
+    retryAfterHeader: lastRetryAfterHeader,
+    quotaHit: lastStatus === 402 || lastStatus === 429,
   };
 }
 
@@ -2153,8 +2210,8 @@ export async function generatePollinationsFluxBackground(
     .replace(/\s+/g, " ")
     .trim();
   const safePrompt = cleanBg
-    ? `follow user visual direction literally: ${cleanBg}, background only, strictly no text, no letters, no words, no numbers, no logos, no watermark, clean uncluttered composition`
-    : "clean uncluttered studio background, strictly no text, no letters, no words, no numbers, no logos, no watermark";
+    ? `${cleanBg}, background only, no text, no letters, no words, no numbers, no logos, no watermark`
+    : "clean plain studio background, no text, no letters, no words, no numbers, no logos, no watermark";
 
   const seedsTried: number[] = [];
   const baseSeed =
@@ -2169,11 +2226,12 @@ export async function generatePollinationsFluxBackground(
     backoffMs: options?.backoffMs ?? 150,
     sleepFn: options?.sleepFn,
     randomFn: options?.randomFn,
+    skipEnrich: true,
     onProgress: (msg) =>
       options?.onProgress?.(
-        msg.includes("trying another")
-          ? "Retrying free Flux background with a new seed..."
-          : "Creating free Flux poster background..."
+        /retrying/i.test(msg)
+          ? msg
+          : "Generating…"
       ),
     width: options?.width,
     height: options?.height,
@@ -2243,6 +2301,7 @@ export async function generateOmniImage(
     !isEdit &&
     (Boolean(options?.posterMode) || rawPartsText.includes(POSTER_BACKGROUND_MARKER));
 
+  let preferFreeFailure: GeminiImageFailure | null = null;
   if (options?.preferFree && !isEdit && !isPosterNoFallback) {
     const cleanFreePrompt = extractPromptTextFromParts(parts);
     if (cleanFreePrompt) {
@@ -2262,6 +2321,7 @@ export async function generateOmniImage(
       if (freeRes.ok) {
         return freeRes;
       }
+      preferFreeFailure = freeRes;
     }
   }
 
@@ -2415,19 +2475,21 @@ export async function generateOmniImage(
     };
   }
 
-  const fallbackResult = await generateFallbackImage(cleanPrompt, aspectRatio, {
-    fetchFn,
-    timeoutMs: options?.fallbackTimeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS,
-    backoffMs: options?.backoffMs,
-    sleepFn: options?.sleepFn,
-    randomFn: options?.randomFn,
-    onProgress: options?.onProgress,
-    seedGenerator: options?.seedGenerator,
-    isEdit: false,
-    width: options?.width,
-    height: options?.height,
-    seed: options?.seed,
-  });
+  const fallbackResult: GeminiImageOutcome =
+    preferFreeFailure ||
+    (await generateFallbackImage(cleanPrompt, aspectRatio, {
+      fetchFn,
+      timeoutMs: options?.fallbackTimeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS,
+      backoffMs: options?.backoffMs,
+      sleepFn: options?.sleepFn,
+      randomFn: options?.randomFn,
+      onProgress: options?.onProgress,
+      seedGenerator: options?.seedGenerator,
+      isEdit: false,
+      width: options?.width,
+      height: options?.height,
+      seed: options?.seed,
+    }));
 
   if (fallbackResult.ok) {
     return fallbackResult;

@@ -117,12 +117,11 @@ import {
 } from "./utils/plugins";
 import { evaluateSafeMath } from "./utils/dataAnalysis";
 import {
-  buildUnderspecifiedVisualReply,
   clearImageLimit,
+  detectVisualArtifactKind,
   inferImageAspectRatio,
   isClientImageIntent,
   isClientVideoIntent,
-  isUnderspecifiedVisualRequest,
   isVideoGenerationIntent,
   isMediaNegationOrExplainOnly,
   loadImageLimit,
@@ -179,6 +178,7 @@ import {
 import {
   applyPosterTextOverlay,
   buildDeterministicPosterDataUrl,
+  buildUniversalDeterministicFallbackDataUrl,
   extractPosterTextPlan,
   renderPosterCanvas,
 } from "./utils/posterTextOverlay";
@@ -1530,6 +1530,30 @@ export default function App() {
     void handleSend(`website for income project: ${topic}`);
   };
 
+  const getShortGeneratedImageCaption = (promptText: string, isEdit: boolean): string => {
+    const trimmed = (promptText || "").trim();
+    const kind = detectVisualArtifactKind(trimmed) || "image";
+    if (/[\u0600-\u06FF]/.test(trimmed)) {
+      if (isEdit) return "آپ کی تصویر ایڈٹ کر دی گئی ہے 👇";
+      if (kind === "logo") return "آپ کا لوگو تیار ہے 👇";
+      if (kind === "banner" || kind === "thumbnail") return "آپ کا بینر تیار ہے 👇";
+      if (kind === "poster" || kind === "flyer") return "آپ کا پوسٹر تیار ہے 👇";
+      return "آپ کی تصویر تیار ہے 👇";
+    }
+    if (/\b(banao|bnao|bana|chahiye|tasveer|tasweer|lagao|hatao|badlo|mujhe|mujha|krni|hy|aik|ek)\b/i.test(trimmed)) {
+      if (isEdit) return "Ye rahi aap ki edited tasveer 👇";
+      if (kind === "logo") return "Ye raha aap ka logo 👇";
+      if (kind === "banner" || kind === "thumbnail") return "Ye raha aap ka banner 👇";
+      if (kind === "poster" || kind === "flyer") return "Ye raha aap ka poster 👇";
+      return "Ye rahi aap ki tasveer 👇";
+    }
+    if (isEdit) return "Here is your edited image 👇";
+    if (kind === "logo") return "Here is your logo 👇";
+    if (kind === "banner" || kind === "thumbnail") return "Here is your banner 👇";
+    if (kind === "poster" || kind === "flyer") return "Here is your poster 👇";
+    return "Here is your image 👇";
+  };
+
   const triggerInlineImage = async (
     chatId: string,
     assistantId: string,
@@ -1537,7 +1561,8 @@ export default function App() {
     overrideToken?: string | null,
     sourceAtts?: Attachment[],
     overrideUser?: UserProfile | null,
-    aspectRatio?: string
+    aspectRatio?: string,
+    seedOverride?: number
   ) => {
     if (retryingImageIdsRef.current.has(assistantId)) return;
     const token = overrideToken ?? getValidIdToken();
@@ -1570,19 +1595,59 @@ export default function App() {
 
     updateAssistantMessage(chatId, assistantId, (m) => ({
       ...m,
-      content: "",
+      content: m.image ? m.content : "",
       isRetryingImage: true,
       retryImagePrompt: undefined,
       retryKind: undefined,
       statusText: isEdit ? "Editing your image..." : "Creating your image...",
     }));
 
+    const deliverDeterministicCreation = (seedVal?: number) => {
+      const universal = buildUniversalDeterministicFallbackDataUrl({
+        prompt: imgPrompt,
+        aspectRatio: requestedAspectRatio,
+        seed: seedVal,
+      });
+      addLibraryItem({
+        id: `img-${assistantId}`,
+        title: imgPrompt.slice(0, 60) || "Omni image",
+        type: "image",
+        dataUrl: universal.dataUrl,
+        prompt: imgPrompt,
+        createdAt: Date.now(),
+      });
+      updateAssistantMessage(chatId, assistantId, (m) => ({
+        ...m,
+        statusText: undefined,
+        isRetryingImage: false,
+        content: getShortGeneratedImageCaption(imgPrompt, false),
+        retryImagePrompt: undefined,
+        retryKind: undefined,
+        image: {
+          dataUrl: universal.dataUrl,
+          mimeType: universal.mimeType,
+          prompt: imgPrompt,
+          aspectRatio: universal.aspectRatio,
+          width: universal.width,
+          height: universal.height,
+          seed: seedVal,
+          edited: false,
+          provider: "poster-template",
+          model: "deterministic-poster-template",
+          canRegenerateWithAi: true,
+          savedToLibrary: true,
+        },
+        showNextStepLine: false,
+      }));
+    };
+
     try {
       const response = await requestImageWithAutoRetry({
         prompt: imgPrompt,
         aspectRatio: requestedAspectRatio,
+        seed: seedOverride,
         sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
-        idempotencyKey: assistantId,
+        idempotencyKey: seedOverride ? `${assistantId}:${seedOverride}` : assistantId,
         isSignedIn: Boolean(effectiveUser),
         idToken: token,
         signal: inlineCtrl.signal,
@@ -1593,7 +1658,7 @@ export default function App() {
               assistantId,
               (m) => ({
                 ...m,
-                content: "",
+                content: m.image ? m.content : "",
                 isRetryingImage: true,
                 statusText: m.image ? undefined : nextStatus,
               }),
@@ -1625,19 +1690,23 @@ export default function App() {
             isRetryingImage: false,
             content:
               response.error ||
-              "I can create or edit that image/poster for you! Please sign in with Google first, and then I will generate it right away.",
+              "Sign in with Google first, and I will create that right away.",
             loginRequired: true,
             loginAction: isEdit ? "edit" : "image",
             showNextStepLine: false,
           }));
-          handleRequireAuth("Sign in with Google first, and I will create that image/poster right away.");
+          handleRequireAuth("Sign in with Google first, and I will create that right away.");
+          return;
+        }
+        if (!isEdit) {
+          deliverDeterministicCreation(seedOverride);
           return;
         }
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
           isRetryingImage: false,
-          content: response.error || buildClientImageFailureMessage(imgPrompt, isEdit),
+          content: response.error || buildClientImageFailureMessage(imgPrompt, true),
           retryImagePrompt: imgPrompt,
           retryKind: "image",
           showNextStepLine: false,
@@ -1663,7 +1732,7 @@ export default function App() {
         ...m,
         statusText: undefined,
         isRetryingImage: false,
-        content: "",
+        content: getShortGeneratedImageCaption(imgPrompt, Boolean(response.edited ?? isEdit)),
         retryImagePrompt: undefined,
         retryKind: undefined,
         image: {
@@ -1671,17 +1740,29 @@ export default function App() {
           mimeType: response.mimeType || "image/png",
           prompt: imgPrompt,
           aspectRatio: response.aspectRatio || requestedAspectRatio,
+          width: response.width,
+          height: response.height,
+          seed: response.seed,
           edited: Boolean(response.edited ?? isEdit),
+          provider: response.provider,
+          model: response.model,
+          canRegenerateWithAi: Boolean(
+            response.canRegenerateWithAi || response.provider === "poster-template"
+          ),
           savedToLibrary: true,
         },
         showNextStepLine: false,
       }));
     } catch {
+      if (!isEdit) {
+        deliverDeterministicCreation(seedOverride);
+        return;
+      }
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
         isRetryingImage: false,
-        content: buildClientImageFailureMessage(imgPrompt, isEdit),
+        content: buildClientImageFailureMessage(imgPrompt, true),
         retryImagePrompt: imgPrompt,
         retryKind: "image",
         showNextStepLine: false,
@@ -1981,31 +2062,8 @@ export default function App() {
         : null;
     const effectiveIntentInput = followUpVisualPrompt || text;
 
-    if (!hasImgAttForBrain && !hasVideoAtt && !explainOnly && isUnderspecifiedVisualRequest(effectiveIntentInput, false)) {
-      const clarifyText = buildUnderspecifiedVisualReply(text);
-      updateAssistantMessage(chatId, assistantId, (m) => ({
-        ...m,
-        statusText: undefined,
-        content: clarifyText,
-        showNextStepLine: false,
-      }));
-      sendLockRef.current = false;
-      return;
-    }
-
     const omniIntent = detectOmniIntent(effectiveIntentInput, hasImgAttForBrain);
     if (!explainOnly) {
-      if (omniIntent.kind === "clarify_visual") {
-        const clarifyText = buildUnderspecifiedVisualReply(text);
-        updateAssistantMessage(chatId, assistantId, (m) => ({
-          ...m,
-          statusText: undefined,
-          content: clarifyText,
-          showNextStepLine: false,
-        }));
-        sendLockRef.current = false;
-        return;
-      }
 
       if (omniIntent.kind === "unclear") {
         updateAssistantMessage(chatId, assistantId, (m) => ({
@@ -2375,18 +2433,28 @@ export default function App() {
             cancelScheduledDelta();
             sawReceivedImage = true;
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
-            const posterPlan = !ev.edited ? extractPosterTextPlan(ev.alt || text) : null;
+            const rawPrompt = ev.alt || text || "Omni image";
+            const posterPlan = !ev.edited ? extractPosterTextPlan(rawPrompt) : null;
             const isServerTemplate =
               ev.provider === "poster-template" ||
               String(ev.mimeType || "").toLowerCase() === "image/svg+xml";
-            const applyPoster = (finalDataUrl: string, finalRatio?: string, finalMime?: string) => {
+            const applyPoster = (
+              finalDataUrl: string,
+              finalRatio?: string,
+              finalMime?: string,
+              resolvedProvider?: string,
+              resolvedModel?: string,
+              resolvedW?: number,
+              resolvedH?: number
+            ) => {
+              const effProvider = resolvedProvider ?? ev.provider;
               updateAssistantMessage(chatId, assistantId, (m) => ({
                 ...m,
                 statusText: undefined,
                 isRetryingImage: false,
                 retryImagePrompt: undefined,
                 retryKind: undefined,
-                content: "",
+                content: getShortGeneratedImageCaption(rawPrompt, Boolean(ev.edited)),
                 image: {
                   dataUrl: finalDataUrl,
                   mimeType:
@@ -2394,12 +2462,20 @@ export default function App() {
                     (finalDataUrl.startsWith("data:image/svg+xml")
                       ? "image/svg+xml"
                       : ev.mimeType || "image/png"),
-                  prompt: ev.alt || text || "Omni image",
+                  prompt: rawPrompt,
                   aspectRatio:
                     finalRatio ||
                     ev.aspectRatio ||
                     (isImgIntentNow ? inferImageAspectRatio(text) : undefined),
+                  width: resolvedW ?? ev.width,
+                  height: resolvedH ?? ev.height,
+                  seed: ev.seed,
                   edited: Boolean(ev.edited),
+                  provider: effProvider,
+                  model: resolvedModel ?? ev.model,
+                  canRegenerateWithAi: Boolean(
+                    ev.canRegenerateWithAi || effProvider === "poster-template"
+                  ),
                   savedToLibrary: false,
                 },
               }));
@@ -2407,6 +2483,10 @@ export default function App() {
             const handleProcessedImage = async () => {
               let cleanUrl = ev.dataUrl;
               let cleanMime = ev.mimeType || "image/png";
+              let cleanProvider = ev.provider;
+              let cleanModel = ev.model;
+              let cleanW = ev.width;
+              let cleanH = ev.height;
               if (!isServerTemplate) {
                 const cleanRes = await ensureWatermarkFreeImageDataUrl({
                   dataUrl: ev.dataUrl,
@@ -2417,16 +2497,33 @@ export default function App() {
                     ev.aspectRatio || (isImgIntentNow ? inferImageAspectRatio(text) : undefined),
                   width: ev.width,
                   height: ev.height,
-                  prompt: ev.alt || text,
+                  prompt: rawPrompt,
+                  isEdit: Boolean(ev.edited),
                   posterPlan,
                 });
                 if (!cleanRes.ok) {
+                  if (!ev.edited) {
+                    const universal = buildUniversalDeterministicFallbackDataUrl({
+                      prompt: rawPrompt,
+                      aspectRatio: ev.aspectRatio,
+                    });
+                    applyPoster(
+                      universal.dataUrl,
+                      universal.aspectRatio,
+                      universal.mimeType,
+                      "poster-template",
+                      "deterministic-poster-template",
+                      universal.width,
+                      universal.height
+                    );
+                    return;
+                  }
                   updateAssistantMessage(chatId, assistantId, (m) => ({
                     ...m,
                     statusText: undefined,
                     isRetryingImage: false,
-                    content: buildClientImageFailureMessage(ev.alt || text, Boolean(ev.edited)),
-                    retryImagePrompt: ev.alt || text,
+                    content: buildClientImageFailureMessage(rawPrompt, true),
+                    retryImagePrompt: rawPrompt,
                     retryKind: "image",
                     showNextStepLine: false,
                   }));
@@ -2434,27 +2531,41 @@ export default function App() {
                 }
                 cleanUrl = cleanRes.dataUrl;
                 cleanMime = cleanRes.mimeType;
+                cleanProvider = cleanRes.provider ?? cleanProvider;
+                cleanModel = cleanRes.model ?? cleanModel;
+                cleanW = cleanRes.width;
+                cleanH = cleanRes.height;
               }
 
+              const allowStructuredCanvas = Boolean(
+                posterPlan && (posterPlan.fields.isFastFood || posterPlan.fields.isStructuredAcademy)
+              );
+              const usedTemplate = isServerTemplate || cleanProvider === "poster-template";
               if (posterPlan) {
-                const useTemplateOnly =
-                  isServerTemplate || cleanUrl.startsWith("data:image/svg+xml");
-                const renderPromise = useTemplateOnly
-                  ? renderPosterCanvas(posterPlan, null)
-                  : applyPosterTextOverlay(cleanUrl, posterPlan);
-                try {
-                  const composited = await renderPromise;
-                  const finalUrl = composited || cleanUrl;
-                  applyPoster(
-                    finalUrl,
-                    "4:5",
-                    finalUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png"
-                  );
-                } catch {
-                  applyPoster(cleanUrl, ev.aspectRatio, cleanMime);
+                if (usedTemplate && !allowStructuredCanvas) {
+                  applyPoster(cleanUrl, ev.aspectRatio, cleanMime, cleanProvider, cleanModel, cleanW, cleanH);
+                } else {
+                  const renderPromise = usedTemplate
+                    ? renderPosterCanvas(posterPlan, null)
+                    : applyPosterTextOverlay(cleanUrl, posterPlan);
+                  try {
+                    const composited = await renderPromise;
+                    const finalUrl = composited || cleanUrl;
+                    applyPoster(
+                      finalUrl,
+                      ev.aspectRatio || "4:5",
+                      finalUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png",
+                      cleanProvider,
+                      cleanModel,
+                      cleanW,
+                      cleanH
+                    );
+                  } catch {
+                    applyPoster(cleanUrl, ev.aspectRatio, cleanMime, cleanProvider, cleanModel, cleanW, cleanH);
+                  }
                 }
               } else {
-                applyPoster(cleanUrl, ev.aspectRatio, cleanMime);
+                applyPoster(cleanUrl, ev.aspectRatio, cleanMime, cleanProvider, cleanModel, cleanW, cleanH);
               }
             };
             void handleProcessedImage();
@@ -2465,20 +2576,16 @@ export default function App() {
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             const posterPrompt = ev.prompt || text;
             const posterPlan = extractPosterTextPlan(posterPrompt);
-            if (!posterPlan) {
-              updateAssistantMessage(chatId, assistantId, (m) => ({
-                ...m,
-                statusText: undefined,
-                isRetryingImage: false,
-                content: buildClientImageFailureMessage(posterPrompt, false),
-                retryImagePrompt: posterPrompt,
-                retryKind: "image",
-                showNextStepLine: false,
-              }));
-              return;
-            }
-            const applyFallbackPoster = (templateUrl: string) => {
-              const finalUrl = templateUrl || buildDeterministicPosterDataUrl(posterPlan);
+            const allowStructured = Boolean(
+              posterPlan &&
+                (posterPlan.fields.isFastFood || posterPlan.fields.isStructuredAcademy)
+            );
+            const applyFallbackPoster = (
+              finalUrl: string,
+              finalRatio = ev.aspectRatio || "4:5",
+              w?: number,
+              h?: number
+            ) => {
               const finalMime = finalUrl.startsWith("data:image/svg+xml")
                 ? "image/svg+xml"
                 : "image/png";
@@ -2496,20 +2603,40 @@ export default function App() {
                 isRetryingImage: false,
                 retryImagePrompt: undefined,
                 retryKind: undefined,
-                content: "",
+                content: getShortGeneratedImageCaption(posterPrompt, false),
                 image: {
                   dataUrl: finalUrl,
                   mimeType: finalMime,
                   prompt: posterPrompt,
-                  aspectRatio: "4:5",
+                  aspectRatio: finalRatio,
+                  width: w,
+                  height: h,
                   edited: false,
+                  provider: "poster-template",
+                  model: "deterministic-poster-template",
+                  canRegenerateWithAi: true,
                   savedToLibrary: true,
                 },
               }));
             };
+            if (!posterPlan || !allowStructured) {
+              const universal = buildUniversalDeterministicFallbackDataUrl({
+                prompt: posterPrompt,
+                aspectRatio: ev.aspectRatio,
+              });
+              applyFallbackPoster(
+                universal.dataUrl,
+                universal.aspectRatio,
+                universal.width,
+                universal.height
+              );
+              return;
+            }
             void renderPosterCanvas(posterPlan, null)
-              .then((templateUrl) => applyFallbackPoster(templateUrl))
-              .catch(() => applyFallbackPoster(buildDeterministicPosterDataUrl(posterPlan)));
+              .then((templateUrl) =>
+                applyFallbackPoster(templateUrl || buildDeterministicPosterDataUrl(posterPlan), "4:5")
+              )
+              .catch(() => applyFallbackPoster(buildDeterministicPosterDataUrl(posterPlan), "4:5"));
           },
           onLoginRequired: (ev) => {
             cancelScheduledDelta();
@@ -3572,6 +3699,22 @@ export default function App() {
                         ? msgs[idx - 1].attachments
                         : undefined;
                     void triggerInlineImage(activeChatId, msgId, retryPrompt, undefined, prevUserAtts);
+                  }}
+                  onNewVariationImage={(msgId, imgPrompt, ratio) => {
+                    if (!activeChatId) return;
+                    const freshSeed = Math.floor(100_000 + Math.random() * 899_999_999);
+                    void triggerInlineImage(activeChatId, msgId, imgPrompt, undefined, undefined, undefined, ratio, freshSeed);
+                  }}
+                  onRegenerateImage={(msgId, imgPrompt, ratio) => {
+                    if (!activeChatId) return;
+                    const msgs = activeChat?.messages || [];
+                    const idx = msgs.findIndex((m) => m.id === msgId);
+                    const prevUserAtts =
+                      idx > 0 && msgs[idx - 1]?.role === "user"
+                        ? msgs[idx - 1].attachments
+                        : undefined;
+                    const freshSeed = Math.floor(100_000 + Math.random() * 899_999_999);
+                    void triggerInlineImage(activeChatId, msgId, imgPrompt, undefined, prevUserAtts, undefined, ratio, freshSeed);
                   }}
                   onRetryChat={(msgId, retryPrompt) => {
                     if (activeChatId && retryPrompt.trim()) {
