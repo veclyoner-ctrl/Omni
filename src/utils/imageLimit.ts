@@ -769,7 +769,7 @@ export function isVagueBusinessCreationRequest(text: string): boolean { const to
     return false;
   }
 
-  return nonFillerTokens.length === 0 || nonFillerTokens.every((t) => ["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery", "shop", "store", "salon", "gym", "clinic", "school", "academy", "business"].includes(t));ength === 0;
+  return nonFillerTokens.length === 0 || nonFillerTokens.every((t) => ["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery", "shop", "store", "salon", "gym", "clinic", "school", "academy", "business"].includes(t));
 }
 
 export function buildUnderspecifiedVisualReply(text: string): string { const earlyKind = detectVisualArtifactKind(text || ""); if (isVagueBusinessCreationRequest(text || "") || earlyKind === "poster" || earlyKind === "banner" || earlyKind === "flyer" || earlyKind === "logo") { return `Bilkul! Poster banane se pehle kuch sawal hain — professional design ke liye category aur details select kar dein:
