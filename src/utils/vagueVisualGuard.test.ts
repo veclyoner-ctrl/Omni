@@ -25,7 +25,7 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     "mein ek poster design karwana chahti hun",
     "poster design chahiye",
     "I want a poster designed",
-    "hi mujha aik poster bnana ha",
+    "hi mujha aik poster bnana ha", "Mujha aik restaurant ka liya banwana ha", "mujhe ek restaurant ke liye banwana hai", "restaurant poster banwana ha", "make one for my restaurant",
     "poster bana do",
     "mujhe image chahiye",
     "thumbnail bana do",
