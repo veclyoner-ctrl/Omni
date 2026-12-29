@@ -1,6 +1,7 @@
 import { reencodeDataUrlTighter } from "./imageUpload.ts";
 import {
   applyPosterTextOverlay,
+  buildDeterministicPosterDataUrl,
   extractPosterTextPlan,
   renderPosterCanvas,
 } from "./posterTextOverlay.ts";
@@ -221,13 +222,29 @@ export async function requestImageWithAutoRetry(
       }
 
       if (resp.ok && typeof data.dataUrl === "string" && data.dataUrl) {
-        const renderedDataUrl = posterPlan
-          ? await applyPosterTextOverlay(String(data.dataUrl), posterPlan).catch(() => String(data.dataUrl))
-          : String(data.dataUrl);
+        const isServerTemplate =
+          data.provider === "poster-template" ||
+          String(data.mimeType || "").toLowerCase() === "image/svg+xml";
+        let renderedDataUrl = String(data.dataUrl);
+        let renderedMime = typeof data.mimeType === "string" ? data.mimeType : "image/png";
+        if (posterPlan) {
+          if (isServerTemplate) {
+            const canvasUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
+            if (canvasUrl) {
+              renderedDataUrl = canvasUrl;
+              renderedMime = canvasUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png";
+            }
+          } else {
+            renderedDataUrl = await applyPosterTextOverlay(String(data.dataUrl), posterPlan).catch(
+              () => String(data.dataUrl)
+            );
+            renderedMime = renderedDataUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png";
+          }
+        }
         return {
           ok: true,
           dataUrl: renderedDataUrl,
-          mimeType: typeof data.mimeType === "string" ? data.mimeType : "image/png",
+          mimeType: renderedMime,
           prompt: String(data.prompt || prompt.trim()),
           aspectRatio: posterPlan ? "4:5" : String(data.aspectRatio || effectiveAspectRatio),
           edited: Boolean(data.edited ?? isEdit),
@@ -240,24 +257,30 @@ export async function requestImageWithAutoRetry(
         };
       }
 
+      const buildLocalPosterSuccess = async (): Promise<ImageClientRequestResult | null> => {
+        if (!posterPlan) return null;
+        const canvasUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
+        const templateUrl = canvasUrl || buildDeterministicPosterDataUrl(posterPlan);
+        const mimeType = templateUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png";
+        return {
+          ok: true,
+          dataUrl: templateUrl,
+          mimeType,
+          prompt: prompt.trim(),
+          aspectRatio: "4:5",
+          edited: false,
+          model: "deterministic-poster-template",
+          provider: "poster-template",
+          posterMode: true,
+          idempotencyKey,
+        };
+      };
+
       // If Gemini failed on a poster (no free fallback allowed), immediately
       // render the deterministic 1080x1350 template on its built-in background.
       if (posterPlan && (data?.posterFallbackDisabled || data?.code === "POSTER_GEMINI_UNAVAILABLE")) {
-        const templateUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
-        if (templateUrl) {
-          return {
-            ok: true,
-            dataUrl: templateUrl,
-            mimeType: "image/png",
-            prompt: prompt.trim(),
-            aspectRatio: "4:5",
-            edited: false,
-            model: "deterministic-poster-template",
-            provider: "poster-template",
-            posterMode: true,
-            idempotencyKey,
-          };
-        }
+        const posterRes = await buildLocalPosterSuccess();
+        if (posterRes) return posterRes;
       }
 
       const isTransient =
@@ -268,21 +291,8 @@ export async function requestImageWithAutoRetry(
 
       if (!isTransient) {
         if (posterPlan) {
-          const templateUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
-          if (templateUrl) {
-            return {
-              ok: true,
-              dataUrl: templateUrl,
-              mimeType: "image/png",
-              prompt: prompt.trim(),
-              aspectRatio: "4:5",
-              edited: false,
-              model: "deterministic-poster-template",
-              provider: "poster-template",
-              posterMode: true,
-              idempotencyKey,
-            };
-          }
+          const posterRes = await buildLocalPosterSuccess();
+          if (posterRes) return posterRes;
         }
         return {
           ok: false,
@@ -307,21 +317,21 @@ export async function requestImageWithAutoRetry(
 
   // Final deterministic template fallback for posters if all Gemini keys/attempts failed
   if (posterPlan && !signal?.aborted) {
-    const templateUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
-    if (templateUrl) {
-      return {
-        ok: true,
-        dataUrl: templateUrl,
-        mimeType: "image/png",
-        prompt: prompt.trim(),
-        aspectRatio: "4:5",
-        edited: false,
-        model: "deterministic-poster-template",
-        provider: "poster-template",
-        posterMode: true,
-        idempotencyKey,
-      };
-    }
+    const canvasUrl = await renderPosterCanvas(posterPlan, null).catch(() => "");
+    const templateUrl = canvasUrl || buildDeterministicPosterDataUrl(posterPlan);
+    const mimeType = templateUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png";
+    return {
+      ok: true,
+      dataUrl: templateUrl,
+      mimeType,
+      prompt: prompt.trim(),
+      aspectRatio: "4:5",
+      edited: false,
+      model: "deterministic-poster-template",
+      provider: "poster-template",
+      posterMode: true,
+      idempotencyKey,
+    };
   }
 
   return {

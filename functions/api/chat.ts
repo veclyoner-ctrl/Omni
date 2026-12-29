@@ -29,8 +29,11 @@ import { generateOmniImage, type WorkersAIBindingLike } from "./_shared/geminiIm
 import { getGeminiKeySlots, type GeminiKeyEnv } from "./_shared/geminiKeyRotation.ts";
 import { buildFriendlyImageFailureMessage } from "./_shared/imageRoute.ts";
 import {
+  buildDeterministicPosterDataUrl,
   extractPosterTextPlan,
   POSTER_BACKGROUND_MARKER,
+  POSTER_CANVAS_HEIGHT,
+  POSTER_CANVAS_WIDTH,
 } from "../../src/utils/posterTextOverlay.ts";
 import {
   buildUnderspecifiedVisualReply,
@@ -1597,6 +1600,30 @@ const { request, env } = context;
                 fetchFn
               );
               if (!reserved.ok) {
+                if (isPosterMode && posterPlan && reserved.reason !== "exhausted") {
+                  emit({
+                    type: "image",
+                    dataUrl: buildDeterministicPosterDataUrl(posterPlan),
+                    mimeType: "image/svg+xml",
+                    alt: cleanPrompt,
+                    aspectRatio: inferredAspectRatio,
+                    width: POSTER_CANVAS_WIDTH,
+                    height: POSTER_CANVAS_HEIGHT,
+                    edited: false,
+                    model: "deterministic-poster-template",
+                    fallbackUsed: true,
+                    provider: "poster-template",
+                    posterMode: true,
+                    posterFallbackDisabled: true,
+                  });
+                  emit({
+                    type: "done",
+                    text: getImageSuccessCaption(cleanPrompt, false),
+                    showNextStepLine: false,
+                    creditDeducted: 0,
+                  });
+                  return;
+                }
                 const retryMsg = getImageErrorReply(cleanPrompt, 429, reserved.reason, isEditWithSource);
                 emit({ type: "delta", text: retryMsg });
                 emit({
@@ -1664,13 +1691,29 @@ const { request, env } = context;
               });
             } else {
               await refundOnce();
-              const retryMsg = getImageErrorReply(
-                cleanPrompt,
-                generatedImage.status,
-                generatedImage.errorStatus,
-                isEditWithSource
-              );
-              if (generatedImage.posterFallbackDisabled && isPosterMode) {
+              if (isPosterMode && posterPlan) {
+                emit({
+                  type: "image",
+                  dataUrl: buildDeterministicPosterDataUrl(posterPlan),
+                  mimeType: "image/svg+xml",
+                  alt: cleanPrompt,
+                  aspectRatio: inferredAspectRatio,
+                  width: POSTER_CANVAS_WIDTH,
+                  height: POSTER_CANVAS_HEIGHT,
+                  edited: false,
+                  model: "deterministic-poster-template",
+                  fallbackUsed: true,
+                  provider: "poster-template",
+                  posterMode: true,
+                  posterFallbackDisabled: true,
+                });
+                emit({
+                  type: "done",
+                  text: getImageSuccessCaption(cleanPrompt, false),
+                  showNextStepLine: false,
+                  creditDeducted: 0,
+                });
+              } else if (generatedImage.posterFallbackDisabled && isPosterMode) {
                 emit({
                   type: "poster_fallback",
                   prompt: cleanPrompt,
@@ -1685,6 +1728,12 @@ const { request, env } = context;
                   creditDeducted: 0,
                 });
               } else {
+                const retryMsg = getImageErrorReply(
+                  cleanPrompt,
+                  generatedImage.status,
+                  generatedImage.errorStatus,
+                  isEditWithSource
+                );
                 emit({ type: "delta", text: retryMsg });
                 emit({
                   type: "done",
@@ -1697,20 +1746,44 @@ const { request, env } = context;
             }
           } catch (err) {
             await refundOnce();
-            const retryMsg = getImageErrorReply(
-              cleanPrompt,
-              500,
-              err instanceof Error ? err.message : "IMAGE_PIPELINE_ERROR",
-              isEditWithSource
-            );
-            emit({ type: "delta", text: retryMsg });
-            emit({
-              type: "done",
-              text: retryMsg,
-              showNextStepLine: false,
-              creditDeducted: 0,
-              retryImagePrompt: cleanPrompt,
-            });
+            if (isPosterMode && posterPlan) {
+              emit({
+                type: "image",
+                dataUrl: buildDeterministicPosterDataUrl(posterPlan),
+                mimeType: "image/svg+xml",
+                alt: cleanPrompt,
+                aspectRatio: inferredAspectRatio,
+                width: POSTER_CANVAS_WIDTH,
+                height: POSTER_CANVAS_HEIGHT,
+                edited: false,
+                model: "deterministic-poster-template",
+                fallbackUsed: true,
+                provider: "poster-template",
+                posterMode: true,
+                posterFallbackDisabled: true,
+              });
+              emit({
+                type: "done",
+                text: getImageSuccessCaption(cleanPrompt, false),
+                showNextStepLine: false,
+                creditDeducted: 0,
+              });
+            } else {
+              const retryMsg = getImageErrorReply(
+                cleanPrompt,
+                500,
+                err instanceof Error ? err.message : "IMAGE_PIPELINE_ERROR",
+                isEditWithSource
+              );
+              emit({ type: "delta", text: retryMsg });
+              emit({
+                type: "done",
+                text: retryMsg,
+                showNextStepLine: false,
+                creditDeducted: 0,
+                retryImagePrompt: cleanPrompt,
+              });
+            }
           } finally {
             try {
               controller.close();

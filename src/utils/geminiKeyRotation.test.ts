@@ -12,7 +12,9 @@ import {
   generateOmniImage,
 } from "../../functions/api/_shared/geminiImage.ts";
 import { executeOmniImageRequest } from "../../functions/api/_shared/imageRoute.ts";
+import { onRequestPost as chatOnRequestPost } from "../../functions/api/chat.ts";
 import { onRequestGet as healthGet } from "../../functions/api/health.ts";
+import { requestImageWithAutoRetry } from "./imageRequestClient.ts";
 import { POSTER_BACKGROUND_MARKER } from "./posterTextOverlay.ts";
 
 const ENV = {
@@ -261,6 +263,219 @@ describe("backend Gemini API key rotation", () => {
     assert.equal(data.checks.imageKeySlotsConfigured, 4);
     assert.equal(data.checks.imageKeyRotation, "configured");
     assert.equal(data.checks.posterFallback, "none");
+  });
+
+  it("silently skips missing optional keys and rotates on 5xx provider errors", async () => {
+    const partialEnv = {
+      GEMINI_API_KEY: "only-slot-one",
+      GEMINI_API_KEY_2: "   ",
+      GEMINI_API_KEY_3: undefined,
+      GEMINI_API_KEY_4: "slot-four-active",
+    };
+    const slots = getGeminiKeySlots(partialEnv);
+    assert.deepEqual(slots.map((s) => s.slot), [1, 4]);
+
+    const seenKeys: string[] = [];
+    const result = await generateGeminiImage(
+      "",
+      [{ text: "clean abstract studio background" }],
+      "4:5",
+      (async (_input, init) => {
+        const key = new Headers(init?.headers).get("x-goog-api-key") || "";
+        seenKeys.push(key);
+        if (key === "only-slot-one") {
+          return new Response(JSON.stringify({ error: { status: "INTERNAL" } }), { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({ output_image: { data: "aGVsbG8=", mime_type: "image/png" } }),
+          { status: 200 },
+        );
+      }) as typeof fetch,
+      { keySlots: slots, backoffMs: 0 },
+    );
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.keySlot, 4);
+    assert.deepEqual(seenKeys, ["only-slot-one", "slot-four-active"]);
+  });
+
+  it("returns deterministic fast-food poster HTTP 200 from /api/image even with zero working API keys", async () => {
+    const fastFoodPrompt = [
+      "Create a fast food poster image with exactly this text:",
+      "BURGER PIZZA FRIES",
+      "SPECIAL COMBO DEAL",
+      "ORDER NOW",
+    ].join("\n");
+
+    let refunded = false;
+    const seenHosts: string[] = [];
+    const resp = await executeOmniImageRequest(
+      {
+        userId: "user-ff-zero",
+        apiKey: "",
+        env: {}, // zero API keys configured!
+        body: { prompt: fastFoodPrompt, aspectRatio: "4:5", idempotencyKey: "ff-zero-1" },
+      },
+      {
+        backoffMs: 0,
+        sleepFn: async () => {},
+        reserveAllowance: async () => ({
+          ok: true,
+          reservation: {
+            userId: "user-ff-zero",
+            pool: "images",
+            idempotencyKey: "ff-zero-1",
+            remaining: 4,
+            limit: 5,
+            nextRefillAt: Date.now() + 86_400_000,
+          },
+        }),
+        refundAllowance: async () => {
+          refunded = true;
+          return true;
+        },
+        fetchFn: (async (input) => {
+          seenHosts.push(new URL(String(input)).hostname);
+          throw new Error("Should not call any free external fallback");
+        }) as typeof fetch,
+      },
+    );
+
+    assert.equal(resp.status, 200);
+    assert.equal(refunded, true);
+    assert.equal(resp.body.provider, "poster-template");
+    assert.equal(resp.body.model, "deterministic-poster-template");
+    assert.equal(resp.body.posterMode, true);
+    assert.equal(resp.body.posterFallbackDisabled, true);
+    assert.equal(seenHosts.length, 0);
+
+    const dataUrl = String(resp.body.dataUrl || "");
+    assert.ok(dataUrl.startsWith("data:image/svg+xml;base64,"));
+    const decoded = Buffer.from(dataUrl.split(",")[1], "base64").toString("utf8");
+    assert.match(decoded, /BURGER/);
+    assert.match(decoded, /PIZZA/);
+    assert.match(decoded, /FRIES/);
+    assert.match(decoded, /SPECIAL COMBO DEAL/);
+    assert.match(decoded, /ORDER NOW/);
+    assert.doesNotMatch(decoded, /Create a fast food poster/i);
+  });
+
+  it("streams a successful deterministic fast-food poster from /api/chat when all keys fail (no Try again error)", async () => {
+    const fastFoodPrompt = [
+      "Create a fast food poster image with exactly this text:",
+      "BURGER PIZZA FRIES",
+      "SPECIAL COMBO DEAL",
+      "ORDER NOW",
+    ].join("\n");
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("https://oauth2.googleapis.com/tokeninfo")) {
+        return new Response(
+          JSON.stringify({
+            iss: "https://accounts.google.com",
+            aud: "test-client.apps.googleusercontent.com",
+            sub: "user-ff-chat",
+            email: "ff@example.com",
+            email_verified: "true",
+            exp: String(Math.floor(Date.now() / 1000) + 3600),
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error("Unexpected global fetch: " + url);
+    }) as typeof fetch;
+
+    const seenKeys: string[] = [];
+    try {
+      const resp = await chatOnRequestPost(
+        {
+          request: new Request("https://example.com/api/chat", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer test-token",
+            },
+            body: JSON.stringify({ prompt: fastFoodPrompt }),
+          }),
+          env: {
+            ...ENV,
+            GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+          },
+        },
+        {
+          sleepFn: async () => {},
+          fetchFn: (async (_input, init) => {
+            const key = new Headers(init?.headers).get("x-goog-api-key") || "";
+            if (key) seenKeys.push(key);
+            return new Response(
+              JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED", message: "quota exceeded" } }),
+              { status: 429 },
+            );
+          }) as typeof fetch,
+        },
+      );
+
+      assert.equal(resp.status, 200);
+      const rawStream = await resp.text();
+      assert.ok(rawStream.includes('"type":"image"'), "Stream must contain image event");
+      assert.ok(rawStream.includes('"provider":"poster-template"'));
+      assert.ok(!rawStream.includes('"retryImagePrompt"'), "Poster fallback must NOT emit retryImagePrompt");
+      assert.ok(!/couldn't finish that image/i.test(rawStream));
+
+      // All 4 configured keys were tried in rotation before falling back
+      assert.deepEqual(Array.from(new Set(seenKeys)), [
+        "slot-one-key",
+        "slot-two-key",
+        "slot-three-key",
+        "slot-four-key",
+      ]);
+
+      const events = rawStream
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const imgEv = events.find((e) => e.type === "image");
+      assert.ok(imgEv && typeof imgEv.dataUrl === "string");
+      const decoded = Buffer.from(String(imgEv.dataUrl).split(",")[1], "base64").toString("utf8");
+      assert.match(decoded, /BURGER/);
+      assert.match(decoded, /PIZZA/);
+      assert.match(decoded, /FRIES/);
+      assert.match(decoded, /SPECIAL COMBO DEAL/);
+      assert.match(decoded, /ORDER NOW/);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("requestImageWithAutoRetry returns deterministic poster ok:true even on network/502 failure", async () => {
+    const fastFoodPrompt = [
+      "Create a fast food poster image with exactly this text:",
+      "BURGER PIZZA FRIES",
+      "SPECIAL COMBO DEAL",
+      "ORDER NOW",
+    ].join("\n");
+
+    const res = await requestImageWithAutoRetry({
+      prompt: fastFoodPrompt,
+      isSignedIn: true,
+      idToken: "tok",
+      maxAttempts: 1,
+      baseDelayMs: 0,
+      sleepFn: async () => {},
+      fetchFn: async () => new Response(JSON.stringify({ error: "boom" }), { status: 502 }),
+    });
+
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.provider, "poster-template");
+    assert.equal(res.posterMode, true);
+    assert.ok(res.dataUrl.startsWith("data:image/svg+xml;base64,"));
+    const decoded = Buffer.from(res.dataUrl.split(",")[1], "base64").toString("utf8");
+    assert.match(decoded, /SPECIAL COMBO DEAL/);
+    assert.match(decoded, /ORDER NOW/);
   });
 
   it("daily reset is the next midnight in America/Los_Angeles", () => {

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildDeterministicPosterDataUrl,
   extractPosterDetails,
   extractPosterTextPlan,
   POSTER_BACKGROUND_MARKER,
   POSTER_CANVAS_HEIGHT,
   POSTER_CANVAS_WIDTH,
+  renderDeterministicPosterSvg,
   renderProfessionalPosterToContext,
 } from "./posterTextOverlay.ts";
 
@@ -54,6 +56,7 @@ function createMockCanvasContext(): {
     quadraticCurveTo: noop,
     bezierCurveTo: noop,
     arc: noop,
+    ellipse: noop,
     fill: noop,
     stroke: noop,
     fillRect: noop,
@@ -306,8 +309,80 @@ describe("extractPosterTextPlan", () => {
     assert.equal(plan.fields.address, "Model Town, Lahore");
   });
 
-  it("does not take over short text or non-poster images", () => {
+  it("regression: extracts and renders exact fast-food poster lines on both canvas and deterministic SVG", () => {
+    const fastFoodPrompt = [
+      "Create a fast food poster image with exactly this text:",
+      "BURGER PIZZA FRIES",
+      "SPECIAL COMBO DEAL",
+      "ORDER NOW",
+    ].join("\n");
+
+    const plan = extractPosterTextPlan(fastFoodPrompt);
+    assert.ok(plan, "Exact fast-food prompt must produce a PosterTextPlan");
+    assert.equal(plan.fields.isFastFood, true);
+    assert.equal(plan.fields.headline, "BURGER PIZZA FRIES");
+    assert.equal(plan.fields.ribbon, "SPECIAL COMBO DEAL");
+    assert.equal(plan.fields.cta, "ORDER NOW");
+    assert.deepEqual(plan.lines, [
+      "BURGER PIZZA FRIES",
+      "SPECIAL COMBO DEAL",
+      "ORDER NOW",
+    ]);
+
+    // Intro instruction line and user text must NOT leak into Gemini background prompt
+    assert.match(plan.backgroundPrompt, new RegExp(POSTER_BACKGROUND_MARKER));
+    assert.doesNotMatch(plan.backgroundPrompt, /BURGER PIZZA FRIES/);
+    assert.doesNotMatch(plan.backgroundPrompt, /SPECIAL COMBO DEAL/);
+    assert.doesNotMatch(plan.backgroundPrompt, /ORDER NOW/);
+
+    // Verify 1080x1350 Canvas render draws all 3 lines cleanly with no duplicates or instruction line
+    const { ctx, textCalls } = createMockCanvasContext();
+    renderProfessionalPosterToContext(ctx, plan, null);
+    const drawn = textCalls.map((c) => c.text).join(" ");
+    assert.match(drawn, /BURGER/);
+    assert.match(drawn, /PIZZA/);
+    assert.match(drawn, /FRIES/);
+    assert.equal(textCalls.filter((c) => c.text === "SPECIAL COMBO DEAL").length, 1);
+    assert.equal(textCalls.filter((c) => c.text === "ORDER NOW").length, 1);
+    assert.doesNotMatch(drawn, /Create a fast food poster/i);
+    assert.doesNotMatch(drawn, /exactly this text/i);
+
+    // Verify deterministic SVG fallback renders valid escaped SVG containing all exact text
+    const svg = renderDeterministicPosterSvg(plan);
+    assert.match(svg, /<svg\b[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    assert.match(svg, /BURGER/);
+    assert.match(svg, /PIZZA/);
+    assert.match(svg, /FRIES/);
+    assert.match(svg, /SPECIAL COMBO DEAL/);
+    assert.match(svg, /ORDER NOW/);
+    assert.doesNotMatch(svg, /Create a fast food poster/i);
+    assert.doesNotMatch(svg, /exactly this text/i);
+
+    const dataUrl = buildDeterministicPosterDataUrl(plan);
+    assert.ok(dataUrl.startsWith("data:image/svg+xml;base64,"));
+    const decoded = Buffer.from(dataUrl.split(",")[1], "base64").toString("utf8");
+    assert.match(decoded, /SPECIAL COMBO DEAL/);
+    assert.match(decoded, /ORDER NOW/);
+  });
+
+  it("escapes XML special characters safely in deterministic SVG posters", () => {
+    const plan = extractPosterTextPlan([
+      "Create a fast food poster image with exactly this text:",
+      "HOT & SPICY <COMBO>",
+      "BEST \"DEAL\" EVER",
+      "ORDER NOW",
+    ].join("\n"));
+    assert.ok(plan);
+    const svg = renderDeterministicPosterSvg(plan);
+    assert.match(svg, /HOT &amp; SPICY/);
+    assert.match(svg, /&lt;COMBO&gt;/);
+    assert.doesNotMatch(svg, /<COMBO>/);
+  });
+
+  it("does not take over short text, scenic photo posters, or non-poster images", () => {
     assert.equal(extractPosterTextPlan('poster with "SALE"'), null);
     assert.equal(extractPosterTextPlan("a photo of a fairground at sunset"), null);
+    assert.equal(extractPosterTextPlan("16:9 poster: pahad park neeli nehar"), null);
+    assert.equal(extractPosterTextPlan("create a poster for a coffee shop"), null);
   });
 });

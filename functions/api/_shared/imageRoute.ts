@@ -16,8 +16,11 @@ import {
 } from "../../../src/utils/imageLimit.ts";
 import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher.ts";
 import {
+  buildDeterministicPosterDataUrl,
   extractPosterTextPlan,
   POSTER_BACKGROUND_MARKER,
+  POSTER_CANVAS_HEIGHT,
+  POSTER_CANVAS_WIDTH,
 } from "../../../src/utils/posterTextOverlay.ts";
 import { getGeminiKeySlots, type GeminiKeyEnv } from "./geminiKeyRotation.ts";
 
@@ -300,6 +303,27 @@ export async function executeOmniImageRequest(
     );
 
     if (!reservationResult.ok) {
+      if (isPosterMode && posterPlan && reservationResult.reason !== "exhausted") {
+        return {
+          status: 200,
+          body: {
+            dataUrl: buildDeterministicPosterDataUrl(posterPlan),
+            mimeType: "image/svg+xml",
+            prompt: cleanPrompt,
+            aspectRatio: safeAspectRatio,
+            width: POSTER_CANVAS_WIDTH,
+            height: POSTER_CANVAS_HEIGHT,
+            edited: false,
+            creditDeducted: 0,
+            model: "deterministic-poster-template",
+            fallbackUsed: true,
+            provider: "poster-template",
+            keySlotsConfigured: keySlots.length,
+            posterMode: true,
+            posterFallbackDisabled: true,
+          },
+        };
+      }
       return {
         status: reservationResult.reason === "exhausted" ? 429 : 503,
         body: {
@@ -405,6 +429,28 @@ export async function executeOmniImageRequest(
       }
 
       await refundOnce();
+      if (isPosterMode && posterPlan) {
+        return {
+          status: 200,
+          body: {
+            dataUrl: buildDeterministicPosterDataUrl(posterPlan),
+            mimeType: "image/svg+xml",
+            prompt: cleanPrompt,
+            aspectRatio: safeAspectRatio,
+            width: POSTER_CANVAS_WIDTH,
+            height: POSTER_CANVAS_HEIGHT,
+            edited: false,
+            creditDeducted: 0,
+            model: "deterministic-poster-template",
+            fallbackUsed: true,
+            provider: "poster-template",
+            posterMode: true,
+            posterFallbackDisabled: true,
+            ...(Array.isArray(generated.keySlotsTried) ? { keySlotsTried: generated.keySlotsTried } : {}),
+            keySlotsConfigured: keySlots.length,
+          },
+        };
+      }
       const failureStatus = generated.status === 429 ? 429 : 502;
       return {
         status: failureStatus,
@@ -426,6 +472,27 @@ export async function executeOmniImageRequest(
       };
     } catch {
       await refundOnce();
+      if (isPosterMode && posterPlan) {
+        return {
+          status: 200,
+          body: {
+            dataUrl: buildDeterministicPosterDataUrl(posterPlan),
+            mimeType: "image/svg+xml",
+            prompt: cleanPrompt,
+            aspectRatio: safeAspectRatio,
+            width: POSTER_CANVAS_WIDTH,
+            height: POSTER_CANVAS_HEIGHT,
+            edited: false,
+            creditDeducted: 0,
+            model: "deterministic-poster-template",
+            fallbackUsed: true,
+            provider: "poster-template",
+            posterMode: true,
+            posterFallbackDisabled: true,
+            keySlotsConfigured: keySlots.length,
+          },
+        };
+      }
       return {
         status: 502,
         body: {

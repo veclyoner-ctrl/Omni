@@ -942,6 +942,7 @@ export async function generateGeminiImage(
       if (
         i === 0 &&
         sIdx === 0 &&
+        liveSlots.length === 1 &&
         attemptRes.transient &&
         attemptRes.status !== 429 &&
         !attemptRes.quotaError
@@ -977,7 +978,16 @@ export async function generateGeminiImage(
         }
       }
 
-      // Non-quota/non-auth failure on this slot: stop rotating slots on this model and try next model.
+      // Rotate across remaining key slots on transient provider errors (5xx/timeout/network) too
+      // before switching to the next model or deterministic fallback.
+      if (attemptRes.transient && sIdx < liveSlots.length - 1) {
+        console.warn(
+          `[omni/image] slot ${slot.slot} returned ${attemptRes.status} (${attemptRes.errorStatus}); rotating to slot ${liveSlots[sIdx + 1].slot}`
+        );
+        continue;
+      }
+
+      // Non-quota/non-auth failure on the last slot: try next model.
       break;
     }
 

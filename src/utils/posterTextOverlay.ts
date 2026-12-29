@@ -38,6 +38,7 @@ export interface PosterFields {
   extraLines: string[];
   palette: PosterPalette;
   hasPsSplash: boolean;
+  isFastFood: boolean;
   isStructuredAcademy: boolean;
 }
 
@@ -78,6 +79,24 @@ const DEFAULT_NAVY_PALETTE: PosterPalette = {
   white: "#FFFFFF",
   muted: "#E2E8F0",
 };
+
+const FAST_FOOD_PALETTE: PosterPalette = {
+  bgDeep: "#240404",
+  bgMid: "#5c0b0b",
+  bgAccent: "#a31212",
+  cardBg: "rgba(32, 6, 6, 0.90)",
+  yellow: "#FACC15",
+  red: "#DC2626",
+  cyan: "#FB923C",
+  white: "#FFFFFF",
+  muted: "#FEF3C7",
+};
+
+const FAST_FOOD_RE =
+  /\b(fast\s*food|burgers?|pizzas?|fries|french\s*fries|combo(?:\s+deal)?|shawarma|biryani|wraps?|sandwiches?|nuggets|wings|tacos?|hot\s*dogs?|zinger|broast|crispy\s+chicken|meal\s+deal|food\s+deal|food\s+poster)\b/i;
+
+const EXACT_TEXT_DIRECTIVE_RE =
+  /\b(?:exact(?:ly)?\s+this\s+text|with\s+exact(?:ly)?\s+text|following\s+text|sirf\s+exact\s+text)\b/i;
 
 function clean(value: string): string {
   return value
@@ -138,7 +157,7 @@ function resolvePalette(raw: string): PosterPalette {
       muted: "#D1FAE5",
     };
   }
-  if (/\bpurple\b|\bviolet\b/.test(lower) && !/\bnavy\b/.test(lower)) {
+  if (/\bpurple\b|\bviolet\b/.test(lower) && !/\bnavy\b|\bred\b/.test(lower)) {
     return {
       bgDeep: "#120624",
       bgMid: "#240d4a",
@@ -150,6 +169,9 @@ function resolvePalette(raw: string): PosterPalette {
       white: "#FFFFFF",
       muted: "#EDE9FE",
     };
+  }
+  if (FAST_FOOD_RE.test(raw) && !/\bnavy\b|\bblue\b/.test(lower)) {
+    return { ...FAST_FOOD_PALETTE };
   }
   return { ...DEFAULT_NAVY_PALETTE };
 }
@@ -302,12 +324,14 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   if (!raw) return null;
 
   const segments = parseStructuredSegments(raw);
+  const isFastFood = FAST_FOOD_RE.test(raw);
   const fields: PosterFields = {
     checklist: [],
     tools: [],
     extraLines: [],
     palette: resolvePalette(raw),
     hasPsSplash: /\bps\s*(?:paint\s*)?splash\b|\bpaint\s*splash\b|\bphotoshop\b|\bgraphic\s+design/i.test(raw),
+    isFastFood,
     isStructuredAcademy: false,
   };
 
@@ -449,6 +473,14 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     fields.brand || fields.tagline || fields.headline || fields.ribbon || fields.subtitle
   );
 
+  const hasPosterWord = POSTER_WORDS.test(raw);
+  const hasExactTextDirective = EXACT_TEXT_DIRECTIVE_RE.test(raw);
+  const hasStructuredTail = Boolean(
+    fields.tools.length > 0 || fields.duration || fields.contact || fields.address
+  );
+  const isShortPromoPoster =
+    hasPosterWord && (Boolean(fields.cta) || hasExactTextDirective || isFastFood);
+
   if (unlabelled.length > 0 && !hasAnyTopField) {
     if (unlabelled.length >= 6) {
       // Full structured academy / course poster:
@@ -475,14 +507,20 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       fields.ribbon = unlabelled[2];
       fields.subtitle = unlabelled[3];
       structuredFieldCount += 4;
-    } else if (unlabelled.length >= 2 && (fields.tools.length > 0 || fields.duration || fields.contact || fields.address)) {
+    } else if (unlabelled.length === 3 && (hasStructuredTail || isShortPromoPoster)) {
       fields.headline = unlabelled[0];
-      fields.subtitle = unlabelled[1];
-      for (const item of unlabelled.slice(2)) {
-        if (!fields.checklist.includes(item)) fields.checklist.push(item);
+      fields.ribbon = unlabelled[1];
+      fields.subtitle = unlabelled[2];
+      structuredFieldCount += 3;
+    } else if (unlabelled.length === 2 && (hasStructuredTail || isShortPromoPoster)) {
+      fields.headline = unlabelled[0];
+      if (isShortPromoPoster && !hasStructuredTail) {
+        fields.ribbon = unlabelled[1];
+      } else {
+        fields.subtitle = unlabelled[1];
       }
       structuredFieldCount += 2;
-    } else if (unlabelled.length === 1 && (fields.tools.length > 0 || fields.duration || fields.contact || fields.address)) {
+    } else if (unlabelled.length === 1 && (hasStructuredTail || isShortPromoPoster)) {
       fields.headline = unlabelled[0];
       structuredFieldCount += 1;
     }
@@ -503,11 +541,11 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     }
   }
 
-  const hasPosterWord = POSTER_WORDS.test(raw);
   const hasRichStructure =
     structuredFieldCount >= 2 ||
     Boolean(fields.brand && (fields.headline || fields.ribbon || fields.checklist.length > 0)) ||
-    Boolean(fields.tools.length > 0 && (fields.duration || fields.contact || fields.headline));
+    Boolean(fields.tools.length > 0 && (fields.duration || fields.contact || fields.headline)) ||
+    Boolean(hasExactTextDirective && (fields.headline || fields.ribbon || fields.cta));
 
   if (!hasPosterWord && !hasRichStructure) return null;
 
@@ -562,13 +600,14 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   const finalLines = isPureEventPoster ? quotedOrSemicolonLabels : lines;
 
   fields.isStructuredAcademy = Boolean(
-    fields.brand ||
-      fields.ribbon ||
-      fields.checklist.length > 0 ||
-      fields.tools.length > 0 ||
-      fields.duration ||
-      fields.cta ||
-      (fields.contact && fields.address)
+    !isFastFood &&
+      (fields.brand ||
+        fields.ribbon ||
+        fields.checklist.length > 0 ||
+        fields.tools.length > 0 ||
+        fields.duration ||
+        fields.cta ||
+        (fields.contact && fields.address))
   );
 
   const totalChars = finalLines.reduce((sum, line) => sum + line.length, 0);
@@ -604,14 +643,15 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   background = background
     .replace(/["“”]/g, " ")
     .replace(new RegExp(`\\b${KNOWN_KEY_PATTERN}\\s*:`, "gi"), " ")
-    .replace(/\bCreate a professional poster image with exactly this text\s*:?/gi, " ")
+    .replace(/\bCreate a (?:professional|fast\s*food)?\s*poster image with exact(?:ly)? this text\s*:?/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 
-  const colorHint =
-    fields.palette === DEFAULT_NAVY_PALETTE || fields.palette.bgDeep === DEFAULT_NAVY_PALETTE.bgDeep
-      ? "deep navy blue background with subtle yellow, crimson red, and electric cyan geometric light accents"
-      : "abstract atmospheric background matching requested palette";
+  const colorHint = isFastFood
+    ? "dramatic dark crimson and fiery red fast food studio background with golden bokeh light rays and appetizing dark wood surface (NO text, NO logos, NO food labels)"
+    : fields.palette === DEFAULT_NAVY_PALETTE || fields.palette.bgDeep === DEFAULT_NAVY_PALETTE.bgDeep
+    ? "deep navy blue background with subtle yellow, crimson red, and electric cyan geometric light accents"
+    : "abstract atmospheric background matching requested palette";
   const splashHint = fields.hasPsSplash
     ? ", dynamic abstract blue cyan yellow and red liquid paint splash artwork on the right side (NO letters or Ps symbol)"
     : "";
@@ -1649,6 +1689,677 @@ function renderGenericEventPoster(
   ctx.fillRect(w * 0.65, h - 14, w * 0.35, 14);
 }
 
+function drawFastFoodArtworkCanvas(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  cy: number
+): void {
+  // 1. BURGER (left)
+  ctx.save();
+  ctx.translate(w * 0.23, cy);
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 12;
+
+  // Bottom bun
+  drawRoundedRect(ctx, -96, 46, 192, 42, 18);
+  ctx.fillStyle = "#D97706";
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+
+  // Patty
+  drawRoundedRect(ctx, -104, 22, 208, 30, 14);
+  ctx.fillStyle = "#4A210D";
+  ctx.fill();
+
+  // Cheese drip
+  ctx.fillStyle = "#FACC15";
+  ctx.beginPath();
+  ctx.moveTo(-100, 18);
+  ctx.lineTo(100, 18);
+  ctx.lineTo(100, 28);
+  ctx.lineTo(52, 28);
+  ctx.lineTo(32, 46);
+  ctx.lineTo(12, 28);
+  ctx.lineTo(-42, 28);
+  ctx.lineTo(-64, 48);
+  ctx.lineTo(-82, 28);
+  ctx.lineTo(-100, 28);
+  ctx.closePath();
+  ctx.fill();
+
+  // Tomato
+  drawRoundedRect(ctx, -92, 6, 184, 15, 7);
+  ctx.fillStyle = "#DC2626";
+  ctx.fill();
+
+  // Lettuce
+  ctx.fillStyle = "#22C55E";
+  ctx.beginPath();
+  ctx.moveTo(-104, 8);
+  for (let lx = -104; lx <= 104; lx += 26) {
+    ctx.quadraticCurveTo(lx + 13, -12, lx + 26, 8);
+  }
+  ctx.lineTo(104, 14);
+  ctx.lineTo(-104, 14);
+  ctx.closePath();
+  ctx.fill();
+
+  // Top sesame bun
+  ctx.fillStyle = "#F59E0B";
+  ctx.beginPath();
+  ctx.arc(0, 0, 96, Math.PI, 0, false);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#FCD34D";
+  ctx.beginPath();
+  ctx.ellipse(-28, -56, 36, 14, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  const seeds: Array<[number, number, number]> = [
+    [-46, -24, 0.2],
+    [-12, -46, -0.15],
+    [22, -38, 0.3],
+    [52, -18, -0.25],
+    [-22, -18, 0.1],
+    [12, -16, -0.1],
+  ];
+  ctx.fillStyle = "#FEF3C7";
+  for (const [sx, sy, rot] of seeds) {
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 8, 3.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // 2. PIZZA SLICE (center)
+  ctx.save();
+  ctx.translate(w * 0.5, cy + 4);
+  ctx.rotate(-0.18);
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 12;
+
+  ctx.fillStyle = "#FACC15";
+  ctx.beginPath();
+  ctx.moveTo(0, -102);
+  ctx.lineTo(86, 68);
+  ctx.quadraticCurveTo(0, 96, -86, 68);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+
+  // Sauce edge
+  ctx.fillStyle = "#EF4444";
+  ctx.beginPath();
+  ctx.moveTo(0, -82);
+  ctx.lineTo(70, 56);
+  ctx.quadraticCurveTo(0, 78, -70, 56);
+  ctx.closePath();
+  ctx.fill();
+
+  // Melted cheese layer
+  ctx.fillStyle = "#FDE047";
+  ctx.beginPath();
+  ctx.moveTo(0, -76);
+  ctx.lineTo(64, 52);
+  ctx.quadraticCurveTo(0, 72, -64, 52);
+  ctx.closePath();
+  ctx.fill();
+
+  // Golden crust
+  ctx.strokeStyle = "#D97706";
+  ctx.lineWidth = 22;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-88, 66);
+  ctx.quadraticCurveTo(0, 98, 88, 66);
+  ctx.stroke();
+
+  // Pepperoni
+  const pepperonis: Array<[number, number, number]> = [
+    [-6, -24, 15],
+    [22, 18, 17],
+    [-26, 22, 16],
+    [2, 36, 13],
+  ];
+  for (const [px, py, r] of pepperonis) {
+    ctx.fillStyle = "#B91C1C";
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#EF4444";
+    ctx.beginPath();
+    ctx.arc(px - 3, py - 3, r * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 3. FRIES CARTON (right)
+  ctx.save();
+  ctx.translate(w * 0.77, cy + 4);
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 12;
+
+  const fries: Array<[number, number, number, number]> = [
+    [-58, -86, 18, -0.18],
+    [-40, -104, 18, -0.1],
+    [-20, -112, 19, -0.04],
+    [0, -118, 19, 0.02],
+    [20, -108, 18, 0.07],
+    [38, -98, 18, 0.14],
+    [54, -84, 17, 0.22],
+  ];
+  for (const [fx, fy, fw, frot] of fries) {
+    ctx.save();
+    ctx.translate(fx, fy + 50);
+    ctx.rotate(frot);
+    drawRoundedRect(ctx, -fw / 2, -56, fw, 118, 5);
+    ctx.fillStyle = "#FACC15";
+    ctx.fill();
+    ctx.strokeStyle = "#CA8A04";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Red tapered box
+  ctx.fillStyle = "#DC2626";
+  ctx.beginPath();
+  ctx.moveTo(-76, -12);
+  ctx.quadraticCurveTo(0, 12, 76, -12);
+  ctx.lineTo(54, 88);
+  ctx.lineTo(-54, 88);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+
+  // Gold accent arc on box
+  ctx.strokeStyle = "#FACC15";
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(-58, 18);
+  ctx.quadraticCurveTo(0, 40, 58, 18);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function renderFastFoodPoster(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  fields: PosterFields,
+  lines: string[]
+): void {
+  const p = fields.palette;
+  const padX = 64;
+  const contentW = w - padX * 2;
+
+  // Radial sunburst rays for energetic fast-food promo look
+  ctx.save();
+  ctx.translate(w / 2, h * 0.44);
+  ctx.fillStyle = "rgba(250, 204, 21, 0.08)";
+  for (let i = 0; i < 12; i++) {
+    ctx.rotate((Math.PI * 2) / 12);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-75, -w);
+    ctx.lineTo(75, -w);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Top & bottom gold/red framing bars
+  ctx.fillStyle = p.yellow;
+  ctx.fillRect(0, 0, w * 0.65, 16);
+  ctx.fillStyle = p.red;
+  ctx.fillRect(w * 0.65, 0, w * 0.35, 16);
+  ctx.fillStyle = p.red;
+  ctx.fillRect(0, h - 16, w * 0.35, 16);
+  ctx.fillStyle = p.yellow;
+  ctx.fillRect(w * 0.35, h - 16, w * 0.65, 16);
+
+  // Subtle inner gold frame
+  ctx.save();
+  ctx.strokeStyle = "rgba(250, 204, 21, 0.42)";
+  ctx.lineWidth = 4;
+  drawRoundedRect(ctx, 28, 38, w - 56, h - 76, 30);
+  ctx.stroke();
+  ctx.restore();
+
+  let cursorY = 82;
+
+  // Optional brand band
+  if (fields.brand) {
+    const bFit = fitFont(ctx, fields.brand, 900, 42, 24, contentW - 40, 1);
+    ctx.save();
+    ctx.fillStyle = p.yellow;
+    ctx.font = bFit.font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(bFit.lines[0], w / 2, cursorY);
+    ctx.restore();
+    cursorY += bFit.size + 26;
+  }
+
+  // Headline (e.g. BURGER PIZZA FRIES)
+  const headlineText = fields.headline || lines[0] || "";
+  if (headlineText) {
+    const hFit = fitFont(ctx, headlineText, 900, 108, 52, contentW, 2);
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    ctx.font = hFit.font;
+    hFit.lines.forEach((line, idx) => {
+      ctx.fillStyle = idx === 0 ? p.white : p.yellow;
+      ctx.fillText(line, w / 2, cursorY + idx * hFit.size * 1.05);
+    });
+    ctx.restore();
+    cursorY += hFit.lines.length * hFit.size * 1.05 + 30;
+  }
+
+  // Golden ribbon badge (e.g. SPECIAL COMBO DEAL)
+  const ribbonText = fields.ribbon || (lines.length >= 2 && lines[1] !== fields.cta ? lines[1] : "");
+  if (ribbonText) {
+    const rFit = fitFont(ctx, ribbonText, 900, 48, 26, contentW - 100, 1);
+    const ribW = Math.min(contentW, Math.max(460, ctx.measureText(rFit.lines[0]).width + 110));
+    const ribH = 88;
+    const ribX = (w - ribW) / 2;
+    const skew = 22;
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.5)";
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 8;
+    ctx.beginPath();
+    ctx.moveTo(ribX + skew, cursorY);
+    ctx.lineTo(ribX + ribW, cursorY);
+    ctx.lineTo(ribX + ribW - skew, cursorY + ribH);
+    ctx.lineTo(ribX, cursorY + ribH);
+    ctx.closePath();
+    ctx.fillStyle = p.yellow;
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = p.white;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.fillStyle = "#1F0404";
+    ctx.font = rFit.font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(rFit.lines[0], w / 2, cursorY + ribH / 2 + 2);
+    ctx.restore();
+    cursorY += ribH + 34;
+  }
+
+  // Optional subtitle
+  if (fields.subtitle) {
+    const sFit = fitFont(ctx, fields.subtitle, 700, 32, 20, contentW - 40, 2);
+    ctx.save();
+    ctx.fillStyle = p.muted;
+    ctx.font = sFit.font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    sFit.lines.forEach((line, idx) => {
+      ctx.fillText(line, w / 2, cursorY + idx * sFit.size * 1.24);
+    });
+    ctx.restore();
+    cursorY += sFit.lines.length * sFit.size * 1.24 + 28;
+  }
+
+  // Deterministic Burger / Pizza / Fries vector showcase
+  const artworkCenterY = Math.max(cursorY + 150, Math.min(770, h * 0.56));
+  drawFastFoodArtworkCanvas(ctx, w, artworkCenterY);
+
+  // Bottom CTA button (e.g. ORDER NOW)
+  const ctaText = fields.cta || "";
+  const footerReserve = fields.contact || fields.address ? 120 : 48;
+  const ctaY = Math.min(h - footerReserve - 116, Math.max(artworkCenterY + 170, h - 255));
+
+  if (ctaText) {
+    const ctaW = Math.min(contentW - 140, 560);
+    const ctaH = 104;
+    const ctaX = (w - ctaW) / 2;
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    drawRoundedRect(ctx, ctaX, ctaY, ctaW, ctaH, 52);
+    const btnGrad = ctx.createLinearGradient(ctaX, ctaY, ctaX + ctaW, ctaY + ctaH);
+    btnGrad.addColorStop(0, "#EF4444");
+    btnGrad.addColorStop(1, "#991B1B");
+    ctx.fillStyle = btnGrad;
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = p.yellow;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    const cFit = fitFont(ctx, ctaText, 900, 52, 28, ctaW - 70, 1);
+    ctx.fillStyle = p.white;
+    ctx.font = cFit.font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(cFit.lines[0], w / 2, ctaY + ctaH / 2 + 2);
+    ctx.restore();
+  }
+
+  // Optional contact / address footer
+  if (fields.contact || fields.address) {
+    const footText = [fields.contact, fields.address].filter(Boolean).join("  •  ");
+    const fFit = fitFont(ctx, footText, 700, 28, 18, contentW, 1);
+    ctx.save();
+    ctx.fillStyle = p.yellow;
+    ctx.font = fFit.font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(fFit.lines[0], w / 2, h - 68);
+    ctx.restore();
+  }
+}
+
+function escapeXml(value: string): string {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function svgSplitLines(text: string, maxChars: number, maxLines = 2): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const out: string[] = [];
+  let cur = "";
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const next = cur ? `${cur} ${w}` : w;
+    if (next.length <= maxChars || out.length >= maxLines - 1) {
+      cur = next;
+    } else {
+      if (cur) out.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) out.push(cur);
+  return out.length ? out : [text];
+}
+
+function utf8ToBase64(str: string): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(str, "utf8").toString("base64");
+  }
+  const bytes = new TextEncoder().encode(str);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Deterministic, zero-network, XML-escaped SVG poster renderer.
+ * Used as the guaranteed server-side fallback when all AI image providers/keys fail
+ * (and in headless/non-canvas environments) so poster requests always succeed cleanly.
+ */
+export function renderDeterministicPosterSvg(plan: PosterTextPlan): string {
+  const w = POSTER_CANVAS_WIDTH;
+  const h = POSTER_CANVAS_HEIGHT;
+  const { fields, lines } = plan;
+  const p = fields.palette;
+
+  if (fields.isFastFood) {
+    const headlineText = fields.headline || lines[0] || "";
+    const headlineLines = svgSplitLines(headlineText, 12, 2);
+    const headlineSize = headlineLines.length > 1 ? 92 : headlineText.length > 14 ? 76 : 96;
+    const ribbonText = fields.ribbon || (lines.length >= 2 && lines[1] !== fields.cta ? lines[1] : "");
+    const ctaText = fields.cta || "";
+    const brandText = fields.brand || "";
+    const subText = fields.subtitle || "";
+    const footText = [fields.contact, fields.address].filter(Boolean).join(" • ");
+
+    let curY = brandText ? 148 : 112;
+    const brandSvg = brandText
+      ? `<text x="540" y="96" text-anchor="middle" fill="${p.yellow}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="38">${escapeXml(brandText)}</text>`
+      : "";
+    const headlineSvg = headlineLines
+      .map((ln, idx) => {
+        const y = curY + idx * (headlineSize * 1.08) + headlineSize * 0.85;
+        return `<text x="540" y="${Math.round(y)}" text-anchor="middle" fill="${idx === 0 ? p.white : p.yellow}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="${headlineSize}" filter="url(#shadow)">${escapeXml(ln)}</text>`;
+      })
+      .join("");
+    curY += headlineLines.length * (headlineSize * 1.08) + 36;
+
+    const ribbonSvg = ribbonText
+      ? `<g filter="url(#shadow)"><polygon points="150,${Math.round(curY)} 952,${Math.round(curY)} 930,${Math.round(curY + 86)} 128,${Math.round(curY + 86)}" fill="${p.yellow}" stroke="${p.white}" stroke-width="4"/><text x="540" y="${Math.round(curY + 56)}" text-anchor="middle" fill="#1F0404" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="${ribbonText.length > 22 ? 36 : 46}">${escapeXml(ribbonText)}</text></g>`
+      : "";
+    if (ribbonText) curY += 120;
+
+    const subSvg = subText
+      ? `<text x="540" y="${Math.round(curY + 26)}" text-anchor="middle" fill="${p.muted}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="30">${escapeXml(subText)}</text>`
+      : "";
+    if (subText) curY += 62;
+
+    const artY = Math.max(Math.round(curY + 145), 760);
+    const ctaY = Math.min(h - (footText ? 228 : 196), Math.max(artY + 185, 1020));
+
+    const ctaSvg = ctaText
+      ? `<g filter="url(#shadow)"><rect x="250" y="${ctaY}" width="580" height="106" rx="53" fill="url(#ctaGrad)" stroke="${p.yellow}" stroke-width="6"/><text x="540" y="${ctaY + 70}" text-anchor="middle" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="52">${escapeXml(ctaText)}</text></g>`
+      : "";
+    const footSvg = footText
+      ? `<text x="540" y="${h - 62}" text-anchor="middle" fill="${p.yellow}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="26">${escapeXml(footText)}</text>`
+      : "";
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <defs>
+    <radialGradient id="ffBg" cx="50%" cy="44%" r="72%">
+      <stop offset="0%" stop-color="#991B1B"/>
+      <stop offset="52%" stop-color="#450A0A"/>
+      <stop offset="100%" stop-color="#180303"/>
+    </radialGradient>
+    <linearGradient id="ctaGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EF4444"/>
+      <stop offset="100%" stop-color="#991B1B"/>
+    </linearGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#ffBg)"/>
+  <g fill="#FACC15" opacity="0.08" transform="translate(540,590)">
+    <polygon points="0,0 -70,-820 70,-820"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(30)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(60)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(90)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(120)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(150)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(180)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(210)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(240)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(270)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(300)"/>
+    <polygon points="0,0 -70,-820 70,-820" transform="rotate(330)"/>
+  </g>
+  <rect x="0" y="0" width="702" height="16" fill="${p.yellow}"/>
+  <rect x="702" y="0" width="378" height="16" fill="${p.red}"/>
+  <rect x="0" y="${h - 16}" width="378" height="16" fill="${p.red}"/>
+  <rect x="378" y="${h - 16}" width="702" height="16" fill="${p.yellow}"/>
+  <rect x="28" y="38" width="${w - 56}" height="${h - 76}" rx="30" fill="none" stroke="${p.yellow}" stroke-opacity="0.42" stroke-width="4"/>
+  ${brandSvg}
+  ${headlineSvg}
+  ${ribbonSvg}
+  ${subSvg}
+  <g transform="translate(248,${artY})" filter="url(#shadow)">
+    <rect x="-96" y="46" width="192" height="42" rx="18" fill="#D97706"/>
+    <rect x="-104" y="22" width="208" height="30" rx="14" fill="#4A210D"/>
+    <polygon points="-100,18 100,18 100,28 52,28 32,46 12,28 -42,28 -64,48 -82,28 -100,28" fill="#FACC15"/>
+    <rect x="-92" y="6" width="184" height="15" rx="7" fill="#DC2626"/>
+    <path d="M-104,8 Q-91,-12 -78,8 Q-65,-12 -52,8 Q-39,-12 -26,8 Q-13,-12 0,8 Q13,-12 26,8 Q39,-12 52,8 Q65,-12 78,8 Q91,-12 104,8 L104,14 L-104,14 Z" fill="#22C55E"/>
+    <path d="M-96,0 A96,96 0 0,1 96,0 Z" fill="#F59E0B"/>
+    <ellipse cx="-28" cy="-56" rx="34" ry="13" fill="#FCD34D" transform="rotate(-18 -28 -56)"/>
+    <ellipse cx="-44" cy="-24" rx="8" ry="3.8" fill="#FEF3C7"/>
+    <ellipse cx="-12" cy="-46" rx="8" ry="3.8" fill="#FEF3C7"/>
+    <ellipse cx="22" cy="-38" rx="8" ry="3.8" fill="#FEF3C7"/>
+    <ellipse cx="52" cy="-18" rx="8" ry="3.8" fill="#FEF3C7"/>
+  </g>
+  <g transform="translate(540,${artY + 4}) rotate(-10)" filter="url(#shadow)">
+    <path d="M0,-102 L86,68 Q0,96 -86,68 Z" fill="#FACC15"/>
+    <path d="M0,-80 L68,55 Q0,77 -68,55 Z" fill="#EF4444"/>
+    <path d="M0,-74 L62,51 Q0,70 -62,51 Z" fill="#FDE047"/>
+    <path d="M-88,66 Q0,98 88,66" fill="none" stroke="#D97706" stroke-width="22" stroke-linecap="round"/>
+    <circle cx="-6" cy="-24" r="15" fill="#B91C1C"/>
+    <circle cx="22" cy="18" r="17" fill="#B91C1C"/>
+    <circle cx="-26" cy="22" r="16" fill="#B91C1C"/>
+    <circle cx="2" cy="36" r="13" fill="#B91C1C"/>
+  </g>
+  <g transform="translate(832,${artY + 4})" filter="url(#shadow)">
+    <rect x="-56" y="-88" width="18" height="114" rx="5" fill="#FACC15" stroke="#CA8A04" stroke-width="2" transform="rotate(-10 -47 -30)"/>
+    <rect x="-36" y="-106" width="18" height="122" rx="5" fill="#FACC15" stroke="#CA8A04" stroke-width="2" transform="rotate(-5 -27 -45)"/>
+    <rect x="-14" y="-114" width="19" height="128" rx="5" fill="#FACC15" stroke="#CA8A04" stroke-width="2"/>
+    <rect x="8" y="-108" width="18" height="122" rx="5" fill="#FACC15" stroke="#CA8A04" stroke-width="2" transform="rotate(4 17 -45)"/>
+    <rect x="28" y="-98" width="18" height="116" rx="5" fill="#FACC15" stroke="#CA8A04" stroke-width="2" transform="rotate(9 37 -38)"/>
+    <rect x="46" y="-84" width="17" height="106" rx="5" fill="#FACC15" stroke="#CA8A04" stroke-width="2" transform="rotate(14 54 -30)"/>
+    <path d="M-76,-12 Q0,12 76,-12 L54,88 L-54,88 Z" fill="#DC2626"/>
+    <path d="M-58,18 Q0,40 58,18" fill="none" stroke="#FACC15" stroke-width="7"/>
+  </g>
+  ${ctaSvg}
+  ${footSvg}
+</svg>`;
+  }
+
+  // Generic / Structured Academy deterministic SVG
+  const items: string[] = [];
+  let y = 84;
+  if (fields.brand) {
+    items.push(
+      `<rect x="56" y="44" width="968" height="${fields.tagline ? 132 : 90}" rx="22" fill="#0d2552" stroke="${p.yellow}" stroke-opacity="0.6" stroke-width="3.5"/>` +
+        `<text x="540" y="${fields.tagline ? 102 : 98}" text-anchor="middle" fill="${p.yellow}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="40">${escapeXml(fields.brand)}</text>` +
+        (fields.tagline
+          ? `<text x="540" y="148" text-anchor="middle" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="600" font-size="24">${escapeXml(fields.tagline)}</text>`
+          : "")
+    );
+    y = fields.tagline ? 228 : 186;
+  }
+  const head = fields.headline || lines[0] || "";
+  if (head) {
+    const hLines = svgSplitLines(head, 16, 2);
+    const sz = hLines.length > 1 ? 76 : 86;
+    hLines.forEach((ln, idx) => {
+      items.push(
+        `<text x="540" y="${Math.round(y + sz * 0.8 + idx * sz * 1.08)}" text-anchor="middle" fill="${idx === 0 ? p.white : p.yellow}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="${sz}">${escapeXml(ln)}</text>`
+      );
+    });
+    y += hLines.length * sz * 1.08 + 26;
+  }
+  if (fields.ribbon) {
+    items.push(
+      `<rect x="190" y="${Math.round(y)}" width="700" height="72" rx="14" fill="${p.red}" stroke="${p.yellow}" stroke-width="4"/>` +
+        `<text x="540" y="${Math.round(y + 46)}" text-anchor="middle" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="38">${escapeXml(fields.ribbon)}</text>`
+    );
+    y += 102;
+  }
+  if (fields.subtitle) {
+    items.push(
+      `<text x="540" y="${Math.round(y + 28)}" text-anchor="middle" fill="${p.muted}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="28">${escapeXml(fields.subtitle)}</text>`
+    );
+    y += 62;
+  }
+  if (fields.checklist.length > 0) {
+    const cardH = 40 + fields.checklist.length * 56;
+    items.push(`<rect x="64" y="${Math.round(y)}" width="952" height="${cardH}" rx="22" fill="rgba(5,16,38,0.9)" stroke="${p.yellow}" stroke-opacity="0.5" stroke-width="3"/>`);
+    fields.checklist.forEach((c, idx) => {
+      const cy = Math.round(y + 48 + idx * 56);
+      items.push(
+        `<circle cx="114" cy="${cy - 8}" r="16" fill="${p.yellow}"/>` +
+          `<text x="150" y="${cy}" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="28">${escapeXml(c)}</text>`
+      );
+    });
+    y += cardH + 34;
+  }
+  if (fields.tools.length > 0) {
+    items.push(
+      `<text x="540" y="${Math.round(y + 18)}" text-anchor="middle" fill="${p.yellow}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="24">${escapeXml(fields.toolsHeading || "TOOLS YOU WILL LEARN")}</text>` +
+        `<text x="540" y="${Math.round(y + 62)}" text-anchor="middle" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="26">${escapeXml(fields.tools.join("  •  "))}</text>`
+    );
+    y += 96;
+  }
+  if (fields.duration || fields.cta) {
+    const ry = Math.min(1060, Math.round(y));
+    if (fields.duration) {
+      items.push(
+        `<rect x="64" y="${ry}" width="${fields.cta ? 540 : 952}" height="92" rx="20" fill="#0d2552" stroke="${p.yellow}" stroke-width="3.5"/>` +
+          `<text x="104" y="${ry + 36}" fill="${p.muted}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="18">${escapeXml(fields.durationLabel || "DURATION")}</text>` +
+          `<text x="104" y="${ry + 74}" fill="${p.yellow}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="36">${escapeXml(fields.duration)}</text>`
+      );
+    }
+    if (fields.cta) {
+      const cx = fields.duration ? 630 : 250;
+      const cw = fields.duration ? 386 : 580;
+      items.push(
+        `<rect x="${cx}" y="${ry}" width="${cw}" height="92" rx="20" fill="${p.red}" stroke="${p.yellow}" stroke-width="4"/>` +
+          `<text x="${cx + cw / 2}" y="${ry + 58}" text-anchor="middle" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="38">${escapeXml(fields.cta)}</text>`
+      );
+    }
+  }
+  if (!fields.isStructuredAcademy && lines.length > 1) {
+    lines.slice(1).forEach((ln) => {
+      if (ln === fields.ribbon || ln === fields.subtitle || ln === fields.cta) return;
+      items.push(
+        `<text x="540" y="${Math.round(y + 34)}" text-anchor="middle" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="34">${escapeXml(ln)}</text>`
+      );
+      y += 58;
+    });
+  }
+  if (fields.contact || fields.address) {
+    const fy = h - 148;
+    items.push(
+      `<rect x="0" y="${fy}" width="${w}" height="148" fill="#040d1e"/>` +
+        `<rect x="0" y="${fy}" width="702" height="8" fill="${p.yellow}"/>` +
+        `<rect x="702" y="${fy}" width="378" height="8" fill="${p.red}"/>` +
+        (fields.contact
+          ? `<text x="64" y="${fy + 58}" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="34">${escapeXml(`${fields.contactLabel || "CONTACT"}: ${fields.contact}`)}</text>`
+          : "") +
+        (fields.address
+          ? `<text x="64" y="${fy + 112}" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="24">${escapeXml(`${fields.addressLabel || "ADDRESS"}: ${fields.address}`)}</text>`
+          : "")
+    );
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${p.bgMid}"/>
+      <stop offset="50%" stop-color="${p.bgDeep}"/>
+      <stop offset="100%" stop-color="#030916"/>
+    </linearGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#bg)"/>
+  <rect x="0" y="0" width="702" height="12" fill="${p.yellow}"/>
+  <rect x="702" y="0" width="378" height="12" fill="${p.red}"/>
+  ${items.join("\n  ")}
+</svg>`;
+}
+
+export function buildDeterministicPosterDataUrl(plan: PosterTextPlan): string {
+  const svg = renderDeterministicPosterSvg(plan);
+  return `data:image/svg+xml;base64,${utf8ToBase64(svg)}`;
+}
+
 /**
  * Draws the poster directly onto any CanvasRenderingContext2D (also used by unit tests).
  */
@@ -1663,7 +2374,9 @@ export function renderProfessionalPosterToContext(
     drawBuiltInBackground(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields.palette);
   }
 
-  if (plan.fields.isStructuredAcademy) {
+  if (plan.fields.isFastFood) {
+    renderFastFoodPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields, plan.lines);
+  } else if (plan.fields.isStructuredAcademy) {
     renderStructuredAcademyPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields);
   } else {
     renderGenericEventPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.lines, plan.fields.palette);
@@ -1682,17 +2395,17 @@ export async function renderPosterCanvas(
   backgroundImageUrl?: string | null
 ): Promise<string> {
   if (typeof document === "undefined") {
-    return backgroundImageUrl || "";
+    return backgroundImageUrl || buildDeterministicPosterDataUrl(plan);
   }
 
   const canvas = document.createElement("canvas");
   canvas.width = POSTER_CANVAS_WIDTH;
   canvas.height = POSTER_CANVAS_HEIGHT;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return backgroundImageUrl || "";
+  if (!ctx) return backgroundImageUrl || buildDeterministicPosterDataUrl(plan);
 
   let loadedImg: HTMLImageElement | null = null;
-  if (backgroundImageUrl) {
+  if (backgroundImageUrl && !backgroundImageUrl.startsWith("data:image/svg+xml")) {
     try {
       const img = new Image();
       img.crossOrigin = "anonymous";
@@ -1727,6 +2440,7 @@ export async function applyPosterTextOverlay(
         extraLines: linesOrPlan.slice(1),
         palette: { ...DEFAULT_NAVY_PALETTE },
         hasPsSplash: false,
+        isFastFood: false,
         isStructuredAcademy: false,
       },
       backgroundPrompt: "",

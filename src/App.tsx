@@ -178,6 +178,7 @@ import {
 } from "./utils/imageRequestClient";
 import {
   applyPosterTextOverlay,
+  buildDeterministicPosterDataUrl,
   extractPosterTextPlan,
   renderPosterCanvas,
 } from "./utils/posterTextOverlay";
@@ -2374,7 +2375,10 @@ export default function App() {
             sawReceivedImage = true;
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             const posterPlan = !ev.edited ? extractPosterTextPlan(ev.alt || text) : null;
-            const applyPoster = (finalDataUrl: string, finalRatio?: string) => {
+            const isServerTemplate =
+              ev.provider === "poster-template" ||
+              String(ev.mimeType || "").toLowerCase() === "image/svg+xml";
+            const applyPoster = (finalDataUrl: string, finalRatio?: string, finalMime?: string) => {
               updateAssistantMessage(chatId, assistantId, (m) => ({
                 ...m,
                 statusText: undefined,
@@ -2384,7 +2388,11 @@ export default function App() {
                 content: "",
                 image: {
                   dataUrl: finalDataUrl,
-                  mimeType: ev.mimeType || "image/png",
+                  mimeType:
+                    finalMime ||
+                    (finalDataUrl.startsWith("data:image/svg+xml")
+                      ? "image/svg+xml"
+                      : ev.mimeType || "image/png"),
                   prompt: ev.alt || text || "Omni image",
                   aspectRatio:
                     finalRatio ||
@@ -2396,11 +2404,22 @@ export default function App() {
               }));
             };
             if (posterPlan) {
-              void applyPosterTextOverlay(ev.dataUrl, posterPlan)
-                .then((composited) => applyPoster(composited, "4:5"))
-                .catch(() => applyPoster(ev.dataUrl, ev.aspectRatio));
+              const renderPromise = isServerTemplate
+                ? renderPosterCanvas(posterPlan, null)
+                : applyPosterTextOverlay(ev.dataUrl, posterPlan);
+              void renderPromise
+                .then((composited) =>
+                  applyPoster(
+                    composited || ev.dataUrl,
+                    "4:5",
+                    (composited || ev.dataUrl).startsWith("data:image/svg+xml")
+                      ? "image/svg+xml"
+                      : "image/png"
+                  )
+                )
+                .catch(() => applyPoster(ev.dataUrl, ev.aspectRatio, ev.mimeType));
             } else {
-              applyPoster(ev.dataUrl, ev.aspectRatio);
+              applyPoster(ev.dataUrl, ev.aspectRatio, ev.mimeType);
             }
           },
           onPosterFallback: (ev) => {
@@ -2421,56 +2440,39 @@ export default function App() {
               }));
               return;
             }
-            void renderPosterCanvas(posterPlan, null)
-              .then((templateUrl) => {
-                if (!templateUrl) {
-                  updateAssistantMessage(chatId, assistantId, (m) => ({
-                    ...m,
-                    statusText: undefined,
-                    isRetryingImage: false,
-                    content: buildClientImageFailureMessage(posterPrompt, false),
-                    retryImagePrompt: posterPrompt,
-                    retryKind: "image",
-                    showNextStepLine: false,
-                  }));
-                  return;
-                }
-                addLibraryItem({
-                  id: `img-${assistantId}`,
-                  title: posterPrompt.slice(0, 60) || "Omni poster",
-                  type: "image",
-                  dataUrl: templateUrl,
-                  prompt: posterPrompt,
-                  createdAt: Date.now(),
-                });
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  statusText: undefined,
-                  isRetryingImage: false,
-                  retryImagePrompt: undefined,
-                  retryKind: undefined,
-                  content: "",
-                  image: {
-                    dataUrl: templateUrl,
-                    mimeType: "image/png",
-                    prompt: posterPrompt,
-                    aspectRatio: "4:5",
-                    edited: false,
-                    savedToLibrary: true,
-                  },
-                }));
-              })
-              .catch(() => {
-                updateAssistantMessage(chatId, assistantId, (m) => ({
-                  ...m,
-                  statusText: undefined,
-                  isRetryingImage: false,
-                  content: buildClientImageFailureMessage(posterPrompt, false),
-                  retryImagePrompt: posterPrompt,
-                  retryKind: "image",
-                  showNextStepLine: false,
-                }));
+            const applyFallbackPoster = (templateUrl: string) => {
+              const finalUrl = templateUrl || buildDeterministicPosterDataUrl(posterPlan);
+              const finalMime = finalUrl.startsWith("data:image/svg+xml")
+                ? "image/svg+xml"
+                : "image/png";
+              addLibraryItem({
+                id: `img-${assistantId}`,
+                title: posterPrompt.slice(0, 60) || "Omni poster",
+                type: "image",
+                dataUrl: finalUrl,
+                prompt: posterPrompt,
+                createdAt: Date.now(),
               });
+              updateAssistantMessage(chatId, assistantId, (m) => ({
+                ...m,
+                statusText: undefined,
+                isRetryingImage: false,
+                retryImagePrompt: undefined,
+                retryKind: undefined,
+                content: "",
+                image: {
+                  dataUrl: finalUrl,
+                  mimeType: finalMime,
+                  prompt: posterPrompt,
+                  aspectRatio: "4:5",
+                  edited: false,
+                  savedToLibrary: true,
+                },
+              }));
+            };
+            void renderPosterCanvas(posterPlan, null)
+              .then((templateUrl) => applyFallbackPoster(templateUrl))
+              .catch(() => applyFallbackPoster(buildDeterministicPosterDataUrl(posterPlan)));
           },
           onLoginRequired: (ev) => {
             cancelScheduledDelta();

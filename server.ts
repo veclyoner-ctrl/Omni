@@ -17,6 +17,13 @@ import {
   executeOmniImageRequest,
 } from "./functions/api/_shared/imageRoute.ts";
 import { getGeminiKeySlots } from "./functions/api/_shared/geminiKeyRotation.ts";
+import {
+  buildDeterministicPosterDataUrl,
+  extractPosterTextPlan,
+  POSTER_BACKGROUND_MARKER,
+  POSTER_CANVAS_HEIGHT,
+  POSTER_CANVAS_WIDTH,
+} from "./src/utils/posterTextOverlay.ts";
 import { handleGeminiVideoRequest } from "./functions/api/_shared/geminiVideo.ts";
 import {
   clearOmniSessionCookieHeader,
@@ -2297,7 +2304,8 @@ async function startServer() {
         res.end();
         return;
       }
-      const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+      const keySlots = getGeminiKeySlots(process.env);
+      const geminiKey = keySlots[0]?.key || "";
 
       const imageParts: Array<Record<string, unknown>> = [];
       for (const att of safeAttachments.slice(0, 4)) {
@@ -2310,10 +2318,46 @@ async function startServer() {
       }
 
       const isEditWithSource = imageEdit && imageParts.length > 0;
+      const posterPlan = !isEditWithSource ? extractPosterTextPlan(effectiveMediaPrompt) : null;
+      const isPosterMode =
+        !isEditWithSource &&
+        (effectiveMediaPrompt.includes(POSTER_BACKGROUND_MARKER) || posterPlan !== null);
+      const inferredAspectRatio =
+        isPosterMode && !/\b(16:9|9:16|1:1|3:4|4:3|4:5|2:3|3:2|21:9)\b/.test(effectiveMediaPrompt)
+          ? "4:5"
+          : inferImageAspectRatio(effectiveMediaPrompt);
+
       sendEvent({
         type: "status",
         text: isEditWithSource ? "Editing your image..." : "Creating your image...",
       });
+
+      const emitPosterTemplateFallback = () => {
+        if (!posterPlan) return false;
+        const caption = getImageSuccessCaption(cleanPrompt, false);
+        sendEvent({
+          type: "image",
+          dataUrl: buildDeterministicPosterDataUrl(posterPlan),
+          mimeType: "image/svg+xml",
+          alt: cleanPrompt,
+          aspectRatio: inferredAspectRatio,
+          width: POSTER_CANVAS_WIDTH,
+          height: POSTER_CANVAS_HEIGHT,
+          edited: false,
+          model: "deterministic-poster-template",
+          fallbackUsed: true,
+          provider: "poster-template",
+          posterMode: true,
+          posterFallbackDisabled: true,
+        });
+        sendEvent({
+          type: "done",
+          text: caption,
+          showNextStepLine: false,
+          creditDeducted: 0,
+        });
+        return true;
+      };
 
       const imgReservation = await reserveOmniAllowance(
         process.env,
@@ -2322,6 +2366,10 @@ async function startServer() {
         isEditWithSource ? "chat_image_edit" : "chat_image_create"
       );
       if (!imgReservation.ok) {
+        if (isPosterMode && imgReservation.reason !== "exhausted" && emitPosterTemplateFallback()) {
+          res.end();
+          return;
+        }
         const errMsg = getImageErrorReply(cleanPrompt, 429, imgReservation.reason, isEditWithSource);
         sendEvent({ type: "delta", text: errMsg });
         sendEvent({ type: "done", text: errMsg, showNextStepLine: false, creditDeducted: 0, retryImagePrompt: cleanPrompt });
@@ -2329,51 +2377,74 @@ async function startServer() {
         return;
       }
 
-      const inferredAspectRatio = inferImageAspectRatio(effectiveMediaPrompt);
       const isBriefRequest = effectiveMediaPrompt.trim().split(/\s+/).length <= 3;
-      const instructionText = buildEnrichedImagePrompt(effectiveMediaPrompt, {
+      const promptForModel =
+        isPosterMode && posterPlan && !effectiveMediaPrompt.includes(POSTER_BACKGROUND_MARKER)
+          ? posterPlan.backgroundPrompt
+          : effectiveMediaPrompt;
+      const instructionText = buildEnrichedImagePrompt(promptForModel, {
         aspectRatio: inferredAspectRatio,
         isEdit: isEditWithSource,
+        isPoster: isPosterMode || undefined,
         brief: isBriefRequest,
         forFallbackProvider: false,
       });
 
-      const result = await callPublicImageChain(
-        geminiKey,
-        [...imageParts, { text: instructionText }],
-        inferredAspectRatio,
-        {
-          onProgress: (statusText) => sendEvent({ type: "status", text: statusText }),
-          isEdit: isEditWithSource,
-        }
-      );
+      try {
+        const result = await callPublicImageChain(
+          geminiKey,
+          [...imageParts, { text: instructionText }],
+          inferredAspectRatio,
+          {
+            onProgress: (statusText) => sendEvent({ type: "status", text: statusText }),
+            isEdit: isEditWithSource,
+            posterMode: isPosterMode,
+          }
+        );
 
-      if (result.ok) {
-        const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
-        sendEvent({
-          type: "image",
-          dataUrl: result.dataUrl,
-          mimeType: result.mimeType,
-          alt: cleanPrompt,
-          aspectRatio: inferredAspectRatio,
-          width: result.width,
-          height: result.height,
-          edited: isEditWithSource,
-          model: result.model,
-          fallbackUsed: Boolean(result.fallbackUsed),
-          provider: result.provider || "gemini",
-        });
-        sendEvent({
-          type: "done",
-          text: caption,
-          showNextStepLine: false,
-          creditDeducted: 0,
-        });
-      } else {
+        if (result.ok) {
+          const caption = getImageSuccessCaption(cleanPrompt, isEditWithSource);
+          sendEvent({
+            type: "image",
+            dataUrl: result.dataUrl,
+            mimeType: result.mimeType,
+            alt: cleanPrompt,
+            aspectRatio: inferredAspectRatio,
+            width: result.width,
+            height: result.height,
+            edited: isEditWithSource,
+            model: result.model,
+            fallbackUsed: Boolean(result.fallbackUsed),
+            provider: result.provider || "gemini",
+            ...(typeof result.keySlot === "number" ? { keySlot: result.keySlot } : {}),
+            posterMode: isPosterMode,
+          });
+          sendEvent({
+            type: "done",
+            text: caption,
+            showNextStepLine: false,
+            creditDeducted: 0,
+          });
+        } else {
+          await refundOmniAllowance(process.env, imgReservation.reservation).catch(() => false);
+          if (!(isPosterMode && emitPosterTemplateFallback())) {
+            const errMsg = getImageErrorReply(cleanPrompt, result.status, result.errorStatus, isEditWithSource);
+            sendEvent({ type: "delta", text: errMsg });
+            sendEvent({ type: "done", text: errMsg, showNextStepLine: false, creditDeducted: 0, retryImagePrompt: cleanPrompt });
+          }
+        }
+      } catch (err) {
         await refundOmniAllowance(process.env, imgReservation.reservation).catch(() => false);
-        const errMsg = getImageErrorReply(cleanPrompt, result.status, result.errorStatus, isEditWithSource);
-        sendEvent({ type: "delta", text: errMsg });
-        sendEvent({ type: "done", text: errMsg, showNextStepLine: false, creditDeducted: 0, retryImagePrompt: cleanPrompt });
+        if (!(isPosterMode && emitPosterTemplateFallback())) {
+          const errMsg = getImageErrorReply(
+            cleanPrompt,
+            500,
+            err instanceof Error ? err.message : "IMAGE_PIPELINE_ERROR",
+            isEditWithSource
+          );
+          sendEvent({ type: "delta", text: errMsg });
+          sendEvent({ type: "done", text: errMsg, showNextStepLine: false, creditDeducted: 0, retryImagePrompt: cleanPrompt });
+        }
       }
       res.end();
       return;
