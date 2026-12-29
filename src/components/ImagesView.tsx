@@ -19,12 +19,18 @@ import type { ActiveLimitPill } from "../utils/allowances";
 import type { StreamAllowanceSnapshot } from "../utils/chatStream";
 import { downloadImageDataUrl } from "../utils/imageDownload";
 import { requestImageWithAutoRetry } from "../utils/imageRequestClient";
-import { enhanceLocalPrompt } from "../utils/imagePromptEnricher";
+import {
+  buildEnrichedImagePrompt,
+  enhanceLocalPrompt,
+  hasNoTextDirective,
+} from "../utils/imagePromptEnricher";
+import { extractPosterTextPlan } from "../utils/posterTextOverlay";
 import {
   buildPosterPromptFromTemplateFields,
   FREE_IMAGE_BADGE_LABEL,
   POSTER_SIZE_PRESETS,
   POSTER_TEMPLATES,
+  shouldClearTemplateOnCustomInput,
   STYLE_PRESETS,
   type PosterSizePresetId,
   type PosterTemplateCategory,
@@ -107,7 +113,7 @@ export function ImagesView({
   const [prompt, setPrompt] = useState("");
   const [sizePresetId, setSizePresetId] = useState<PosterSizePresetId>("poster_default");
   const [aspectRatio, setAspectRatio] = useState("4:5");
-  const [selectedStyleId, setSelectedStyleId] = useState<string>("pyara_pahad");
+  const [selectedStyleId, setSelectedStyleId] = useState<string>("");
   const [editMode, setEditMode] = useState("background");
   const [sourceImage, setSourceImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -131,6 +137,7 @@ export function ImagesView({
   const formRef = useRef<HTMLFormElement>(null);
   const inFlightRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const lastComposedTemplatePromptRef = useRef<string>("");
 
   const activeSizePreset = useMemo(
     () => POSTER_SIZE_PRESETS.find((s) => s.id === sizePresetId) || POSTER_SIZE_PRESETS[0],
@@ -141,6 +148,45 @@ export function ImagesView({
     if (templateCategory === "all") return POSTER_TEMPLATES;
     return POSTER_TEMPLATES.filter((t) => t.category === templateCategory);
   }, [templateCategory]);
+
+  const finalPromptPreview = useMemo(() => {
+    const trimmed = prompt.trim();
+    if (!trimmed) return null;
+    if (mode === "edit") {
+      return {
+        label: "Follows your edit command literally",
+        text: trimmed,
+        overlayLines: [] as string[],
+      };
+    }
+    const noText = hasNoTextDirective(trimmed);
+    if (noText) {
+      return {
+        label: "No text overlay",
+        text: buildEnrichedImagePrompt(trimmed, {
+          aspectRatio: activeSizePreset.aspectRatio,
+          brief: true,
+        }),
+        overlayLines: [] as string[],
+      };
+    }
+    const plan = extractPosterTextPlan(trimmed);
+    if (plan) {
+      return {
+        label: `Exact text overlay: ${plan.lines.length} ${plan.lines.length === 1 ? "line" : "lines"}`,
+        text: plan.backgroundPrompt,
+        overlayLines: plan.lines,
+      };
+    }
+    return {
+      label: "Follows your command literally",
+      text: buildEnrichedImagePrompt(trimmed, {
+        aspectRatio: activeSizePreset.aspectRatio,
+        brief: true,
+      }),
+      overlayLines: [] as string[],
+    };
+  }, [prompt, mode, activeSizePreset.aspectRatio]);
 
   useEffect(() => {
     return () => {
@@ -160,6 +206,15 @@ export function ImagesView({
     onClearInitialPreset?.();
   }, [initialPreset, onClearInitialPreset]);
 
+  const clearTemplateState = () => {
+    setActiveTemplate(null);
+    setTemplateBasePrompt("");
+    setExactFields(null);
+    setUseExactFields(false);
+    setSelectedStyleId("");
+    lastComposedTemplatePromptRef.current = "";
+  };
+
   const applyTemplate = (tpl: PosterTemplateItem) => {
     const sizeObj =
       POSTER_SIZE_PRESETS.find((s) => s.id === tpl.sizePresetId) || POSTER_SIZE_PRESETS[0];
@@ -177,9 +232,10 @@ export function ImagesView({
       tpl.fields,
       tpl.exactTextMode
     );
+    lastComposedTemplatePromptRef.current = composed;
     setPrompt(composed);
     setNotice("");
-    setSuccessNote(`Template "${tpl.title}" loaded — edit any field or press Generate.`);
+    setSuccessNote(`Template "${tpl.title}" loaded — edit any field or replace with your own command.`);
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
 
@@ -188,11 +244,33 @@ export function ImagesView({
     const updated: PosterTemplateFields = { ...exactFields, [key]: value };
     setExactFields(updated);
     if (useExactFields) {
-      setPrompt(buildPosterPromptFromTemplateFields(templateBasePrompt, updated, true));
+      const nextComposed = buildPosterPromptFromTemplateFields(templateBasePrompt, updated, true);
+      lastComposedTemplatePromptRef.current = nextComposed;
+      setPrompt(nextComposed);
+    }
+  };
+
+  const handlePromptChange = (nextValue: string) => {
+    setPrompt(nextValue);
+    if (
+      (activeTemplate || useExactFields) &&
+      shouldClearTemplateOnCustomInput(
+        nextValue,
+        lastComposedTemplatePromptRef.current,
+        exactFields?.headline || activeTemplate?.fields.headline
+      )
+    ) {
+      clearTemplateState();
+      setEnhancedNote("Custom command detected — previous template defaults cleared.");
     }
   };
 
   const handleApplyStylePreset = (styleId: string) => {
+    if (selectedStyleId === styleId) {
+      setSelectedStyleId("");
+      setEnhancedNote("Style preset cleared — your command will be used as written.");
+      return;
+    }
     const style = STYLE_PRESETS.find((s) => s.id === styleId);
     if (!style) return;
     setSelectedStyleId(style.id);
@@ -201,41 +279,53 @@ export function ImagesView({
       setSizePresetId(recommended.id);
       setAspectRatio(recommended.aspectRatio);
     }
-    if (style.id === "pyara_pahad") {
-      setUseExactFields(false);
-      setActiveTemplate(null);
-      setExactFields(null);
-      setPrompt(
-        enhanceLocalPrompt("pyara pahad khoobsurat manzar poster", {
-          styleHint: style.promptHint,
-        })
-      );
-      setEnhancedNote("Pyara Pahad Manzar prompt ready — edit freely before generating.");
-    } else if (prompt.trim() && !useExactFields) {
-      setPrompt(enhanceLocalPrompt(prompt, { styleHint: style.promptHint }));
-      setEnhancedNote(`Applied "${style.label}" style — still editable.`);
+    if (!prompt.trim()) {
+      if (style.id === "pyara_pahad") {
+        setUseExactFields(false);
+        setActiveTemplate(null);
+        setExactFields(null);
+        lastComposedTemplatePromptRef.current = "";
+        setPrompt("pyara pahad khoobsurat manzar poster");
+        setEnhancedNote("Pyara Pahad Manzar starter added — edit freely before generating.");
+      } else {
+        setEnhancedNote(`Style "${style.label}" selected — type your command below.`);
+      }
+      return;
     }
+    setEnhancedNote(
+      `Style "${style.label}" selected — your typed command is kept verbatim. Click Enhance Prompt to add subtle technical detail.`
+    );
   };
 
   const handleEnhancePrompt = () => {
     const source = prompt.trim();
     if (!source) {
-      setNotice("Type a short English or Roman Urdu prompt first (e.g. pyara pahad khoobsurat manzar).");
+      setNotice("Type your command first (English, Roman Urdu, or Urdu).");
       return;
     }
-    const styleObj = STYLE_PRESETS.find((s) => s.id === selectedStyleId);
+    const styleObj = selectedStyleId
+      ? STYLE_PRESETS.find((s) => s.id === selectedStyleId)
+      : undefined;
     const enhanced = enhanceLocalPrompt(source, {
       backgroundOnly: useExactFields,
       styleHint: styleObj?.promptHint,
     });
     if (useExactFields && exactFields) {
       setTemplateBasePrompt(enhanced);
-      setPrompt(buildPosterPromptFromTemplateFields(enhanced, exactFields, true));
+      const nextComposed = buildPosterPromptFromTemplateFields(enhanced, exactFields, true);
+      lastComposedTemplatePromptRef.current = nextComposed;
+      setPrompt(nextComposed);
     } else {
       setPrompt(enhanced);
     }
     setNotice("");
-    setEnhancedNote("Prompt enhanced locally — review or edit it before generating.");
+    if (enhanced === source) {
+      setEnhancedNote("Your exact command was kept verbatim without changing meaning.");
+    } else {
+      setEnhancedNote(
+        "Added non-contradictory technical quality detail only — your exact subject, text, and exclusions are preserved."
+      );
+    }
   };
 
   const handleUpload = async (files: FileList | null) => {
@@ -593,12 +683,12 @@ export function ImagesView({
                 <button
                   type="button"
                   onClick={() => {
-                    setUseExactFields(false);
-                    setActiveTemplate(null);
+                    clearTemplateState();
+                    setEnhancedNote("Template cleared — type any custom command below.");
                   }}
                   className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
                 >
-                  Hide fields
+                  Clear template
                 </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -722,10 +812,10 @@ export function ImagesView({
               id="omni-image-prompt"
               rows={useExactFields ? 6 : 3}
               value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
+              onChange={(e) => handlePromptChange(e.target.value)}
               placeholder={
                 mode === "create"
-                  ? "pyara pahad khoobsurat manzar poster — or describe any product, restaurant, or academy poster..."
+                  ? "Describe exactly what you want (English, Roman Urdu, or Urdu) — include quotes for exact text, or 'no text' / 'bina logo'..."
                   : editMode === "background"
                   ? "Modern sunlit office interior with soft bokeh..."
                   : editMode === "outfit"
@@ -736,6 +826,30 @@ export function ImagesView({
             />
             {enhancedNote && (
               <p className="mt-1.5 text-xs text-blue-600 dark:text-blue-400">{enhancedNote}</p>
+            )}
+            {mode === "create" && finalPromptPreview && (
+              <details
+                open
+                className="mt-2.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3.5 py-2.5"
+              >
+                <summary className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer select-none">
+                  <span>Final prompt preview</span>
+                  <span className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400">
+                    {finalPromptPreview.label}
+                  </span>
+                </summary>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300 whitespace-pre-wrap break-words font-mono">
+                  {finalPromptPreview.text}
+                </p>
+                {finalPromptPreview.overlayLines.length > 0 && (
+                  <p className="mt-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800 text-[11px] text-zinc-600 dark:text-zinc-400">
+                    <span className="font-semibold text-zinc-700 dark:text-zinc-200">
+                      Overlay text (verbatim):{" "}
+                    </span>
+                    {finalPromptPreview.overlayLines.join(" · ")}
+                  </p>
+                )}
+              </details>
             )}
           </div>
 

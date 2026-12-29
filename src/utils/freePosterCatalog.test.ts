@@ -9,6 +9,7 @@ import {
   isPollinationsProvider,
   POSTER_SIZE_PRESETS,
   POSTER_TEMPLATES,
+  shouldClearTemplateOnCustomInput,
   STYLE_PRESETS,
   VERIFIED_SCENIC_FALLBACK_URLS,
   WATERMARK_CROP_BOTTOM_FRACTION,
@@ -17,7 +18,10 @@ import {
   cropPollinationsWatermarkOnCanvas,
   ensureWatermarkFreeImageDataUrl,
 } from "./watermarkCrop.ts";
-import { enhanceLocalPrompt } from "./imagePromptEnricher.ts";
+import {
+  buildEnrichedImagePrompt,
+  enhanceLocalPrompt,
+} from "./imagePromptEnricher.ts";
 import { extractPosterTextPlan, POSTER_BACKGROUND_MARKER } from "./posterTextOverlay.ts";
 import { generatePollinationsFluxBackground } from "../../functions/api/_shared/geminiImage.ts";
 import { executeOmniImageRequest } from "../../functions/api/_shared/imageRoute.ts";
@@ -322,4 +326,107 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     assert.equal(posterFallback.fallbackUsed, true);
     assert.ok(posterFallback.dataUrl.startsWith("data:image/svg+xml;base64,"));
   });
+
+  it("(a) preserves Roman Urdu command, exclusions, and exact quoted text without injecting excluded scenery", () => {
+    const cmd = 'pyara pahad bina pani sirf sooraj aur "SUBAH" text poster';
+    const enhanced = enhanceLocalPrompt(cmd);
+    assert.ok(enhanced.includes(cmd), "Original Roman Urdu command must be preserved verbatim");
+    assert.match(enhanced, /bina pani/i);
+    assert.match(enhanced, /sirf sooraj/i);
+    assert.ok(enhanced.includes('"SUBAH"'));
+    // Must NEVER inject lake / water / reflection / spring when user said "bina pani"
+    assert.doesNotMatch(enhanced, /alpine lake|crystal-clear|neeli|reflection|spring water|river|waterfall/i);
+  });
+
+  it("(b) keeps an English poster command's exact quoted headline verbatim with zero invented text", () => {
+    const cmd = 'Create a minimalist bakery poster with headline "FRESH WARM BREAD"';
+    const plan = extractPosterTextPlan(cmd);
+    assert.ok(plan, "Expected exact-text poster plan for single quoted headline");
+    assert.deepEqual(plan.lines, ["FRESH WARM BREAD"]);
+    assert.equal(plan.fields.headline, "FRESH WARM BREAD");
+    assert.equal(plan.fields.brand, undefined);
+    assert.equal(plan.fields.tagline, undefined);
+    assert.equal(plan.fields.ribbon, undefined);
+    assert.equal(plan.fields.subtitle, undefined);
+    assert.equal(plan.fields.cta, undefined);
+    assert.equal(plan.fields.contact, undefined);
+    assert.equal(plan.fields.address, undefined);
+    assert.ok(plan.backgroundPrompt.includes(POSTER_BACKGROUND_MARKER));
+    assert.match(plan.backgroundPrompt, /follow literally/i);
+    assert.doesNotMatch(plan.backgroundPrompt, /FRESH WARM BREAD/i);
+  });
+
+  it("(c) honors 'no text / bina logo' with zero overlay text and strict model exclusions", () => {
+    const englishNoText = "Create a fast food poster with no text and bina logo";
+    assert.equal(extractPosterTextPlan(englishNoText), null);
+    const enrichedEnglish = buildEnrichedImagePrompt(englishNoText, {
+      aspectRatio: "4:5",
+      brief: true,
+    });
+    assert.match(enrichedEnglish, /STRICT NO-TEXT RULE/i);
+    assert.match(enrichedEnglish, /STRICT NO-LOGO RULE/i);
+    assert.doesNotMatch(enrichedEnglish, /legible title typography layout/i);
+    assert.doesNotMatch(enrichedEnglish, /sensible scenic and editorial defaults/i);
+
+    const romanUrduNoText = "pyara pahad poster bina text bina logo";
+    assert.equal(extractPosterTextPlan(romanUrduNoText), null);
+    const enrichedUrdu = buildEnrichedImagePrompt(romanUrduNoText, {
+      aspectRatio: "4:5",
+      brief: true,
+    });
+    assert.match(enrichedUrdu, /STRICT NO-TEXT RULE/i);
+    assert.match(enrichedUrdu, /STRICT NO-LOGO RULE/i);
+  });
+
+  it("(d) clears selected template defaults when user types a custom command", () => {
+    const graphicTemplate = POSTER_TEMPLATES.find((t) => t.id === "acad-graphic-design");
+    assert.ok(graphicTemplate);
+    const composed = buildPosterPromptFromTemplateFields(
+      graphicTemplate.prompt,
+      graphicTemplate.fields,
+      true,
+    );
+    // Exact template unchanged -> keep template active
+    assert.equal(
+      shouldClearTemplateOnCustomInput(composed, composed, graphicTemplate.fields.headline),
+      false,
+    );
+    // User replaces with custom command -> clear template immediately
+    assert.equal(
+      shouldClearTemplateOnCustomInput(
+        "minimalist watch sale poster",
+        composed,
+        graphicTemplate.fields.headline,
+      ),
+      true,
+    );
+    // User clears prompt completely -> clear template immediately
+    assert.equal(
+      shouldClearTemplateOnCustomInput("", composed, graphicTemplate.fields.headline),
+      true,
+    );
+    // Custom command produces zero academy template leaks
+    const customPlan = extractPosterTextPlan("minimalist watch sale poster");
+    assert.equal(customPlan, null);
+  });
+
+  it("(e) never injects restaurant, academy, or scenery content into unrelated commands", () => {
+    const scenicHint = STYLE_PRESETS.find((s) => s.id === "pyara_pahad")?.promptHint;
+    assert.ok(scenicHint);
+    const unrelatedPrompts = [
+      "modern leather wallet product poster",
+      "shoe sale 50% off minimalist poster",
+      "pyara birthday cake poster",
+    ];
+    for (const p of unrelatedPrompts) {
+      const enhanced = enhanceLocalPrompt(p, { styleHint: scenicHint });
+      assert.ok(enhanced.includes(p), `Original command missing from: ${enhanced}`);
+      assert.doesNotMatch(
+        enhanced,
+        /snow-capped|mountain|alpine lake|pine valley|park|burger|pizza|biryani|academy|photoshop|03093534289/i,
+        `Unexpected leaked domain content in enhancement for "${p}": ${enhanced}`,
+      );
+    }
+  });
 });
+

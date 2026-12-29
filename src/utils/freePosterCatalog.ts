@@ -739,3 +739,53 @@ export function matchScenicFallbackUrl(prompt: string): string | null {
   }
   return VERIFIED_SCENIC_FALLBACK_URLS.snowPeaksLake;
 }
+
+/**
+ * Determines whether a user's edited prompt represents a custom command that
+ * diverges from a previously selected template, so template defaults (brand,
+ * phone, address, checklist, style) must be cleared and never leak through.
+ */
+export function shouldClearTemplateOnCustomInput(
+  nextPrompt: string,
+  lastTemplatePrompt: string,
+  templateHeadline?: string | null,
+): boolean {
+  const nextClean = (nextPrompt || "").replace(/\s+/g, " ").trim();
+  const prevClean = (lastTemplatePrompt || "").replace(/\s+/g, " ").trim();
+  if (!nextClean) return true;
+  if (!prevClean) return false;
+  if (nextClean === prevClean) return false;
+
+  const hasExactHeader = /with\s+exactly\s+this\s+text\s*:/i.test(nextClean);
+  const headlineClean = (templateHeadline || "").replace(/\s+/g, " ").trim();
+  const keepsHeadline = headlineClean
+    ? nextClean.toLowerCase().includes(headlineClean.toLowerCase())
+    : false;
+
+  // If the user removed the exact-text header AND replaced/removed the template headline,
+  // treat it as a fresh custom command and clear template state immediately.
+  if (!hasExactHeader && !keepsHeadline) {
+    return true;
+  }
+
+  // If the user cleared the template's exact-text header or substantially replaced the text
+  // (less than 50% shared word overlap with the template prompt), clear the template state.
+  if (!hasExactHeader) {
+    const prevWords = new Set(
+      prevClean
+        .toLowerCase()
+        .split(/[^a-z0-9\u0600-\u06ff]+/)
+        .filter((w) => w.length >= 3),
+    );
+    const nextWords = nextClean
+      .toLowerCase()
+      .split(/[^a-z0-9\u0600-\u06ff]+/)
+      .filter((w) => w.length >= 3);
+    if (nextWords.length === 0 || prevWords.size === 0) return true;
+    const overlap = nextWords.filter((w) => prevWords.has(w)).length;
+    if (overlap / Math.max(1, nextWords.length) < 0.5) return true;
+  }
+
+  return false;
+}
+

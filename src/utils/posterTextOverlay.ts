@@ -3,7 +3,13 @@
 // Gemini for a text-free background artwork only (never a free fallback),
 // and draw 100% of the user's exact text and graphic layout on canvas.
 
+import {
+  hasNoLogoDirective,
+  hasNoTextDirective,
+} from "./imagePromptEnricher.ts";
+
 export const POSTER_BACKGROUND_MARKER = "POSTER_BACKGROUND_ONLY_NO_TEXT";
+
 export const POSTER_CANVAS_WIDTH = 1080;
 export const POSTER_CANVAS_HEIGHT = 1350;
 
@@ -323,6 +329,10 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   const raw = String(prompt || "").trim();
   if (!raw) return null;
 
+  // HARD RULE: If the user asks for no text ("no text", "bina text", "text nahi", etc.),
+  // NEVER create a text overlay plan or invent any text.
+  if (hasNoTextDirective(raw)) return null;
+
   const segments = parseStructuredSegments(raw);
   const isFastFood = FAST_FOOD_RE.test(raw);
   const fields: PosterFields = {
@@ -597,10 +607,35 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     !fields.duration &&
     !fields.cta;
 
-  const finalLines = isPureEventPoster ? quotedOrSemicolonLabels : lines;
+  const singleQuotedText = quotedOrSemicolonLabels[0]?.trim() || "";
+  const hasExplicitSingleTextCue =
+    /\b(headline|title|heading|exact\s+text|with\s+(?:the\s+)?text|text|likha|likho|slogan|tagline|quote)\b/i.test(
+      raw
+    );
+  const isSingleQuotedPoster =
+    hasPosterWord &&
+    quotedOrSemicolonLabels.length === 1 &&
+    (hasExplicitSingleTextCue || (/\s/.test(singleQuotedText) && singleQuotedText.length >= 8)) &&
+    !fields.brand &&
+    !fields.tools.length &&
+    !fields.checklist.length &&
+    !fields.duration &&
+    !fields.cta &&
+    !fields.contact &&
+    !fields.address &&
+    !fields.ribbon &&
+    !fields.subtitle;
+
+  const finalLines = isPureEventPoster || isSingleQuotedPoster ? quotedOrSemicolonLabels : lines;
+
+  if (isSingleQuotedPoster && finalLines[0]) {
+    fields.headline = finalLines[0];
+    fields.extraLines = [];
+  }
 
   fields.isStructuredAcademy = Boolean(
     !isFastFood &&
+      !isSingleQuotedPoster &&
       (fields.brand ||
         fields.ribbon ||
         fields.checklist.length > 0 ||
@@ -611,7 +646,10 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   );
 
   const totalChars = finalLines.reduce((sum, line) => sum + line.length, 0);
-  if (finalLines.length === 0 || (!hasRichStructure && totalChars < 48 && finalLines.length < 3)) {
+  if (
+    finalLines.length === 0 ||
+    (!hasRichStructure && !isSingleQuotedPoster && totalChars < 48 && finalLines.length < 3)
+  ) {
     return null;
   }
 
@@ -647,8 +685,16 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     .replace(/\s+/g, " ")
     .trim();
 
+  const lowerRaw = raw.toLowerCase();
+  const userMentionedNavyOrAcademyColors =
+    /\b(navy|blue|yellow|gold|red|crimson|white|graphic\s+design|academy|course)\b/i.test(lowerRaw);
+  const userHasCustomBackgroundText = background.length >= 8;
+  const noLogoRequested = hasNoLogoDirective(raw);
+
   const colorHint = isFastFood
     ? "dramatic dark crimson and fiery red fast food studio background with golden bokeh light rays and appetizing dark wood surface (NO text, NO logos, NO food labels)"
+    : userHasCustomBackgroundText && !userMentionedNavyOrAcademyColors
+    ? "background artwork strictly following the user's requested colors, subject, mood, and style"
     : fields.palette === DEFAULT_NAVY_PALETTE || fields.palette.bgDeep === DEFAULT_NAVY_PALETTE.bgDeep
     ? "deep navy blue background with subtle yellow, crimson red, and electric cyan geometric light accents"
     : "abstract atmospheric background matching requested palette";
@@ -660,10 +706,11 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     lines: finalLines,
     fields,
     backgroundPrompt:
-      `${colorHint}${splashHint}. ${background ? `Theme mood: ${background}. ` : ""}` +
+      `${colorHint}${splashHint}. ${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
       `${POSTER_BACKGROUND_MARKER}: background artwork only, ` +
       "absolutely NO text, NO letters, NO words, NO numbers, NO icons with letters, " +
-      "NO logos, NO typography, NO signage, NO watermark. Keep the canvas calm, " +
+      `${noLogoRequested ? "STRICTLY NO logos, NO brand marks, NO emblems, " : "NO logos, "}` +
+      "NO typography, NO signage, NO watermark. Keep the canvas calm, " +
       "high-contrast, and uncluttered so exact vector typography can be overlaid afterwards.",
   };
 }

@@ -2152,7 +2152,9 @@ export async function generatePollinationsFluxBackground(
     .replace(/POSTER_BACKGROUND_ONLY_NO_TEXT/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  const safePrompt = `${cleanBg || "rich editorial studio poster background"}, background only, strictly no text, no letters, no words, no numbers, no logos, no watermark, clean uncluttered composition`;
+  const safePrompt = cleanBg
+    ? `follow user visual direction literally: ${cleanBg}, background only, strictly no text, no letters, no words, no numbers, no logos, no watermark, clean uncluttered composition`
+    : "clean uncluttered studio background, strictly no text, no letters, no words, no numbers, no logos, no watermark";
 
   const seedsTried: number[] = [];
   const baseSeed =
