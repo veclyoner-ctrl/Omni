@@ -798,7 +798,17 @@ export function buildUnderspecifiedVisualReply(text: string): string {
     );
   }
 
-  if (lang === "roman-urdu") {
+  if ((kind === "poster" || kind === "banner" || kind === "flyer") && lang !== "urdu") {     return (       `Bilkul! Poster banane se pehle kuch sawal — main abhi poster generate nahi kar raha. Pehle aap ye details dein, phir main professional poster banaunga:
+
+` +       `1. **Company / business ka naam** kya hai? (exact spelling likhein)
+` +       `2. **Design / theme** kaisa ho aur colors kya hon? (maslan dark red)
+` +       `3. Poster par **exact text** kya likhna hai? Headline, offer, items aur prices sahi spelling ke sath likhein — main wahi text bilkul waisa hi likhunga, koi extra, ghalat ya gibberish text nahi hoga.
+` +       `4. **Font style** kaisa ho — bold, modern, classic ya koi khaas font?
+` +       `5. **Address / location** kya likhna hai?
+` +       `6. **Contact / order number** kya hai?
+
+` +       `Example jawab: Restaurant hai, naam Pizza Burger Center, dark red theme, bold font, address ..., order number ...
+` +       `Ye details bhej dein, us ke baad main poster generate kar dunga.`     );   }   if (lang === "roman-urdu") {
     const nounRu =
       kind === "design" ? "design" : kind;
     return (
@@ -820,7 +830,7 @@ export function isVisualClarificationAssistantMessage(text: string): boolean {
   const t = (text || "").trim();
   if (!t) return false;
   return (
-    /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
+    /poster banane se pehle kuch sawal/i.test(t) ||    /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
     /aap ko kaisa .* design karwana hai/i.test(t) ||
     /کس موضوع \(topic\) پر .* چاہیے.*کیا ٹیکسٹ لکھنا ہے/.test(t) ||
     /what topic or subject should it show.*what text/i.test(t)
@@ -872,7 +882,7 @@ export function resolveVisualFollowUpPrompt(
     }
   }
   const kind = detectVisualArtifactKind(priorUserText) || detectVisualArtifactKind(lastAssistantText) || "poster";
-  return `${kind}: ${trimmed}`;
+  return `${kind}: ${trimmed}. Professional design. Render ONLY the exact company name, headline, address/location and contact/order text the user provided, spelled letter-for-letter correctly in clean professional typography. Do not invent, add, distort or misspell any words; absolutely no gibberish, placeholder, lorem ipsum, watermark or extra text. If a detail was not provided, leave it out instead of inventing it.`;
 }
 
 export function isVagueImageRequest(text: string): boolean {
