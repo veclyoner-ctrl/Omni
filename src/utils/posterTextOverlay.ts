@@ -53,13 +53,25 @@ const POSTER_WORDS =
 const GENERIC_LABEL_RE =
   /^\s*(?:title|heading|headline|subheading|subtitle|sub|text|date|time|venue|location|details|contact|phone|whatsapp|mobile|tel|address|brand|company|business|academy|institute|school|tagline|slogan|ribbon|course|offer|checklist|features|points|highlights|benefits|tools(?:\s+you\s+will\s+learn)?|duration|cta|likho|likhna(?: hai)?|write|order)\s*[:\-]\s*(.+)$/i;
 
+const KNOWN_KEY_PATTERN =
+  "(?:Brand|Company\\s*\\/\\s*business\\s*name|Company\\s*name|Business\\s*name|Company|Business|Academy|Institute|School|Restaurant|Naam|Tagline|Slogan|Motto|Headline|Main\\s*title|Title|Heading|Ribbon|Course\\s*line|Badge|Offer|Subheading|Subtitle|Sub-heading|Sub|Checklist|Features|Points|Highlights|Benefits|Details|TOOLS\\s+YOU\\s+WILL\\s+LEARN|Tools|Software|Skills|Course\\s+duration|DURATION|Duration|Length|CTA|Action|Button|CONTACT|Contact|Phone|WhatsApp|Mobile|Tel|Call|Order|ADDRESS|Address|Location|Venue|Date|Time|Colors?|Colours?|Theme|Style|Font|Ratio|Size)";
+
 const PHONE_RE = /(?:\+92[-\s]?|0)3\d{2}[-\s]?\d{7}\b|\+?\d{1,3}[-\s]?\d{3,4}[-\s]?\d{6,8}\b/;
+
+const CTA_ONLY_RE =
+  /^(?:Join\s+Now|Enroll\s+Now|Register\s+Now|Apply\s+Now|Order\s+Now|Book\s+Now|Call\s+Now|Visit\s+Us)[!.]?$/i;
+
+const STYLE_OR_INSTRUCTION_LINE_RE =
+  /^(?:colors?|colours?|theme|style|font(?:\s+style)?|ratio|size|background|layout|mood|palette|design\s+theme|no\s+watermark|no\s+extra|sirf\s+exact|ab\s+poster|note\s*:|make\s+it|use\s+colors?|with\s+(?:a\s+)?ps\b|ps\s*(?:paint\s*)?splash|paint\s+splash|keep\s+it|high\s+resolution|clean\s+layout)\b/i;
+
+const INTRO_INSTRUCTION_LINE_RE =
+  /^(?:create|make|generate|design|build|draw|please|plz|pls|banao|bana\s*do|aik|ek|mujhe|mujha|i\s+want|i\s+need)\b.*(?:\b(?:poster|image|banner|flyer|thumbnail|design|text|exactly|following)\b.*:?$|:+$)/i;
 
 const DEFAULT_NAVY_PALETTE: PosterPalette = {
   bgDeep: "#061229",
   bgMid: "#0c2552",
   bgAccent: "#163d7a",
-  cardBg: "rgba(5, 16, 38, 0.86)",
+  cardBg: "rgba(5, 16, 38, 0.88)",
   yellow: "#FACC15",
   red: "#DC2626",
   cyan: "#31A8FF",
@@ -78,9 +90,24 @@ function clean(value: string): string {
 function cleanStrict(value: string): string {
   return value
     .trim()
-    .replace(/^["“”'`]+|["“”'`]+$/g, "")
+    .replace(/^["“”'`•\-*✓✔]+\s*/, "")
+    .replace(/["“”'`]+$/g, "")
     .replace(/\.+$/g, "")
     .trim();
+}
+
+function isInstructionOrStyleLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return true;
+  if (STYLE_OR_INSTRUCTION_LINE_RE.test(trimmed)) return true;
+  if (INTRO_INSTRUCTION_LINE_RE.test(trimmed)) return true;
+  if (/^(?:exactly\s+this\s+text|with\s+exact(?:ly)?\s+this\s+text|exact\s+text)\s*:?$/i.test(trimmed)) {
+    return true;
+  }
+  if (/\b(?:with\s+(?:a\s+)?ps\s+paint\s+splash|no\s+watermark|no\s+gibberish|do\s+not\s+invent|ab\s+poster\s+generate)\b/i.test(trimmed)) {
+    return true;
+  }
+  return false;
 }
 
 function resolvePalette(raw: string): PosterPalette {
@@ -90,7 +117,7 @@ function resolvePalette(raw: string): PosterPalette {
       bgDeep: "#1c0507",
       bgMid: "#3b0a10",
       bgAccent: "#6b111c",
-      cardBg: "rgba(26, 5, 8, 0.86)",
+      cardBg: "rgba(26, 5, 8, 0.88)",
       yellow: "#FACC15",
       red: "#EF4444",
       cyan: "#F59E0B",
@@ -103,7 +130,7 @@ function resolvePalette(raw: string): PosterPalette {
       bgDeep: "#041c14",
       bgMid: "#093828",
       bgAccent: "#0f5c41",
-      cardBg: "rgba(4, 24, 17, 0.86)",
+      cardBg: "rgba(4, 24, 17, 0.88)",
       yellow: "#FACC15",
       red: "#EF4444",
       cyan: "#34D399",
@@ -116,7 +143,7 @@ function resolvePalette(raw: string): PosterPalette {
       bgDeep: "#120624",
       bgMid: "#240d4a",
       bgAccent: "#3b1775",
-      cardBg: "rgba(18, 6, 36, 0.86)",
+      cardBg: "rgba(18, 6, 36, 0.88)",
       yellow: "#FACC15",
       red: "#F43F5E",
       cyan: "#A78BFA",
@@ -128,18 +155,27 @@ function resolvePalette(raw: string): PosterPalette {
 }
 
 /**
- * Splits a prompt into labelled key/value segments whether the user separated
- * them with newlines, semicolons, or periods on a single line.
+ * Strips trailing directive lines/clauses (Join Now, Colors..., Call us at...,
+ * Ab poster...) whether separated by a newline OR a period.
+ */
+function stripTrailingPromptDirectives(value: string): string {
+  // Always keep only the first line for single-line labelled fields in multiline prompts
+  const firstLine = value.split(/\r?\n/)[0] || value;
+  return firstLine
+    .replace(/\.\s*(?:Join\s+Now|Enroll\s+Now|Register\s+Now|Apply\s+Now|Order\s+Now|Book\s+Now|Call\s+Now|Visit\s+Us)\b.*$/i, "")
+    .replace(/\s+(?:Join\s+Now|Enroll\s+Now|Register\s+Now|Apply\s+Now|Order\s+Now|Book\s+Now)\s*[!.]?$/i, "")
+    .replace(/\.\s*(?:Call(?:\s+us)?(?:\s+at)?|Contact(?:\s+us)?(?:\s+at)?|WhatsApp(?:\s+us)?(?:\s+at)?)\s*(?:\+?\d[\d\s\-]{7,}).*$/i, "")
+    .replace(/\.\s*(?:Colors?|Colours?|Theme|Style|Font|Ratio|Size|With\s+a?\s*Ps|Ps\s+paint\s+splash|Ab\s+poster|No\s+watermark)\b.*$/i, "")
+    .replace(/\.+$/g, "")
+    .trim();
+}
+
+/**
+ * Splits a prompt into labelled key/value segments whether separated by
+ * newlines, semicolons, or periods on a single line.
  */
 function parseStructuredSegments(raw: string): Array<{ key: string; value: string }> {
-  const knownKeyPattern =
-    "(?:Brand|Company\\s*\\/\\s*business\\s*name|Company\\s*name|Business\\s*name|Company|Business|Academy|Institute|School|Restaurant|Naam|Tagline|Slogan|Motto|Headline|Main\\s*title|Title|Heading|Ribbon|Course\\s*line|Badge|Offer|Subheading|Subtitle|Sub-heading|Sub|Checklist|Features|Points|Highlights|Benefits|Details|TOOLS\\s+YOU\\s+WILL\\s+LEARN|Tools|Software|Skills|Course\\s+duration|DURATION|Duration|Length|CTA|Action|Button|CONTACT|Contact|Phone|WhatsApp|Mobile|Tel|Call|Order|ADDRESS|Address|Location|Venue|Date|Time|Colors?|Theme|Style|Font|Ratio|Size)";
-
-  const re = new RegExp(
-    `(?:^|[\\n;.]|\\s+)\\s*(${knownKeyPattern})\\s*:\\s*`,
-    "gi"
-  );
-
+  const re = new RegExp(`(?:^|[\\n;.]|\\s+)\\s*(${KNOWN_KEY_PATTERN})\\s*:\\s*`, "gi");
   const matches: Array<{ key: string; start: number; valueStart: number }> = [];
   let m: RegExpExecArray | null;
   while ((m = re.exec(raw)) !== null) {
@@ -154,7 +190,6 @@ function parseStructuredSegments(raw: string): Array<{ key: string; value: strin
   for (let i = 0; i < matches.length; i++) {
     const end = i + 1 < matches.length ? matches[i + 1].start : raw.length;
     const rawVal = raw.slice(matches[i].valueStart, end).trim();
-    // Clean trailing standalone separator punctuation
     const cleaned = rawVal.replace(/^[.;\s]+/, "").replace(/[;\s]+$/, "").trim();
     if (cleaned) {
       segments.push({ key: matches[i].key, value: cleaned });
@@ -175,10 +210,12 @@ function splitChecklistValue(value: string): string[] {
 }
 
 function splitToolsValue(value: string): { tools: string[]; note?: string } {
-  // Separate instruction notes like "— show Ps and Ai chips plus Gemini"
-  const [mainPart, notePart] = value.split(/\s+[—–]\s+|\s+--\s+/);
-  const cleanedMain = cleanStrict(mainPart || value)
+  // Strip any trailing lines first so Colors/Duration never leak into tools
+  const firstLine = value.split(/\r?\n/)[0] || value;
+  const [mainPart, notePart] = firstLine.split(/\s+[—–]\s+|\s+--\s+/);
+  const cleanedMain = cleanStrict(mainPart || firstLine)
     .replace(/\bcolors?\b.*$/i, "")
+    .replace(/\bcolours?\b.*$/i, "")
     .trim();
   const tools = cleanedMain
     .split(/\s*,\s*|\s*\/\s*|\s*\+\s*/)
@@ -188,19 +225,76 @@ function splitToolsValue(value: string): { tools: string[]; note?: string } {
 }
 
 function extractStandaloneCta(raw: string): string | undefined {
+  const lines = raw.split(/\r?\n/).map((l) => l.trim());
+  for (const line of lines) {
+    if (CTA_ONLY_RE.test(line)) {
+      return line.replace(/[.!]+$/g, "").trim();
+    }
+  }
   const match = raw.match(
     /(?:^|[.\n;]\s*)(Join\s+Now|Enroll\s+Now|Register\s+Now|Apply\s+Now|Order\s+Now|Book\s+Now|Call\s+Now|Visit\s+Us)(?=[.\n;!]|$)/i
   );
   return match?.[1]?.trim();
 }
 
-function stripTrailingPromptDirectives(value: string): string {
-  return value
-    .replace(/\.\s*(?:Join\s+Now|Enroll\s+Now|Register\s+Now|Apply\s+Now|Order\s+Now|Book\s+Now)\b.*$/i, "")
-    .replace(/\.\s*(?:Call(?:\s+us)?(?:\s+at)?|Contact(?:\s+us)?(?:\s+at)?|WhatsApp(?:\s+us)?(?:\s+at)?)\s*(?:\+?\d[\d\s\-]{7,}).*$/i, "")
-    .replace(/\.\s*(?:Colors?|Theme|Style|Font|Ratio|Size|With\s+a\s+Ps|Ab\s+poster)\b.*$/i, "")
-    .replace(/\.+$/g, "")
-    .trim();
+function isLabelledPosterLine(line: string): boolean {
+  const re = new RegExp(`^\\s*${KNOWN_KEY_PATTERN}\\s*:`, "i");
+  return re.test(line.trim());
+}
+
+/**
+ * Extracts unlabelled poster copy lines in exact order, skipping:
+ * - intro instruction lines ("Create a professional poster image with exactly this text:")
+ * - labelled lines (already parsed into fields)
+ * - standalone CTAs ("Join Now")
+ * - style/color/watermark directive lines ("Colors navy, yellow, red, white with Ps paint splash.")
+ */
+function extractUnlabelledCopyLines(raw: string, fields: PosterFields): string[] {
+  const rawLines = raw.split(/\r?\n/);
+  if (rawLines.length < 3) return [];
+
+  const result: string[] = [];
+  const seenLower = new Set<string>();
+  const alreadyUsed = [
+    fields.brand,
+    fields.tagline,
+    fields.headline,
+    fields.ribbon,
+    fields.subtitle,
+    fields.duration,
+    fields.cta,
+    fields.contact,
+    fields.address,
+    ...fields.checklist,
+    ...fields.tools,
+  ]
+    .filter(Boolean)
+    .map((s) => String(s).trim().toLowerCase());
+  alreadyUsed.forEach((s) => seenLower.add(s));
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (isLabelledPosterLine(trimmed)) continue;
+    if (CTA_ONLY_RE.test(trimmed)) continue;
+    if (isInstructionOrStyleLine(trimmed)) continue;
+    // Skip pure phone number lines if already captured as contact
+    if (fields.contact && trimmed.replace(/[\s\-]/g, "") === fields.contact.replace(/[\s\-]/g, "")) {
+      continue;
+    }
+    // Strip leading bullets/quotes only, preserve exact words and casing
+    const cleanedLine = cleanStrict(trimmed);
+    if (cleanedLine.length < 2) continue;
+    const lower = cleanedLine.toLowerCase();
+    if (seenLower.has(lower)) continue;
+    seenLower.add(lower);
+    result.push(cleanedLine);
+  }
+  return result;
+}
+
+export function extractPosterDetails(prompt: string): PosterTextPlan | null {
+  return extractPosterTextPlan(prompt);
 }
 
 export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
@@ -221,7 +315,16 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
 
   for (const seg of segments) {
     const k = seg.key;
-    const rawVal = stripTrailingPromptDirectives(seg.value);
+    // For checklist, allow multiline slashes/bullets across lines if no style line follows;
+    // for all other fields keep strictly clean line without leaking into Join Now / Colors.
+    const rawVal =
+      k === "checklist" || k === "features" || k === "points" || k === "highlights" || k === "benefits"
+        ? seg.value
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter((l) => l && !isInstructionOrStyleLine(l) && !CTA_ONLY_RE.test(l))
+            .join(" / ")
+        : stripTrailingPromptDirectives(seg.value);
     const val = cleanStrict(rawVal);
     if (!val) continue;
 
@@ -261,22 +364,26 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     ) {
       const items = splitChecklistValue(rawVal);
       for (const item of items) {
-        if (!fields.checklist.includes(item)) fields.checklist.push(item);
+        if (!isInstructionOrStyleLine(item) && !fields.checklist.includes(item)) {
+          fields.checklist.push(item);
+        }
       }
       structuredFieldCount++;
     } else if (k === "details") {
       if (/[\/|•]/.test(rawVal)) {
         const items = splitChecklistValue(rawVal);
         for (const item of items) {
-          if (!fields.checklist.includes(item)) fields.checklist.push(item);
+          if (!isInstructionOrStyleLine(item) && !fields.checklist.includes(item)) {
+            fields.checklist.push(item);
+          }
         }
       } else {
         fields.extraLines.push(val);
       }
       structuredFieldCount++;
     } else if (k === "tools you will learn" || k === "tools" || k === "software" || k === "skills") {
-      const parsedTools = splitToolsValue(rawVal);
-      fields.toolsHeading = k === "tools you will learn" ? "TOOLS YOU WILL LEARN" : "TOOLS YOU WILL LEARN";
+      const parsedTools = splitToolsValue(seg.value);
+      fields.toolsHeading = "TOOLS YOU WILL LEARN";
       for (const tool of parsedTools.tools) {
         if (!fields.tools.includes(tool)) fields.tools.push(tool);
       }
@@ -286,7 +393,10 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       structuredFieldCount++;
     } else if (k === "duration" || k === "course duration" || k === "length") {
       fields.durationLabel = "DURATION";
-      fields.duration = val;
+      // Double-ensure Join Now / CTA words can never appear in duration
+      fields.duration = val
+        .replace(/\b(?:Join\s+Now|Enroll\s+Now|Register\s+Now|Apply\s+Now|Order\s+Now|Book\s+Now)\b.*$/i, "")
+        .trim();
       structuredFieldCount++;
     } else if (k === "cta" || k === "action" || k === "button") {
       fields.cta = val;
@@ -306,18 +416,22 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       structuredFieldCount++;
     } else if (k === "address" || k === "location" || k === "venue") {
       fields.addressLabel = k === "venue" ? "VENUE" : "ADDRESS";
-      fields.address = val;
+      // Double-ensure Colors/style directive words can never appear in address
+      fields.address = val
+        .replace(/\s*(?:Colors?|Colours?|Theme|Style|Font|Ratio|Size)\b.*$/i, "")
+        .replace(/[,.;]+$/g, "")
+        .trim();
       structuredFieldCount++;
     } else if (k === "date" || k === "time") {
       fields.extraLines.push(val);
       structuredFieldCount++;
-    } else if (k === "color" || k === "colors" || k === "theme") {
+    } else if (k === "color" || k === "colors" || k === "colour" || k === "colours" || k === "theme") {
       fields.palette = resolvePalette(`${rawVal} ${raw}`);
       if (/\bps\b|\bsplash\b/i.test(rawVal)) fields.hasPsSplash = true;
     }
   }
 
-  // Fallback CTA & phone detection from natural prompts
+  // Fallback standalone CTA & phone detection
   if (!fields.cta) {
     fields.cta = extractStandaloneCta(raw);
   }
@@ -329,6 +443,66 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     }
   }
 
+  // Populate unlabelled multiline poster copy lines (brand, tagline, headline, ribbon, sub, checklist)
+  const unlabelled = extractUnlabelledCopyLines(raw, fields);
+  const hasAnyTopField = Boolean(
+    fields.brand || fields.tagline || fields.headline || fields.ribbon || fields.subtitle
+  );
+
+  if (unlabelled.length > 0 && !hasAnyTopField) {
+    if (unlabelled.length >= 6) {
+      // Full structured academy / course poster:
+      // 0: brand, 1: tagline, 2: headline, 3: ribbon, 4: subtitle, 5+: checklist
+      fields.brand = unlabelled[0];
+      fields.tagline = unlabelled[1];
+      fields.headline = unlabelled[2];
+      fields.ribbon = unlabelled[3];
+      fields.subtitle = unlabelled[4];
+      for (const item of unlabelled.slice(5)) {
+        if (!fields.checklist.includes(item)) fields.checklist.push(item);
+      }
+      structuredFieldCount += 5;
+    } else if (unlabelled.length === 5) {
+      fields.brand = unlabelled[0];
+      fields.headline = unlabelled[1];
+      fields.ribbon = unlabelled[2];
+      fields.subtitle = unlabelled[3];
+      fields.checklist.push(unlabelled[4]);
+      structuredFieldCount += 4;
+    } else if (unlabelled.length === 4) {
+      fields.brand = unlabelled[0];
+      fields.headline = unlabelled[1];
+      fields.ribbon = unlabelled[2];
+      fields.subtitle = unlabelled[3];
+      structuredFieldCount += 4;
+    } else if (unlabelled.length >= 2 && (fields.tools.length > 0 || fields.duration || fields.contact || fields.address)) {
+      fields.headline = unlabelled[0];
+      fields.subtitle = unlabelled[1];
+      for (const item of unlabelled.slice(2)) {
+        if (!fields.checklist.includes(item)) fields.checklist.push(item);
+      }
+      structuredFieldCount += 2;
+    } else if (unlabelled.length === 1 && (fields.tools.length > 0 || fields.duration || fields.contact || fields.address)) {
+      fields.headline = unlabelled[0];
+      structuredFieldCount += 1;
+    }
+  } else if (unlabelled.length > 0) {
+    // If some top fields were labelled and extra unlabelled lines remain, fill missing slots in order
+    let idx = 0;
+    if (!fields.brand && unlabelled[idx] && unlabelled.length >= 3) fields.brand = unlabelled[idx++];
+    if (!fields.tagline && unlabelled[idx] && unlabelled.length - idx >= 3) fields.tagline = unlabelled[idx++];
+    if (!fields.headline && unlabelled[idx]) fields.headline = unlabelled[idx++];
+    if (!fields.ribbon && unlabelled[idx] && fields.checklist.length === 0 && unlabelled.length - idx >= 2) {
+      fields.ribbon = unlabelled[idx++];
+    }
+    if (!fields.subtitle && unlabelled[idx] && unlabelled.length - idx >= 2) {
+      fields.subtitle = unlabelled[idx++];
+    }
+    for (; idx < unlabelled.length; idx++) {
+      if (!fields.checklist.includes(unlabelled[idx])) fields.checklist.push(unlabelled[idx]);
+    }
+  }
+
   const hasPosterWord = POSTER_WORDS.test(raw);
   const hasRichStructure =
     structuredFieldCount >= 2 ||
@@ -337,30 +511,31 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
 
   if (!hasPosterWord && !hasRichStructure) return null;
 
-  // Also collect quoted strings & labelled lines for exact-lines compatibility (e.g. FAIR 2027)
+  // Build exact deduplicated `lines` array in visual top-to-bottom order
   const lines: string[] = [];
   const pushLine = (value: string) => {
     const line = clean(value);
-    if (line.length >= 2 && !lines.includes(line)) lines.push(line);
+    if (line.length < 2) return;
+    if (isInstructionOrStyleLine(line)) return;
+    if (!lines.some((existing) => existing.toLowerCase() === line.toLowerCase())) {
+      lines.push(line);
+    }
   };
 
-  for (const match of raw.matchAll(/["“]([^"”\n]{2,})["”]/g)) pushLine(match[1]);
+  // Quoted / semicolon-labelled compatibility for event posters like FAIR 2027
+  const quotedOrSemicolonLabels: string[] = [];
+  const pushOrdered = (value: string) => {
+    const line = clean(value);
+    if (line.length >= 2 && !isInstructionOrStyleLine(line) && !quotedOrSemicolonLabels.includes(line)) {
+      quotedOrSemicolonLabels.push(line);
+    }
+  };
+  for (const match of raw.matchAll(/["“]([^"”\n]{2,})["”]/g)) pushOrdered(match[1]);
   for (const part of raw.split(/[\n;]+/)) {
     const labelled = part.match(GENERIC_LABEL_RE);
-    if (labelled) pushLine(labelled[1]);
-  }
-  const rawLines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  if (rawLines.length >= 3) {
-    for (const line of rawLines.slice(1)) {
-      if (/\b(banao|make|create|generate|design|background|colou?r|style|image)\b/i.test(line)) {
-        continue;
-      }
-      if (!GENERIC_LABEL_RE.test(line)) pushLine(line);
-    }
+    if (labelled) pushOrdered(labelled[1]);
   }
 
-  // For structured natural prompts (like the reference academy poster), populate
-  // exact lines cleanly from parsed fields if quoted/newline extraction missed them.
   if (fields.brand) pushLine(fields.brand);
   if (fields.tagline) pushLine(fields.tagline);
   if (fields.headline) pushLine(fields.headline);
@@ -376,23 +551,15 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   if (fields.address) pushLine(`${fields.addressLabel || "ADDRESS"}: ${fields.address}`);
   for (const ex of fields.extraLines) pushLine(ex);
 
-  // Deduplicate: keep exact user lines order when quotes/semicolon labels were used (e.g. FAIR 2027)
-  const quotedOrSemicolonLabels: string[] = [];
-  const pushOrdered = (value: string) => {
-    const line = clean(value);
-    if (line.length >= 2 && !quotedOrSemicolonLabels.includes(line)) {
-      quotedOrSemicolonLabels.push(line);
-    }
-  };
-  for (const match of raw.matchAll(/["“]([^"”\n]{2,})["”]/g)) pushOrdered(match[1]);
-  for (const part of raw.split(/[\n;]+/)) {
-    const labelled = part.match(GENERIC_LABEL_RE);
-    if (labelled) pushOrdered(labelled[1]);
-  }
-  const finalLines =
-    quotedOrSemicolonLabels.length >= 2 && structuredFieldCount <= quotedOrSemicolonLabels.length && !fields.brand && !fields.tools.length && !fields.checklist.length
-      ? quotedOrSemicolonLabels
-      : lines;
+  const isPureEventPoster =
+    quotedOrSemicolonLabels.length >= 2 &&
+    !fields.brand &&
+    !fields.tools.length &&
+    !fields.checklist.length &&
+    !fields.duration &&
+    !fields.cta;
+
+  const finalLines = isPureEventPoster ? quotedOrSemicolonLabels : lines;
 
   fields.isStructuredAcademy = Boolean(
     fields.brand ||
@@ -412,30 +579,39 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   // Strip every exact user text string from the prompt sent to Gemini so the AI
   // model only paints a clean, text-free background artwork.
   let background = raw;
-  for (const line of finalLines) {
-    if (line.length >= 2) {
-      background = background.split(line).join(" ");
-    }
+  const stringsToStrip = [
+    ...finalLines,
+    fields.brand,
+    fields.tagline,
+    fields.headline,
+    fields.ribbon,
+    fields.subtitle,
+    fields.duration,
+    fields.cta,
+    fields.contact,
+    fields.address,
+    ...fields.checklist,
+    ...fields.tools,
+    ...fields.extraLines,
+  ].filter((s): s is string => typeof s === "string" && s.length >= 2);
+
+  // Sort longest-first so compound strings are cleanly removed before substrings
+  stringsToStrip.sort((a, b) => b.length - a.length);
+  for (const s of stringsToStrip) {
+    background = background.split(s).join(" ");
   }
-  if (fields.contact) background = background.split(fields.contact).join(" ");
-  if (fields.address) background = background.split(fields.address).join(" ");
-  if (fields.brand) background = background.split(fields.brand).join(" ");
-  if (fields.headline) background = background.split(fields.headline).join(" ");
-  if (fields.ribbon) background = background.split(fields.ribbon).join(" ");
-  if (fields.tagline) background = background.split(fields.tagline).join(" ");
-  if (fields.subtitle) background = background.split(fields.subtitle).join(" ");
-  for (const item of fields.checklist) background = background.split(item).join(" ");
-  for (const tool of fields.tools) background = background.split(tool).join(" ");
 
   background = background
     .replace(/["“”]/g, " ")
-    .replace(/\b(Brand|Tagline|Headline|Title|Ribbon|Sub|Subtitle|Checklist|TOOLS YOU WILL LEARN|Tools|DURATION|CONTACT|ADDRESS|Details|Date|Venue|Phone|Order)\s*:/gi, " ")
+    .replace(new RegExp(`\\b${KNOWN_KEY_PATTERN}\\s*:`, "gi"), " ")
+    .replace(/\bCreate a professional poster image with exactly this text\s*:?/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 
-  const colorHint = fields.palette === DEFAULT_NAVY_PALETTE
-    ? "deep navy blue background with subtle yellow, crimson red, and electric cyan geometric light accents"
-    : `abstract atmospheric background matching requested palette`;
+  const colorHint =
+    fields.palette === DEFAULT_NAVY_PALETTE || fields.palette.bgDeep === DEFAULT_NAVY_PALETTE.bgDeep
+      ? "deep navy blue background with subtle yellow, crimson red, and electric cyan geometric light accents"
+      : "abstract atmospheric background matching requested palette";
   const splashHint = fields.hasPsSplash
     ? ", dynamic abstract blue cyan yellow and red liquid paint splash artwork on the right side (NO letters or Ps symbol)"
     : "";
@@ -540,7 +716,6 @@ function drawBuiltInBackground(
   h: number,
   p: PosterPalette
 ): void {
-  // Rich deep navy vertical + radial gradient
   const bg = ctx.createLinearGradient(0, 0, w, h);
   bg.addColorStop(0, p.bgMid);
   bg.addColorStop(0.45, p.bgDeep);
@@ -548,7 +723,6 @@ function drawBuiltInBackground(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Glowing radial spotlight behind headline area
   const spot1 = ctx.createRadialGradient(w * 0.25, h * 0.28, 20, w * 0.25, h * 0.28, w * 0.65);
   spot1.addColorStop(0, "rgba(37, 99, 235, 0.34)");
   spot1.addColorStop(0.6, "rgba(13, 37, 78, 0.14)");
@@ -557,17 +731,15 @@ function drawBuiltInBackground(
   ctx.fillRect(0, 0, w, h);
 
   const spot2 = ctx.createRadialGradient(w * 0.85, h * 0.32, 10, w * 0.85, h * 0.32, w * 0.5);
-  spot2.addColorStop(0, "rgba(49, 168, 255, 0.22)");
+  spot2.addColorStop(0, "rgba(49, 168, 255, 0.24)");
   spot2.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = spot2;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle architectural dot grid in top-left and lower corners
   ctx.save();
-  ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+  ctx.fillStyle = "rgba(255, 255, 255, 0.055)";
   for (let gx = 40; gx < w; gx += 42) {
-    for (let gy = 40; gy < h - 140; gy += 42) {
-      if ((gx > 520 && gy > 460 && gy < 920) || (gx < 420 && gy > 220 && gy < 480)) continue;
+    for (let gy = 40; gy < h - 148; gy += 42) {
       ctx.beginPath();
       ctx.arc(gx, gy, 2, 0, Math.PI * 2);
       ctx.fill();
@@ -575,7 +747,6 @@ function drawBuiltInBackground(
   }
   ctx.restore();
 
-  // Diagonal dynamic graphic slashes
   ctx.save();
   ctx.globalAlpha = 0.12;
   ctx.fillStyle = p.yellow;
@@ -608,17 +779,14 @@ function drawBuiltInBackground(
   ctx.fill();
   ctx.restore();
 
-  // Crisp decorative corner frame brackets
   ctx.save();
-  ctx.strokeStyle = "rgba(250, 204, 21, 0.35)";
+  ctx.strokeStyle = "rgba(250, 204, 21, 0.38)";
   ctx.lineWidth = 3;
-  // Top-left bracket
   ctx.beginPath();
   ctx.moveTo(28, 72);
   ctx.lineTo(28, 28);
   ctx.lineTo(72, 28);
   ctx.stroke();
-  // Top-right bracket
   ctx.beginPath();
   ctx.moveTo(w - 72, 28);
   ctx.lineTo(w - 28, 28);
@@ -636,14 +804,13 @@ function drawPsPaintSplash(
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Soft outer glow
-  const glow = ctx.createRadialGradient(0, 0, 20, 0, 0, 215);
-  glow.addColorStop(0, "rgba(49, 168, 255, 0.42)");
-  glow.addColorStop(0.55, "rgba(220, 38, 38, 0.16)");
+  const glow = ctx.createRadialGradient(0, 0, 20, 0, 0, 200);
+  glow.addColorStop(0, "rgba(49, 168, 255, 0.45)");
+  glow.addColorStop(0.55, "rgba(220, 38, 38, 0.18)");
   glow.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(0, 0, 215, 0, Math.PI * 2);
+  ctx.arc(0, 0, 200, 0, Math.PI * 2);
   ctx.fill();
 
   const drawBlob = (color: string, pts: Array<[number, number]>, alpha = 1) => {
@@ -664,69 +831,65 @@ function drawPsPaintSplash(
     ctx.restore();
   };
 
-  // Yellow paint splash behind
   drawBlob(
     p.yellow,
     [
-      [-155, -70],
-      [-70, -145],
-      [45, -165],
-      [140, -90],
-      [175, 10],
-      [120, 125],
-      [15, 160],
-      [-105, 115],
-      [-165, 25],
-    ],
-    0.82
-  );
-
-  // Red paint splash accent
-  drawBlob(
-    p.red,
-    [
-      [-130, 10],
-      [-145, -100],
-      [-30, -135],
-      [85, -120],
-      [150, -25],
-      [115, 95],
-      [-15, 145],
-      [-115, 95],
+      [-142, -62],
+      [-64, -134],
+      [42, -152],
+      [130, -84],
+      [162, 10],
+      [112, 114],
+      [14, 148],
+      [-98, 106],
+      [-152, 22],
     ],
     0.85
   );
 
-  // Electric cyan/blue Photoshop splash foreground
+  drawBlob(
+    p.red,
+    [
+      [-118, 8],
+      [-132, -92],
+      [-26, -124],
+      [78, -110],
+      [138, -22],
+      [106, 88],
+      [-14, 134],
+      [-106, 88],
+    ],
+    0.86
+  );
+
   drawBlob(
     p.cyan,
     [
-      [-115, -30],
-      [-75, -118],
-      [25, -110],
-      [118, -68],
-      [125, 38],
-      [62, 118],
-      [-48, 110],
-      [-118, 52],
+      [-106, -26],
+      [-68, -108],
+      [22, -102],
+      [108, -62],
+      [114, 34],
+      [56, 108],
+      [-44, 102],
+      [-108, 48],
     ],
-    0.92
+    0.94
   );
 
-  // Paint splatter droplets radiating outward
   const droplets: Array<[number, number, number, string]> = [
-    [-162, -118, 12, p.yellow],
-    [-182, -88, 7, p.cyan],
-    [138, -138, 14, p.yellow],
-    [168, -102, 8, p.red],
-    [176, 62, 11, p.cyan],
-    [152, 118, 9, p.yellow],
-    [-142, 134, 13, p.red],
-    [-178, 86, 7, p.yellow],
-    [22, -178, 10, p.cyan],
-    [-14, 172, 11, p.yellow],
-    [186, -18, 6, p.white],
-    [-188, -8, 5, p.white],
+    [-150, -108, 11, p.yellow],
+    [-168, -80, 6, p.cyan],
+    [126, -126, 13, p.yellow],
+    [154, -92, 8, p.red],
+    [162, 56, 10, p.cyan],
+    [140, 108, 8, p.yellow],
+    [-132, 122, 12, p.red],
+    [-162, 78, 7, p.yellow],
+    [20, -162, 9, p.cyan],
+    [-12, 158, 10, p.yellow],
+    [170, -16, 5, p.white],
+    [-172, -8, 5, p.white],
   ];
   for (const [dx, dy, r, color] of droplets) {
     ctx.fillStyle = color;
@@ -735,14 +898,13 @@ function drawPsPaintSplash(
     ctx.fill();
   }
 
-  // Tilted glossy Photoshop "Ps" badge in the center of the splash
   ctx.save();
   ctx.rotate(-0.14);
   ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
   ctx.shadowBlur = 24;
   ctx.shadowOffsetY = 10;
-  drawRoundedRect(ctx, -84, -84, 168, 168, 28);
-  const psGrad = ctx.createLinearGradient(-84, -84, 84, 84);
+  drawRoundedRect(ctx, -78, -78, 156, 156, 26);
+  const psGrad = ctx.createLinearGradient(-78, -78, 78, 78);
   psGrad.addColorStop(0, "#002b4d");
   psGrad.addColorStop(1, "#001426");
   ctx.fillStyle = psGrad;
@@ -752,16 +914,15 @@ function drawPsPaintSplash(
   ctx.lineWidth = 8;
   ctx.stroke();
 
-  // Subtle top gloss
-  drawRoundedRect(ctx, -74, -74, 148, 62, 18);
+  drawRoundedRect(ctx, -68, -68, 136, 58, 16);
   ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
   ctx.fill();
 
   ctx.fillStyle = "#31A8FF";
-  ctx.font = '900 92px "Inter", "Segoe UI", Arial, Helvetica, sans-serif';
+  ctx.font = '900 86px "Inter", "Segoe UI", Arial, Helvetica, sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("Ps", 0, 6);
+  ctx.fillText("Ps", 0, 5);
   ctx.restore();
 
   ctx.restore();
@@ -801,19 +962,14 @@ function drawPhoneIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, si
   ctx.lineWidth = Math.max(2.5, size * 0.14);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.beginPath();
-  ctx.arc(0, 0, size * 0.42, Math.PI * 0.15, Math.PI * 0.85, false);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(-size * 0.26, size * 0.16, size * 0.12, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(size * 0.26, size * 0.16, size * 0.12, 0, Math.PI * 2);
-  ctx.fill();
-  // Clean handset shape rotated
   ctx.rotate(-0.65);
+  drawRoundedRect(ctx, -size * 0.14, -size * 0.38, size * 0.28, size * 0.76, size * 0.11);
+  ctx.fill();
   ctx.beginPath();
-  drawRoundedRect(ctx, -size * 0.12, -size * 0.38, size * 0.24, size * 0.76, size * 0.1);
+  ctx.arc(0, -size * 0.32, size * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, size * 0.32, size * 0.16, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -930,12 +1086,13 @@ function drawToolChip(
     ctx.stroke();
     drawGeminiSparkle(ctx, iconX + iconSize / 2, iconY + iconSize / 2, iconSize * 0.36);
   } else {
-    const abbr = toolName
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((s) => s[0] || "")
-      .join("")
-      .toUpperCase() || "T";
+    const abbr =
+      toolName
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((s) => s[0] || "")
+        .join("")
+        .toUpperCase() || "T";
     drawRoundedRect(ctx, iconX, iconY, iconSize, iconSize, 12);
     ctx.fillStyle = "#1E293B";
     ctx.fill();
@@ -949,15 +1106,14 @@ function drawToolChip(
     ctx.fillText(abbr, iconX + iconSize / 2, iconY + iconSize / 2 + 1);
   }
 
-  // Tool label text
   const textX = iconX + iconSize + 14;
-  const maxTextW = w - (iconSize + 38);
-  const fitted = fitFont(ctx, toolName, 800, 26, 16, maxTextW, 2);
+  const maxTextW = w - (iconSize + 36);
+  const fitted = fitFont(ctx, toolName, 800, 25, 16, maxTextW, 2);
   ctx.fillStyle = p.white;
   ctx.font = fitted.font;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  const lineH = fitted.size * 1.16;
+  const lineH = fitted.size * 1.15;
   const startY = y + h / 2 - ((fitted.lines.length - 1) * lineH) / 2;
   fitted.lines.forEach((line, idx) => {
     ctx.fillText(line, textX, startY + idx * lineH);
@@ -981,7 +1137,6 @@ function drawCoverBackgroundImage(
   const sy = (ih - sh) / 2;
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 
-  // Deep navy readability scrim so overlaid typography is always print-crisp
   const scrim = ctx.createLinearGradient(0, 0, 0, h);
   scrim.addColorStop(0, "rgba(6, 18, 41, 0.78)");
   scrim.addColorStop(0.35, "rgba(6, 18, 41, 0.62)");
@@ -1000,23 +1155,26 @@ function renderStructuredAcademyPoster(
   const p = fields.palette;
   const padX = 56;
   const contentW = w - padX * 2;
-  let cursorY = 48;
+  const hasFooter = Boolean(fields.contact || fields.address);
+  const footerH = hasFooter ? 148 : 0;
+  const maxBodyBottom = h - footerH - 22;
+
+  let cursorY = 44;
 
   // 1. TOP BRAND BAND
   if (fields.brand || fields.tagline) {
-    const bandH = fields.tagline ? 136 : 92;
+    const bandH = fields.tagline ? 138 : 94;
     ctx.save();
     drawRoundedRect(ctx, padX, cursorY, contentW, bandH, 22);
     const bandGrad = ctx.createLinearGradient(padX, cursorY, padX + contentW, cursorY + bandH);
-    bandGrad.addColorStop(0, "rgba(13, 37, 82, 0.95)");
-    bandGrad.addColorStop(1, "rgba(6, 18, 41, 0.95)");
+    bandGrad.addColorStop(0, "rgba(13, 37, 82, 0.96)");
+    bandGrad.addColorStop(1, "rgba(6, 18, 41, 0.96)");
     ctx.fillStyle = bandGrad;
     ctx.fill();
-    ctx.strokeStyle = "rgba(250, 204, 21, 0.55)";
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.60)";
+    ctx.lineWidth = 3.5;
     ctx.stroke();
 
-    // Accent bar along left edge of brand band
     drawRoundedRect(ctx, padX + 10, cursorY + 18, 8, bandH - 36, 4);
     ctx.fillStyle = p.yellow;
     ctx.fill();
@@ -1025,45 +1183,45 @@ function renderStructuredAcademyPoster(
     ctx.fill();
 
     if (fields.brand) {
-      const bFit = fitFont(ctx, fields.brand, 900, 42, 22, contentW - 76, 1);
+      const bFit = fitFont(ctx, fields.brand, 900, 44, 24, contentW - 76, 1);
       ctx.fillStyle = p.yellow;
       ctx.font = bFit.font;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      const brandY = fields.tagline ? cursorY + 46 : cursorY + bandH / 2;
+      const brandY = fields.tagline ? cursorY + 48 : cursorY + bandH / 2;
       ctx.fillText(bFit.lines[0], w / 2, brandY);
     }
 
     if (fields.tagline) {
-      // Hairline divider
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(padX + 120, cursorY + 78);
-      ctx.lineTo(padX + contentW - 120, cursorY + 78);
+      ctx.moveTo(padX + 110, cursorY + 80);
+      ctx.lineTo(padX + contentW - 110, cursorY + 80);
       ctx.stroke();
 
-      const tFit = fitFont(ctx, fields.tagline, 600, 24, 16, contentW - 76, 1);
+      const tFit = fitFont(ctx, fields.tagline, 600, 25, 16, contentW - 76, 1);
       ctx.fillStyle = p.white;
       ctx.font = tFit.font;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(tFit.lines[0], w / 2, cursorY + 106);
+      ctx.fillText(tFit.lines[0], w / 2, cursorY + 108);
     }
     ctx.restore();
-    cursorY += bandH + 34;
+    cursorY += bandH + 28;
   }
 
-  // 2. PAINT SPLASH + Ps BADGE on the right side behind hero section
-  const heroLeftW = fields.hasPsSplash ? contentW * 0.62 : contentW;
+  // 2. HERO SECTION (left: Headline + Ribbon + Subtitle, right: Ps Paint Splash)
+  const heroTopY = cursorY;
+  const heroLeftW = fields.hasPsSplash ? Math.round(contentW * 0.61) : contentW;
+
   if (fields.hasPsSplash) {
-    drawPsPaintSplash(ctx, w - padX - 160, cursorY + 185, p);
+    drawPsPaintSplash(ctx, w - padX - 160, heroTopY + 180, p);
   }
 
   // 3. HUGE BOLD HEADLINE
   if (fields.headline) {
     const words = fields.headline.split(/\s+/).filter(Boolean);
-    const maxHLW = heroLeftW;
     ctx.save();
     ctx.textAlign = fields.hasPsSplash ? "left" : "center";
     ctx.textBaseline = "top";
@@ -1073,25 +1231,25 @@ function renderStructuredAcademyPoster(
     ctx.shadowOffsetY = 8;
 
     if (words.length === 2 && fields.hasPsSplash) {
-      const topFit = fitFont(ctx, words[0], 900, 108, 54, maxHLW, 1);
-      const botFit = fitFont(ctx, words[1], 900, 96, 48, maxHLW, 1);
+      const topFit = fitFont(ctx, words[0], 900, 114, 54, heroLeftW, 1);
+      const botFit = fitFont(ctx, words[1], 900, 98, 48, heroLeftW, 1);
       ctx.fillStyle = p.white;
       ctx.font = topFit.font;
-      ctx.fillText(topFit.lines[0], tx, cursorY + 8);
-      cursorY += topFit.size * 1.02 + 8;
+      ctx.fillText(topFit.lines[0], tx, cursorY + 4);
+      cursorY += topFit.size * 1.0 + 4;
 
       ctx.fillStyle = p.yellow;
       ctx.font = botFit.font;
       ctx.fillText(botFit.lines[0], tx, cursorY);
-      cursorY += botFit.size * 1.08 + 16;
+      cursorY += botFit.size * 1.06 + 16;
     } else {
-      const hFit = fitFont(ctx, fields.headline, 900, 96, 46, maxHLW, 2);
+      const hFit = fitFont(ctx, fields.headline, 900, 98, 48, heroLeftW, 2);
       ctx.font = hFit.font;
       hFit.lines.forEach((line, idx) => {
         ctx.fillStyle = idx === 0 ? p.white : p.yellow;
-        ctx.fillText(line, tx, cursorY + idx * hFit.size * 1.05);
+        ctx.fillText(line, tx, cursorY + idx * hFit.size * 1.04);
       });
-      cursorY += hFit.lines.length * hFit.size * 1.05 + 16;
+      cursorY += hFit.lines.length * hFit.size * 1.04 + 16;
     }
     ctx.restore();
   }
@@ -1104,7 +1262,6 @@ function renderStructuredAcademyPoster(
     const ribX = fields.hasPsSplash ? padX : (w - ribW) / 2;
 
     ctx.save();
-    // Slanted parallelogram ribbon
     const skew = 18;
     ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
     ctx.shadowBlur = 14;
@@ -1132,12 +1289,12 @@ function renderStructuredAcademyPoster(
     ctx.textBaseline = "middle";
     ctx.fillText(rFit.lines[0], ribX + ribW / 2, cursorY + ribH / 2 + 1);
     ctx.restore();
-    cursorY += ribH + 22;
+    cursorY += ribH + 20;
   }
 
   // 5. SUBTITLE
   if (fields.subtitle) {
-    const sFit = fitFont(ctx, fields.subtitle, 700, 30, 18, fields.hasPsSplash ? heroLeftW + 40 : contentW, 2);
+    const sFit = fitFont(ctx, fields.subtitle, 700, 29, 18, fields.hasPsSplash ? heroLeftW + 30 : contentW, 2);
     ctx.save();
     ctx.font = sFit.font;
     ctx.fillStyle = p.muted;
@@ -1145,56 +1302,58 @@ function renderStructuredAcademyPoster(
     ctx.textBaseline = "top";
     const sx = fields.hasPsSplash ? padX : w / 2;
     sFit.lines.forEach((line, idx) => {
-      ctx.fillText(line, sx, cursorY + idx * sFit.size * 1.25);
+      ctx.fillText(line, sx, cursorY + idx * sFit.size * 1.24);
     });
     ctx.restore();
-    cursorY += sFit.lines.length * sFit.size * 1.25 + 26;
+    cursorY += sFit.lines.length * sFit.size * 1.24 + 22;
   }
 
-  // Ensure hero clearance below splash graphic
-  cursorY = Math.max(cursorY, fields.hasPsSplash ? 595 : cursorY);
+  // Keep tight, balanced vertical rhythm directly below the hero + Ps splash
+  cursorY = Math.max(cursorY, fields.hasPsSplash ? heroTopY + 372 : cursorY);
 
-  // Reserve bottom footer height
-  const hasFooter = Boolean(fields.contact || fields.address);
-  const footerH = hasFooter ? 148 : 0;
-  const maxBodyBottom = h - footerH - 30;
+  // Measure bottom sections so checklist, tools, and duration/CTA fit cleanly with zero overlap
+  const hasTools = fields.tools.length > 0;
+  const toolRows = hasTools ? Math.ceil(fields.tools.length / (fields.tools.length <= 3 ? fields.tools.length : 2)) : 0;
+  const toolsBlockH = hasTools ? 42 + toolRows * 82 + (toolRows - 1) * 14 + 22 : 0;
+  const hasActionRow = Boolean(fields.duration || fields.cta);
+  const actionRowH = hasActionRow ? 92 : 0;
 
   // 6. CHECKLIST CARD
   if (fields.checklist.length > 0) {
+    const availForCard = maxBodyBottom - cursorY - toolsBlockH - actionRowH - (hasTools ? 24 : 0) - (hasActionRow ? 22 : 0);
     const itemsCount = fields.checklist.length;
-    const rowH = Math.min(60, Math.max(44, Math.floor((maxBodyBottom - cursorY - 260) / Math.max(1, itemsCount))));
-    const cardPadY = 22;
+    const rowH = Math.min(64, Math.max(46, Math.floor((availForCard - 38) / Math.max(1, itemsCount))));
+    const cardPadY = 20;
     const cardH = cardPadY * 2 + itemsCount * rowH;
 
     ctx.save();
     drawRoundedRect(ctx, padX, cursorY, contentW, cardH, 24);
     ctx.fillStyle = p.cardBg;
     ctx.fill();
-    ctx.strokeStyle = "rgba(250, 204, 21, 0.45)";
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.50)";
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Vertical yellow accent bar on left
     drawRoundedRect(ctx, padX, cursorY + 18, 10, cardH - 36, 5);
     ctx.fillStyle = p.yellow;
     ctx.fill();
 
     fields.checklist.forEach((item, idx) => {
       const cy = cursorY + cardPadY + idx * rowH + rowH / 2;
-      drawCheckCircle(ctx, padX + 48, cy, 17, p.yellow, p.bgDeep);
-      const fit = fitFont(ctx, item, 700, 30, 18, contentW - 110, 1);
+      drawCheckCircle(ctx, padX + 48, cy, 18, p.yellow, p.bgDeep);
+      const fit = fitFont(ctx, item, 700, 31, 18, contentW - 110, 1);
       ctx.fillStyle = p.white;
       ctx.font = fit.font;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(fit.lines[0], padX + 82, cy + 1);
+      ctx.fillText(fit.lines[0], padX + 84, cy + 1);
     });
     ctx.restore();
-    cursorY += cardH + 28;
+    cursorY += cardH + 26;
   }
 
   // 7. TOOLS YOU WILL LEARN + CHIPS
-  if (fields.tools.length > 0) {
+  if (hasTools) {
     const heading = fields.toolsHeading || "TOOLS YOU WILL LEARN";
     const hFit = fitFont(ctx, heading, 900, 24, 16, contentW - 220, 1);
     ctx.save();
@@ -1234,27 +1393,26 @@ function renderStructuredAcademyPoster(
       });
       cursorY += chipH + 14;
     }
-    cursorY += 16;
+    cursorY += 12;
   }
 
   // 8. DURATION + JOIN NOW CTA ROW
-  if (fields.duration || fields.cta) {
-    const rowH = 92;
-    const rowY = Math.min(cursorY, maxBodyBottom - rowH);
+  if (hasActionRow) {
+    const rowY = Math.min(cursorY, maxBodyBottom - actionRowH);
     const gap = 24;
     const leftW = fields.cta ? Math.round(contentW * 0.56) : contentW;
     const rightW = contentW - leftW - gap;
 
     if (fields.duration) {
       ctx.save();
-      drawRoundedRect(ctx, padX, rowY, leftW, rowH, 22);
-      ctx.fillStyle = "rgba(13, 37, 82, 0.94)";
+      drawRoundedRect(ctx, padX, rowY, leftW, actionRowH, 22);
+      ctx.fillStyle = "rgba(13, 37, 82, 0.96)";
       ctx.fill();
       ctx.strokeStyle = p.yellow;
       ctx.lineWidth = 3.5;
       ctx.stroke();
 
-      drawClockIcon(ctx, padX + 48, rowY + rowH / 2, 24, p.yellow);
+      drawClockIcon(ctx, padX + 48, rowY + actionRowH / 2, 24, p.yellow);
 
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
@@ -1276,8 +1434,8 @@ function renderStructuredAcademyPoster(
       ctx.shadowColor = "rgba(220, 38, 38, 0.48)";
       ctx.shadowBlur = 22;
       ctx.shadowOffsetY = 8;
-      drawRoundedRect(ctx, ctaX, rowY, ctaW, rowH, 22);
-      const ctaGrad = ctx.createLinearGradient(ctaX, rowY, ctaX + ctaW, rowY + rowH);
+      drawRoundedRect(ctx, ctaX, rowY, ctaW, actionRowH, 22);
+      const ctaGrad = ctx.createLinearGradient(ctaX, rowY, ctaX + ctaW, rowY + actionRowH);
       ctaGrad.addColorStop(0, "#EF4444");
       ctaGrad.addColorStop(1, "#991B1B");
       ctx.fillStyle = ctaGrad;
@@ -1292,7 +1450,7 @@ function renderStructuredAcademyPoster(
       ctx.font = ctaFit.font;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(ctaFit.lines[0], ctaX + ctaW / 2, rowY + rowH / 2 + 2);
+      ctx.fillText(ctaFit.lines[0], ctaX + ctaW / 2, rowY + actionRowH / 2 + 2);
       ctx.restore();
     }
   }
@@ -1307,14 +1465,12 @@ function renderStructuredAcademyPoster(
     ctx.fillStyle = fGrad;
     ctx.fillRect(0, fy, w, footerH);
 
-    // Top yellow + red accent bar
     ctx.fillStyle = p.yellow;
     ctx.fillRect(0, fy, w * 0.65, 8);
     ctx.fillStyle = p.red;
     ctx.fillRect(w * 0.65, fy, w * 0.35, 8);
 
     if (fields.contact && fields.address) {
-      // Split cleanly: top row contact, bottom row address (never overlaps, max legibility)
       const contactY = fy + 48;
       ctx.fillStyle = p.yellow;
       ctx.beginPath();
@@ -1335,7 +1491,6 @@ function renderStructuredAcademyPoster(
       ctx.fillStyle = p.white;
       ctx.fillText(cFit.lines[0], padX + 80 + labelW, contactY + 2);
 
-      // Subtle divider inside footer
       ctx.strokeStyle = "rgba(255,255,255,0.16)";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1394,7 +1549,11 @@ function renderStructuredAcademyPoster(
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       aFit.lines.forEach((line, i) => {
-        ctx.fillText(line, padX + 74, addrY - ((aFit.lines.length - 1) * aFit.size * 1.15) / 2 + i * aFit.size * 1.15);
+        ctx.fillText(
+          line,
+          padX + 74,
+          addrY - ((aFit.lines.length - 1) * aFit.size * 1.15) / 2 + i * aFit.size * 1.15
+        );
       });
     }
     ctx.restore();
@@ -1410,11 +1569,9 @@ function renderGenericEventPoster(
 ): void {
   const padX = 72;
   const contentW = w - padX * 2;
-
   const title = lines[0] || "";
   const rest = lines.slice(1);
 
-  // Decorative top band
   ctx.save();
   ctx.fillStyle = p.yellow;
   ctx.fillRect(0, 0, w * 0.65, 14);
@@ -1422,7 +1579,6 @@ function renderGenericEventPoster(
   ctx.fillRect(w * 0.65, 0, w * 0.35, 14);
   ctx.restore();
 
-  // Compute card height dynamically so title + details stay vertically balanced
   const detailLines: Array<{ text: string; size: number; font: string }> = [];
   let detailsHeight = 64;
   rest.forEach((line, idx) => {
@@ -1434,7 +1590,6 @@ function renderGenericEventPoster(
     detailsHeight += 18;
   });
 
-  // Hero Title
   const tFit = fitFont(ctx, title, 900, 108, 44, contentW, 3);
   const titleBlockH = tFit.lines.length * tFit.size * 1.12;
   const gapBetween = 60;
@@ -1455,7 +1610,6 @@ function renderGenericEventPoster(
   ctx.restore();
   y += titleBlockH + 28;
 
-  // Accent divider
   ctx.save();
   drawRoundedRect(ctx, w / 2 - 120, y, 160, 8, 4);
   ctx.fillStyle = p.yellow;
@@ -1466,7 +1620,6 @@ function renderGenericEventPoster(
   ctx.restore();
   y += 38;
 
-  // Details Card
   if (rest.length > 0) {
     const cardH = Math.min(h - y - 70, detailsHeight);
     ctx.save();
@@ -1490,7 +1643,6 @@ function renderGenericEventPoster(
     ctx.restore();
   }
 
-  // Bottom bar
   ctx.fillStyle = p.yellow;
   ctx.fillRect(0, h - 14, w * 0.65, 14);
   ctx.fillStyle = p.red;
@@ -1498,11 +1650,33 @@ function renderGenericEventPoster(
 }
 
 /**
- * Renders the deterministic 1080x1350 professional poster on canvas.
- * If backgroundImageUrl is provided and loads successfully, it is used behind
- * a readability scrim; otherwise the built-in deep navy geometric graphic
- * background is drawn directly.
+ * Draws the poster directly onto any CanvasRenderingContext2D (also used by unit tests).
  */
+export function renderProfessionalPosterToContext(
+  ctx: CanvasRenderingContext2D,
+  plan: PosterTextPlan,
+  backgroundImage?: HTMLImageElement | null
+): void {
+  if (backgroundImage) {
+    drawCoverBackgroundImage(ctx, backgroundImage, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT);
+  } else {
+    drawBuiltInBackground(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields.palette);
+  }
+
+  if (plan.fields.isStructuredAcademy) {
+    renderStructuredAcademyPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields);
+  } else {
+    renderGenericEventPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.lines, plan.fields.palette);
+  }
+}
+
+export async function renderProfessionalPoster(
+  plan: PosterTextPlan,
+  backgroundImageUrl?: string | null
+): Promise<string> {
+  return renderPosterCanvas(plan, backgroundImageUrl);
+}
+
 export async function renderPosterCanvas(
   plan: PosterTextPlan,
   backgroundImageUrl?: string | null
@@ -1517,9 +1691,7 @@ export async function renderPosterCanvas(
   const ctx = canvas.getContext("2d");
   if (!ctx) return backgroundImageUrl || "";
 
-  const palette = plan.fields.palette;
-  let drewBg = false;
-
+  let loadedImg: HTMLImageElement | null = null;
   if (backgroundImageUrl) {
     try {
       const img = new Image();
@@ -1529,30 +1701,16 @@ export async function renderPosterCanvas(
         img.onerror = () => reject(new Error("poster background load failed"));
         img.src = backgroundImageUrl;
       });
-      drawCoverBackgroundImage(ctx, img, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT);
-      drewBg = true;
+      loadedImg = img;
     } catch {
-      drewBg = false;
+      loadedImg = null;
     }
   }
 
-  if (!drewBg) {
-    drawBuiltInBackground(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, palette);
-  }
-
-  if (plan.fields.isStructuredAcademy) {
-    renderStructuredAcademyPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields);
-  } else {
-    renderGenericEventPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.lines, palette);
-  }
-
+  renderProfessionalPosterToContext(ctx, plan, loadedImg);
   return canvas.toDataURL("image/png");
 }
 
-/**
- * Backwards-compatible wrapper used by imageRequestClient.ts and App.tsx.
- * Accepts either a full PosterTextPlan or legacy string[] lines.
- */
 export async function applyPosterTextOverlay(
   imageUrl: string,
   linesOrPlan: string[] | PosterTextPlan

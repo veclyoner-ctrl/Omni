@@ -1,9 +1,77 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  extractPosterDetails,
   extractPosterTextPlan,
   POSTER_BACKGROUND_MARKER,
+  POSTER_CANVAS_HEIGHT,
+  POSTER_CANVAS_WIDTH,
+  renderProfessionalPosterToContext,
 } from "./posterTextOverlay.ts";
+
+interface DrawCall {
+  text: string;
+  x: number;
+  y: number;
+  font: string;
+}
+
+function createMockCanvasContext(): {
+  ctx: CanvasRenderingContext2D;
+  textCalls: DrawCall[];
+} {
+  const textCalls: DrawCall[] = [];
+  let currentFont = '400 16px "Inter", sans-serif';
+  const noop = () => {};
+  const gradStub = { addColorStop: noop };
+
+  const ctx = {
+    get font() {
+      return currentFont;
+    },
+    set font(v: string) {
+      currentFont = v;
+    },
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    lineCap: "butt",
+    lineJoin: "miter",
+    globalAlpha: 1,
+    shadowColor: "",
+    shadowBlur: 0,
+    shadowOffsetY: 0,
+    textAlign: "left",
+    textBaseline: "alphabetic",
+    save: noop,
+    restore: noop,
+    translate: noop,
+    rotate: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    bezierCurveTo: noop,
+    arc: noop,
+    fill: noop,
+    stroke: noop,
+    fillRect: noop,
+    drawImage: noop,
+    createLinearGradient: () => gradStub,
+    createRadialGradient: () => gradStub,
+    measureText: (text: string) => {
+      const m = currentFont.match(/(\d+(?:\.\d+)?)px/);
+      const px = m ? Number(m[1]) : 16;
+      return { width: text.length * px * 0.54 };
+    },
+    fillText: (text: string, x: number, y: number) => {
+      textCalls.push({ text, x, y, font: currentFont });
+    },
+  } as unknown as CanvasRenderingContext2D;
+
+  return { ctx, textCalls };
+}
 
 describe("extractPosterTextPlan", () => {
   it("keeps every exact letter of long FAIR 2027 poster text", () => {
@@ -80,6 +148,151 @@ describe("extractPosterTextPlan", () => {
     assert.doesNotMatch(plan.backgroundPrompt, /Mehrabad/);
     assert.doesNotMatch(plan.backgroundPrompt, /Sadiqabad/);
     assert.doesNotMatch(plan.backgroundPrompt, /02 MONTHS/);
+  });
+
+  it("regression: extracts and renders EVERY exact line of the unlabelled multiline live-test prompt", () => {
+    const exactPrompt = [
+      "Create a professional poster image with exactly this text:",
+      "THE INSPIRE BUSINESS & ACADEMY",
+      "Learn Today, Design Tomorrow, Be Professional",
+      "GRAPHIC DESIGNING",
+      "COMPLETE COURSE",
+      "Learn Creative Skills for Better Future",
+      "Learn from Basic to Advanced",
+      "Work on Real Projects",
+      "100% Practical Training",
+      "Certificate Provided",
+      "TOOLS YOU WILL LEARN: Adobe Photoshop, Illustrator (Ai), Gemini",
+      "DURATION: 02 MONTHS",
+      "Join Now",
+      "CONTACT: 03093534289",
+      "ADDRESS: Near NGS School, Mehrabad, Sadiqabad",
+      "Colors navy, yellow, red, white with Ps paint splash.",
+    ].join("\n");
+
+    const plan = extractPosterDetails(exactPrompt);
+    assert.ok(plan, "Exact live-test prompt must produce a PosterTextPlan");
+    assert.equal(plan.fields.isStructuredAcademy, true);
+    assert.equal(plan.fields.hasPsSplash, true);
+
+    assert.equal(plan.fields.brand, "THE INSPIRE BUSINESS & ACADEMY");
+    assert.equal(plan.fields.tagline, "Learn Today, Design Tomorrow, Be Professional");
+    assert.equal(plan.fields.headline, "GRAPHIC DESIGNING");
+    assert.equal(plan.fields.ribbon, "COMPLETE COURSE");
+    assert.equal(plan.fields.subtitle, "Learn Creative Skills for Better Future");
+    assert.deepEqual(plan.fields.checklist, [
+      "Learn from Basic to Advanced",
+      "Work on Real Projects",
+      "100% Practical Training",
+      "Certificate Provided",
+    ]);
+    assert.deepEqual(plan.fields.tools, [
+      "Adobe Photoshop",
+      "Illustrator (Ai)",
+      "Gemini",
+    ]);
+    assert.equal(plan.fields.duration, "02 MONTHS");
+    assert.doesNotMatch(plan.fields.duration ?? "", /Join Now/i);
+    assert.equal(plan.fields.cta, "Join Now");
+    assert.equal(plan.fields.contact, "03093534289");
+    assert.equal(plan.fields.address, "Near NGS School, Mehrabad, Sadiqabad");
+    assert.doesNotMatch(plan.fields.address ?? "", /Colors|splash/i);
+
+    // Ensure instruction/style lines never leak into poster lines and Join Now appears once
+    assert.equal(plan.lines.filter((l) => l === "Join Now").length, 1);
+    for (const line of plan.lines) {
+      assert.doesNotMatch(line, /Create a professional poster/i);
+      assert.doesNotMatch(line, /Colors navy/i);
+      assert.doesNotMatch(line, /paint splash/i);
+    }
+
+    // Background prompt sent to Gemini must be text-free and contain NO user text
+    assert.match(plan.backgroundPrompt, new RegExp(POSTER_BACKGROUND_MARKER));
+    assert.doesNotMatch(plan.backgroundPrompt, /THE INSPIRE BUSINESS & ACADEMY/);
+    assert.doesNotMatch(plan.backgroundPrompt, /GRAPHIC DESIGNING/);
+    assert.doesNotMatch(plan.backgroundPrompt, /COMPLETE COURSE/);
+    assert.doesNotMatch(plan.backgroundPrompt, /Learn from Basic to Advanced/);
+    assert.doesNotMatch(plan.backgroundPrompt, /03093534289/);
+    assert.doesNotMatch(plan.backgroundPrompt, /Mehrabad/);
+    assert.doesNotMatch(plan.backgroundPrompt, /02 MONTHS/);
+
+    // Verify full 1080x1350 canvas render draw calls
+    const { ctx, textCalls } = createMockCanvasContext();
+    renderProfessionalPosterToContext(ctx, plan, null);
+
+    const texts = textCalls.map((c) => c.text);
+    const joined = texts.join(" | ");
+
+    // Top-half sections must actually be drawn in upper half (no empty top half)
+    const brandCall = textCalls.find((c) => c.text.includes("THE INSPIRE BUSINESS & ACADEMY"));
+    const taglineCall = textCalls.find((c) => c.text.includes("Learn Today, Design Tomorrow, Be Professional"));
+    const graphicCall = textCalls.find((c) => c.text === "GRAPHIC");
+    const designingCall = textCalls.find((c) => c.text === "DESIGNING");
+    const ribbonCall = textCalls.find((c) => c.text === "COMPLETE COURSE");
+    const subCall = textCalls.find((c) => c.text.includes("Learn Creative Skills"));
+
+    assert.ok(brandCall, "Brand must be drawn");
+    assert.ok(taglineCall, "Tagline must be drawn");
+    assert.ok(graphicCall, "GRAPHIC must be drawn");
+    assert.ok(designingCall, "DESIGNING must be drawn");
+    assert.ok(ribbonCall, "COMPLETE COURSE ribbon must be drawn");
+    assert.ok(subCall, "Subtitle must be drawn");
+
+    assert.ok(brandCall.y < POSTER_CANVAS_HEIGHT / 2, `Brand y=${brandCall.y} must be in top half`);
+    assert.ok(taglineCall.y < POSTER_CANVAS_HEIGHT / 2, `Tagline y=${taglineCall.y} must be in top half`);
+    assert.ok(graphicCall.y < POSTER_CANVAS_HEIGHT / 2, `GRAPHIC y=${graphicCall.y} must be in top half`);
+    assert.ok(designingCall.y < POSTER_CANVAS_HEIGHT / 2, `DESIGNING y=${designingCall.y} must be in top half`);
+    assert.ok(ribbonCall.y < POSTER_CANVAS_HEIGHT / 2, `Ribbon y=${ribbonCall.y} must be in top half`);
+    assert.ok(brandCall.y < taglineCall.y && taglineCall.y < graphicCall.y && graphicCall.y < designingCall.y && designingCall.y < ribbonCall.y);
+
+    // Checklist items all drawn in order
+    const checkCalls = [
+      "Learn from Basic to Advanced",
+      "Work on Real Projects",
+      "100% Practical Training",
+      "Certificate Provided",
+    ].map((item) => {
+      const hit = textCalls.find((c) => c.text === item);
+      assert.ok(hit, `Checklist item "${item}" must be drawn`);
+      return hit;
+    });
+    for (let i = 1; i < checkCalls.length; i++) {
+      assert.ok(checkCalls[i].y > checkCalls[i - 1].y, "Checklist items must descend top-to-bottom");
+    }
+
+    // Tools chips drawn
+    assert.ok(texts.includes("TOOLS YOU WILL LEARN"), "Tools heading must be drawn");
+    assert.ok(texts.includes("Ps"), "Ps badge must be drawn");
+    assert.ok(texts.includes("Ai"), "Ai badge must be drawn");
+    assert.match(joined, /Adobe/i);
+    assert.match(joined, /Photoshop/i);
+    assert.match(joined, /Illustrator/i);
+    assert.match(joined, /Gemini/i);
+
+    // Duration must NOT include Join Now; Join Now drawn exactly once
+    const durationCall = textCalls.find((c) => c.text.includes("02 MONTHS"));
+    assert.ok(durationCall, "02 MONTHS must be drawn");
+    assert.doesNotMatch(durationCall.text, /Join Now/i);
+    assert.equal(textCalls.filter((c) => c.text === "Join Now").length, 1, "Join Now must be drawn exactly once");
+
+    // Footer contact & address clean without Colors instruction
+    assert.ok(texts.includes("CONTACT:"), "CONTACT: label must be drawn");
+    assert.ok(texts.includes("03093534289"), "Phone number must be drawn");
+    assert.ok(texts.includes("ADDRESS:"), "ADDRESS: label must be drawn");
+    const addrText = textCalls
+      .filter((c) => c.y > POSTER_CANVAS_HEIGHT - 148 && c.text !== "ADDRESS:" && c.text !== "CONTACT:" && c.text !== "03093534289")
+      .map((c) => c.text)
+      .join(" ");
+    assert.equal(addrText, "Near NGS School, Mehrabad, Sadiqabad");
+    assert.doesNotMatch(joined, /Colors/i);
+    assert.doesNotMatch(joined, /paint splash/i);
+    assert.doesNotMatch(joined, /Create a professional/i);
+
+    // All drawn text stays inside canvas bounds
+    for (const c of textCalls) {
+      assert.ok(c.y >= 0 && c.y <= POSTER_CANVAS_HEIGHT, `y out of bounds: ${c.text} @ ${c.y}`);
+      assert.ok(c.x >= 0 && c.x <= POSTER_CANVAS_WIDTH, `x out of bounds: ${c.text} @ ${c.x}`);
+    }
   });
 
   it("extracts phone numbers from natural text even without a CONTACT label", () => {
