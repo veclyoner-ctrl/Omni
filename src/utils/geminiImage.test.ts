@@ -57,8 +57,8 @@ describe("Gemini image Interactions API", () => {
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.dataUrl, "data:image/png;base64,aGVsbG8=");
-    assert.equal(result.model, "gemini-3.1-flash-lite-image");
-    assert.equal(captured.requestBody?.model, "gemini-3.1-flash-lite-image");
+    assert.equal(result.model, "gemini-nano-banana-3");
+    assert.equal(captured.requestBody?.model, "gemini-nano-banana-3");
     assert.equal(captured.requestBody?.store, false);
     assert.deepEqual(captured.requestBody?.response_format, {
       type: "image",
@@ -111,7 +111,7 @@ describe("Gemini image Interactions API", () => {
     if (!result.ok) return;
     assert.equal(result.model, "gemini-3-pro-image");
     assert.deepEqual(models, [
-      "gemini-3.1-flash-lite-image",
+      "gemini-nano-banana-3",
       "gemini-nano-banana-3",
       "gemini-3-pro-image",
     ]);

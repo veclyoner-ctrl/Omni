@@ -33,7 +33,7 @@ const WILD_FLORA_RE =
   /\b(trees?|forest|darakht|drakht|darakhton|drakhton|ped|podhe|jungle|pine|pines|cedar|cedars|alpine)\b|درخت|جنگل/i;
 
 export const PHOTOREALISTIC_BAN_CLAUSE =
-  "Clean image with absolutely no watermark, no logo, no branding, no signature, no badge or overlay text (unless the user explicitly asks for visible text/logo). Follow the user's prompt exactly, including its colors and style; do not force dark or golden colors into the image. Strictly no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo.";
+  "Award-winning professional image, best-in-class composition, lighting, color and detail. TEXT OVERLAY EXACT: render only the exact words the user asked for, letter-for-letter, in the exact language/script asked (English=English, Roman Urdu=Roman Latin letters, Urdu=Urdu script); never invent, translate, add or misspell text; absolutely no Chinese/CJK characters, no gibberish, no fake letters. Clean image with absolutely no watermark, no logo, no branding, no signature, no badge or overlay text (unless the user explicitly asks for visible text/logo). Follow the user's prompt exactly, including its colors and style; do not force dark or golden colors into the image. Strictly no cartoon, no illustration, no vector art, no anime, no CGI render, no 3D digital render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark, no logo.";
 
 export function hasExplicitNonPhotoStyle(prompt: string): boolean {
   const clean = (prompt || "").trim();

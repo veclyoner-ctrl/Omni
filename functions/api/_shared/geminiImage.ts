@@ -4,8 +4,8 @@ import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher
 // Note: "gemini-3.1-flash-lite-image" is the default general generation/editing model;
 // "gemini-nano-banana-3" and "gemini-3-pro-image" serve as supported high-quality fallbacks.
 export const PUBLIC_IMAGE_MODELS = [
-  "gemini-3.1-flash-lite-image",
   "gemini-nano-banana-3",
+  "gemini-3.1-flash-lite-image",
   "gemini-3-pro-image",
 ] as const;
 

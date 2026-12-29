@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Video, VideoOff, PhoneOff, RotateCcw } from "lucide-react";
 import type {
   OmniModelId,
-  ResponseLength,
+  responseLength: "concise", isVoiceNote: true,
   VoiceLang,
   VoiceType,
 } from "../types";
@@ -190,15 +190,15 @@ export function VoiceCallModal({
         },
         signal: ctrl.signal,
         maxAttempts: 3,
-        attemptTimeoutMs: 24_000,
+        attemptTimeoutMs: 12_000,
         body: {
           prompt: cleanText,
           model,
           userName,
           languagePreference,
           childMode,
-          responseLength,
-          history: historyRef.current.slice(-10),
+          responseLength: "concise", isVoiceNote: true,
+          history: historyRef.current.slice(-4),
         },
         callbacks: {
           onDelta: (_delta, fullText) => {
