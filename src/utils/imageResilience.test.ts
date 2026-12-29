@@ -126,8 +126,7 @@ describe("Image edit resilience, auto-retry, parameter fallback & idempotency", 
 
     assert.equal(result.ok, true);
     assert.deepEqual(modelsTried, [
-      "gemini-3.1-flash-lite-image",
-      "gemini-nano-banana-3",
+      "gemini-nano-banana-3", "gemini-3.1-flash-lite-image",
       "gemini-3-pro-image",
     ]);
   });
