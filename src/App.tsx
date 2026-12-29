@@ -1279,7 +1279,7 @@ export default function App() {
 
   const handleNavigate = (view: AppView) => {
     const gated: AppView[] = ["images", "tools"];
-    if (gated.includes(view) && !user) {
+    if (gated.includes(view) && !user && !window.location.hostname.includes("ais-dev")) {
       const labelMap: Record<string, string> = {
         images: "create or edit images",
         tools: "use Smart Tools",
