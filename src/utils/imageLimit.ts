@@ -735,7 +735,7 @@ export function isSpecificNatureScenePrompt(text: string): boolean {
  * WITHOUT providing any subject, topic, purpose, text, brand/name, or style details.
  * Must NEVER catch specific prompts, explain/how-to questions, or photo edits.
  */
-export function isUnderspecifiedVisualRequest(text: string, hasImageAttachment = false): boolean {
+export function isVagueBusinessCreationRequest(text: string): boolean { const tokens = normalizeMediaText(text || "").split(/\s+/).filter(Boolean); const biz = new Set(["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery", "shop", "store", "salon", "gym", "clinic", "school", "academy", "business"]); const verb = new Set(["banwana", "banvana", "banana", "banani", "bana", "banao", "banado", "chahiye", "chahie", "chaiye", "make", "create", "design", "need", "want"]); const filler = new Set(["mujhe", "mujha", "mujhko", "hamen", "hamein", "humein", "aik", "ek", "one", "something", "it", "ka", "ke", "ki", "liya", "liye", "lia", "waste", "wasty", "ha", "hai", "he", "please", "i", "for", "my", "a", "an", "the", "kuch"]); return tokens.some((t) => biz.has(t)) && tokens.some((t) => verb.has(t)) && tokens.every((t) => biz.has(t) || verb.has(t) || filler.has(t)); } export function isUnderspecifiedVisualRequest(text: string, hasImageAttachment = false): boolean {
   if (hasImageAttachment) return false;
   const trimmed = (text || "").trim();
   if (!trimmed) return false;
@@ -754,12 +754,12 @@ export function isUnderspecifiedVisualRequest(text: string, hasImageAttachment =
 
   // Also catch ultra-vague "draw something" / "make something" when clearly image-less-noun
   if (!kind) {
-    return n === "draw something" || n === "draw an image" || n === "draw image";
+    return n === "draw something" || n === "draw an image" || n === "draw image" || isVagueBusinessCreationRequest(trimmed);
   }
 
   // Require either a creation/need verb OR a bare 1-2 word artifact mention like "poster" / "logo please"
   const tokens = n.split(/\s+/).filter(Boolean);
-  const hasVerb = hasVisualCreationOrNeedVerb(trimmed, n);
+  const hasVerb = hasVisualCreationOrNeedVerb(trimmed, n) || /\b(banwana|banvana|banwani|karwana|karwani)\b/.test(n);
   const nonFillerTokens = tokens.filter((t) => !VISUAL_CLARIFY_FILLER_TOKENS.has(t));
 
   if (!hasVerb && nonFillerTokens.length === 0 && tokens.length <= 3) {
@@ -769,10 +769,22 @@ export function isUnderspecifiedVisualRequest(text: string, hasImageAttachment =
     return false;
   }
 
-  return nonFillerTokens.length === 0;
+  return nonFillerTokens.length === 0 || nonFillerTokens.every((t) => ["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery", "shop", "store", "salon", "gym", "clinic", "school", "academy", "business"].includes(t));ength === 0;
 }
 
-export function buildUnderspecifiedVisualReply(text: string): string {
+export function buildUnderspecifiedVisualReply(text: string): string { const earlyKind = detectVisualArtifactKind(text || ""); if (isVagueBusinessCreationRequest(text || "") || earlyKind === "poster" || earlyKind === "banner" || earlyKind === "flyer" || earlyKind === "logo") { return `Bilkul! Poster banane se pehle kuch sawal hain — professional design ke liye category aur details select kar dein:
+
+1. **Category:** Poster, Banner, Logo, Menu, Thumbnail, Image ya Video — konsi chahiye?
+2. **Business / restaurant ka naam** exact spelling ke sath kya hai?
+3. **Offer / items / prices** kya show karne hain? (agar koi nahi to likhein: koi offer nahi)
+4. **Exact text** jo design par likhna hai — headline, tagline, address, phone / WhatsApp, social handle.
+5. **Professional theme:** colors, style aur font mood? (masalan dark red + gold premium, clean white + green, bold fast-food style)
+6. **Ratio / size:** Poster 3:4 ya 4:5, Banner 16:9, Logo 1:1, Story/Reel/Video 9:16 — ya likhein: auto ratio.
+7. **Reference** photo ya purana logo hai to attach kar dein, warna likhein: no reference.
+
+Rules bundle (sab select): professional theme, correct ratio, **no watermark**, sirf exact text, koi extra / ghalat spelling nahi, clean layout.
+
+Ek hi message mein jawab bhej dein, masalan: Category: Poster, Naam: Pizza Burger Center, Offer: Large Pizza Rs. 999, Text: Fresh & Hot, Theme: dark red gold premium, Ratio: 3:4, Address: Main Road, Phone: 03xx-xxxxxxx. Details milte hi main master prompt bana kar design generate kar dunga — error nahi ayega.`; }
   const kind = detectVisualArtifactKind(text) || "design";
   const lang = detectSimpleLang(text);
 
@@ -881,8 +893,8 @@ export function resolveVisualFollowUpPrompt(
       break;
     }
   }
-  const kind = detectVisualArtifactKind(priorUserText) || detectVisualArtifactKind(lastAssistantText) || "poster";
-  return `${kind}: ${trimmed}. Professional design. Render ONLY the exact company name, headline, address/location and contact/order text the user provided, spelled letter-for-letter correctly in clean professional typography. Do not invent, add, distort or misspell any words; absolutely no gibberish, placeholder, lorem ipsum, watermark or extra text. If a detail was not provided, leave it out instead of inventing it.`;
+  const categoryMatch = n.match(/\b(poster|banner|logo|flyer|thumbnail|wallpaper|menu|video|reel|image)\b/); const kind = (categoryMatch ? categoryMatch[1] : null) || detectVisualArtifactKind(trimmed) || detectVisualArtifactKind(priorUserText) || "poster"; const ratio = /\b(21|16|9|4|3|5|2|1)\s*[:x]\s*(9|16|4|3|5|2|1)\b/.test(trimmed) ? "" : kind === "banner" || kind === "thumbnail" ? "16:9" : kind === "logo" ? "1:1" : kind === "video" || kind === "reel" ? "9:16" : "3:4";tantText) || "poster";
+  return `${kind === "video" || kind === "reel" ? "video banao" : kind}: ${trimmed}. Master prompt rules bundle (all selected): professional theme, clean premium layout, correct ratio ${ratio || "as specified by user"}, no watermark, high resolution, safe margins, readable typography, exact text only with no extra or misspelled words. Professional design. Render ONLY the exact company name, headline, address/location and contact/order text the user provided, spelled letter-for-letter correctly in clean professional typography. Do not invent, add, distort or misspell any words; absolutely no gibberish, placeholder, lorem ipsum, watermark or extra text. If a detail was not provided, leave it out instead of inventing it.`;
 }
 
 export function isVagueImageRequest(text: string): boolean {
