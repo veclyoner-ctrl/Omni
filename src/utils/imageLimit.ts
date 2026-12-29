@@ -173,23 +173,23 @@ export function isMediaNegationOrExplainOnly(text: string): boolean {
     /\b(do\s+not|don'?t|dont|never|without)\s+(make|making|generate|generating|create|creating|draw|drawing|design|designing|edit|editing|render|rendering|produce)\b/i.test(
       n
     ) ||
-    /\b(no|without)\s+(image|images|poster|posters|photo|photos|picture|pictures|banner|logo|thumbnail|video|videos|reel|clip)\b/i.test(
+    /\b(no|without)\s+(image|images|poster|posters|photo|photos|picture|pictures|banner|thumbnail|video|videos|reel|clip)\b/i.test(
       n
     ) ||
-    /\b(text[\s-]only|only\s+text|just\s+(?:text|explain|answer)|in\s+text)\b/i.test(n)
+    /\b((?<!exact[\s-])text[\s-]only|only\s+text|just\s+(?:text|explain|answer)|in\s+text)\b/i.test(n)
   ) {
     return true;
   }
 
   // Explicit Roman Urdu negation of making/generating media
   if (
-    /\b(image|images|tasveer|tasweer|photo|pic|picture|poster|banner|logo|thumbnail|video|reel|clip)\s+(nahi|nahin|nhi|na|mat)\s*(banao|bnao|bana|banani|banana|bna|generate|create|edit|karo|krna|karna)?\b/i.test(
+    /\b(image|images|tasveer|tasweer|photo|pic|picture|poster|banner|thumbnail|video|reel|clip)\s+(nahi|nahin|nhi|na|mat)\s*(banao|bnao|bana|banani|banana|bna|generate|create|edit|karo|krna|karna)?\b/i.test(
       n
     ) ||
     /\b(nahi|nahin|nhi|mat)\s+(banao|bnao|bana\s*do|bana\s*de|generate\s*karo|create\s*karo|edit\s*karo)\b/i.test(
       n
     ) ||
-    /\b(sirf|just|only)\s+(samjhao|samjha\s*do|batao|bata\s*do|likho|explain|text|guide|steps|describe)\b/i.test(
+    /\b(sirf|just|only)\s+(samjhao|samjha\s*do|batao|bata\s*do|likho|explain|guide|steps|describe)\b/i.test(
       n
     )
   ) {
@@ -798,7 +798,7 @@ export function buildUnderspecifiedVisualReply(text: string): string {
     );
   }
 
-  if ((kind === "poster" || kind === "banner" || kind === "flyer") && lang !== "urdu") {     return (       `Bilkul! Poster banane se pehle kuch sawal — main abhi poster generate nahi kar raha. Pehle aap ye details dein, phir main professional poster banaunga:
+  if (kind === "poster" || kind === "banner" || kind === "flyer") {     return (       `Bilkul! Poster banane se pehle kuch sawal — main abhi poster generate nahi kar raha. Pehle aap ye details dein, phir main professional poster banaunga:
 
 ` +       `1. **Company / business ka naam** kya hai? (exact spelling likhein)
 ` +       `2. **Design / theme** kaisa ho aur colors kya hon? (maslan dark red)
@@ -849,8 +849,8 @@ export function resolveVisualFollowUpPrompt(
 ): string | null {
   const trimmed = (currentText || "").trim();
   if (!trimmed || !Array.isArray(history) || history.length === 0) return null;
-  if (isMediaNegationOrExplainOnly(trimmed) || hasTextMathCodeOrChallengeSignal(trimmed)) return null;
-  if (isImageCreateIntent(trimmed) || isUnderspecifiedVisualRequest(trimmed)) return null;
+  if (isMediaNegationOrExplainOnly(trimmed) || (hasTextMathCodeOrChallengeSignal(trimmed) && !/poster|exact text|address|contact|order|company|business/i.test(trimmed))) return null;
+  if (isUnderspecifiedVisualRequest(trimmed) && !/\b(poster|image|tasveer|banner|thumbnail)\b/i.test(trimmed)) return null;
 
   // Locate the latest assistant message and optional preceding user message
   let lastAssistantIdx = -1;
@@ -898,6 +898,7 @@ export function isVagueImageRequest(text: string): boolean {
 export function isImageCreateIntent(text: string): boolean {
   const trimmed = (text || "").trim();
   if (!trimmed) return false;
+  if (/\b(poster|image|tasveer|banner|thumbnail)\b[^.!?\n]{0,40}\b(generate\s*(karo|karke|kar\s*do|kar\s*dein)|banao|bana\s*do)\b/i.test(trimmed) && !/\b(do not|don't|never|mat|nahi|nahin|nhi)\s+(?:\w+\s+){0,2}(generate|banao|bana)\b/i.test(trimmed)) return true;
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
   if (isUnderspecifiedVisualRequest(trimmed)) return false;
   if (isSpecificNatureScenePrompt(trimmed)) return true;

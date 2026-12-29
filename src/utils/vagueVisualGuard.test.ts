@@ -203,6 +203,13 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.equal(isUnderspecifiedVisualRequest(resolvedDesign || ""), false);
     assert.equal(isImageCreateIntent(resolvedDesign || ""), true);
 
+    const exactDetails = "Restaurant hai. Company/business name: Taste Town Restaurant. Design/theme: dark red and gold professional food poster, portrait size. Font: bold modern. Poster par sirf ye exact text likhna hai, koi extra text nahi, koi watermark ya logo nahi:\nTASTE TOWN RESTAURANT\nGRAND OPENING\nPizza Rs. 999\nBurger Rs. 499\nMain Road, Lahore\nOrder: 0300-1234567\nAb poster generate karo.";
+    const exactResolved = resolveVisualFollowUpPrompt(exactDetails, history);
+    assert.ok(exactResolved?.startsWith("poster:"), "exact poster details must resolve to an image prompt, not a text/maps reply");
+    assert.equal(isImageCreateIntent(exactDetails), true);
+    assert.equal(isImageCreateIntent(exactResolved || ""), true);
+    assert.equal(detectOmniIntent(exactResolved || exactDetails).kind, "image");
+    assert.equal(isImageCreateIntent("Poster ki image nazar nahi aayi, sirf text aya hai. Actual poster image generate karke bhejo, sirf wahi exact text jo maine diya tha, koi extra text nahi, koi watermark nahi."), true);
     // Switching topic to an unrelated question must stay chat
     assert.equal(resolveVisualFollowUpPrompt("What is the capital of Japan?", history), null);
     assert.equal(resolveVisualFollowUpPrompt("How to make a thumbnail?", history), null);
