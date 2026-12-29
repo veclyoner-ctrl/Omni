@@ -44,10 +44,14 @@ const LOGO_REQUEST_RE = /\b(logo|emblem|brand\s+mark|monogram)\b|لوگو/i;
 const EXPLICIT_LIGHTING_OR_MOOD_RE =
   /\b(night|raat|dark|andhera|neon|sunset|shaam|evening|dusk|sunrise|dawn|subah|morning|candle|glow|moody|noir|studio|indoor|pastel|bright|white\s+background|black\s+background|golden\s+hour)\b|رات|شام|صبح|اندھیرا/i;
 
-const EXCLUDED_WATER_RE = /\b(no|without|bina|baghair)\s+(?:any\s+)?(water|pani|paani|lake|jheel|river|darya|stream|waterfall|nehar|chashma)\b/i;
-const EXCLUDED_SNOW_RE = /\b(no|without|bina|baghair)\s+(?:any\s+)?(snow|barf|ice|glacier)\b/i;
-const EXCLUDED_TREES_RE = /\b(no|without|bina|baghair)\s+(?:any\s+)?(trees?|darakht|forest|park|garden|green|hariyali|greenery|flowers?)\b/i;
-const EXCLUDED_MOUNTAIN_RE = /\b(no|without|bina|baghair)\s+(?:any\s+)?(mountain|mountains|pahad|pahar|hills?)\b/i;
+const EXCLUDED_WATER_RE =
+  /\b(?:no|without|bina|baghair)\s+(?:any\s+)?(?:water|pani|paani|lake|jheel|river|darya|stream|waterfall|nehar|chashma)\b|\bkoi\s+(?:water|pani|paani|lake|jheel|river|darya|stream|waterfall|nehar|chashma)\s+(?:nahi|nhi|nahin)\b/i;
+const EXCLUDED_SNOW_RE =
+  /\b(?:no|without|bina|baghair)\s+(?:any\s+)?(?:snow|barf|ice|glacier)\b|\bkoi\s+(?:snow|barf|ice|glacier)\s+(?:nahi|nhi|nahin)\b/i;
+const EXCLUDED_TREES_RE =
+  /\b(?:no|without|bina|baghair)\s+(?:any\s+)?(?:trees?|darakht|forest|park|garden|green|hariyali|greenery|flowers?)\b|\bkoi\s+(?:trees?|darakht|forest|park|garden|green|hariyali|greenery|flowers?)\s+(?:nahi|nhi|nahin)\b/i;
+const EXCLUDED_MOUNTAIN_RE =
+  /\b(?:no|without|bina|baghair)\s+(?:any\s+)?(?:mountain|mountains|pahad|pahar|hills?|valley|wadi|scenery|manzar)\b|\bkoi\s+(?:mountain|mountains|pahad|pahar|hills?|valley|wadi|scenery|manzar)\s+(?:nahi|nhi|nahin)\b/i;
 
 const STRICT_EXCLUSION_CUE_RE =
   /\b(no\s+\w+|without\s+\w+|bina\s+\w+|baghair\s+\w+|sirf\s+\w+|only\s+\w+|exclude\s+\w+|don['’]?t\s+(?:add|include|show|use))\b|بغیر|نہیں|صرف/i;
@@ -135,14 +139,23 @@ export function buildEnrichedImagePrompt(
   const explicitMood = EXPLICIT_LIGHTING_OR_MOOD_RE.test(clean);
   const hasExclusions = hasExplicitExclusionDirective(clean);
 
-  const literalDirective =
-    "Follow the user's exact command literally and completely: preserve exact subject, objects, people, names, numbers, dates, prices, colors, style, mood, layout, language/script, and every inclusion and exclusion (such as 'no text', 'bina logo', or 'sirf ...'). Do not add unrequested scenery, brands, restaurants, academies, people, objects, or invented text.";
+  const noMountainsRequested = EXCLUDED_MOUNTAIN_RE.test(clean);
+  const hasWhiteOrLightBg =
+    /\b(white\s+background|plain\s+white|safed\s+background|light\s+background|cream\s+background)\b/i.test(
+      clean,
+    );
+
+  const literalDirective = noMountainsRequested
+    ? "Follow the user's exact command literally and completely: preserve exact subject, objects, colors, layout, and every inclusion and exclusion. Do not add unrequested backgrounds, brands, restaurants, academies, people, objects, or invented text."
+    : "Follow the user's exact command literally and completely: preserve exact subject, objects, people, names, numbers, dates, prices, colors, style, mood, layout, language/script, and every inclusion and exclusion (such as 'no text', 'bina logo', or 'sirf ...'). Do not add unrequested scenery, brands, restaurants, academies, people, objects, or invented text.";
 
   const exclusionClauses: string[] = [];
   if (noTextRequested) {
     exclusionClauses.push(
       posterBackgroundOnly
-        ? "BACKGROUND ONLY: absolutely no text, no letters, no words, no numbers, no typography, no signage, no watermark; leave the lower half clean and uncluttered for exact typography overlaid afterwards."
+        ? hasWhiteOrLightBg
+          ? "BACKGROUND ONLY: absolutely no text, no letters, no words, no numbers, no typography, no signage, no watermark; keep the requested plain white background clean."
+          : "BACKGROUND ONLY: absolutely no text, no letters, no words, no numbers, no typography, no signage, no watermark; leave clean uncluttered space for exact typography overlaid afterwards."
         : "STRICT NO-TEXT RULE: render zero text, zero letters, zero words, zero numbers, zero captions, zero typography anywhere in the image.",
     );
   }
@@ -160,8 +173,10 @@ export function buildEnrichedImagePrompt(
 
   const nonPhotoRequested = hasExplicitNonPhotoStyle(clean);
   const poster = options.isPoster ?? isPosterRequest(clean);
-  const natureParkScene = !nonPhotoRequested && !hasExclusions && isNatureParkPosterScene(clean);
-  const wildNature = !nonPhotoRequested && !hasExclusions && isWildNatureScene(clean);
+  const natureParkScene =
+    !nonPhotoRequested && !hasExclusions && !noMountainsRequested && isNatureParkPosterScene(clean);
+  const wildNature =
+    !nonPhotoRequested && !hasExclusions && !noMountainsRequested && isWildNatureScene(clean);
   const ratio = (options.aspectRatio || "1:1").trim();
 
   if (options.isEdit) {

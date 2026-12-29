@@ -16,6 +16,7 @@ import {
   isUnderspecifiedVisualRequest,
 } from "../../../src/utils/imageLimit.ts";
 import { buildEnrichedImagePrompt } from "../../../src/utils/imagePromptEnricher.ts";
+import { translateRomanUrduVisualCommand } from "../../../src/utils/romanUrduVisualTranslator.ts";
 import {
   matchScenicFallbackUrl,
   resolvePosterDimensions,
@@ -371,6 +372,11 @@ export async function executeOmniImageRequest(
       let rawPromptForModel = cleanPrompt;
       if (isPosterMode && posterPlan && !cleanPrompt.includes(POSTER_BACKGROUND_MARKER)) {
         rawPromptForModel = posterPlan.backgroundPrompt;
+      } else if (!isEdit) {
+        const translated = translateRomanUrduVisualCommand(cleanPrompt);
+        if (translated.hasRomanUrdu && translated.englishVisualPrompt) {
+          rawPromptForModel = translated.englishVisualPrompt;
+        }
       } else if (editMode === "background") {
         rawPromptForModel = `Keep the person/subject exact identity, face, hair, and pose intact with natural lighting and clean edges, and replace the background with: ${cleanPrompt}`;
       } else if (editMode === "outfit") {

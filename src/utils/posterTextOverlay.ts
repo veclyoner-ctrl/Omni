@@ -7,6 +7,10 @@ import {
   hasNoLogoDirective,
   hasNoTextDirective,
 } from "./imagePromptEnricher.ts";
+import {
+  translateRomanUrduVisualCommand,
+  type PosterTextPosition,
+} from "./romanUrduVisualTranslator.ts";
 
 export const POSTER_BACKGROUND_MARKER = "POSTER_BACKGROUND_ONLY_NO_TEXT";
 
@@ -46,6 +50,11 @@ export interface PosterFields {
   hasPsSplash: boolean;
   isFastFood: boolean;
   isStructuredAcademy: boolean;
+  backgroundColor?: string | null;
+  isLightBackground?: boolean;
+  textPosition?: PosterTextPosition | null;
+  exclusions?: string[];
+  translatedVisualPrompt?: string;
 }
 
 export interface PosterTextPlan {
@@ -96,6 +105,18 @@ const FAST_FOOD_PALETTE: PosterPalette = {
   cyan: "#FB923C",
   white: "#FFFFFF",
   muted: "#FEF3C7",
+};
+
+const LIGHT_WHITE_PALETTE: PosterPalette = {
+  bgDeep: "#FFFFFF",
+  bgMid: "#FFFFFF",
+  bgAccent: "#F8FAFC",
+  cardBg: "rgba(255, 255, 255, 0.94)",
+  yellow: "#111827",
+  red: "#DC2626",
+  cyan: "#1F2937",
+  white: "#111827",
+  muted: "#374151",
 };
 
 const FAST_FOOD_RE =
@@ -175,6 +196,14 @@ function resolvePalette(raw: string): PosterPalette {
       white: "#FFFFFF",
       muted: "#EDE9FE",
     };
+  }
+  if (
+    /\b(safed|sufaid|chitta|plain\s+white|white\s+background|cream\s+background|ivory\s+background|light\s+background)\b|سفید/i.test(
+      raw
+    ) &&
+    !/\b(navy|dark\s+background|black\s+background|kala\s+background)\b/i.test(lower)
+  ) {
+    return { ...LIGHT_WHITE_PALETTE };
   }
   if (FAST_FOOD_RE.test(raw) && !/\bnavy\b|\bblue\b/.test(lower)) {
     return { ...FAST_FOOD_PALETTE };
@@ -685,33 +714,61 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     .replace(/\s+/g, " ")
     .trim();
 
+  const translated = translateRomanUrduVisualCommand(raw);
+  fields.backgroundColor = translated.backgroundColor;
+  fields.isLightBackground = translated.isLightBackground;
+  fields.textPosition = translated.textPosition;
+  fields.exclusions = translated.exclusions;
+  fields.translatedVisualPrompt = translated.englishVisualPrompt;
+  if (translated.isLightBackground) {
+    fields.palette = { ...LIGHT_WHITE_PALETTE };
+  }
+
   const lowerRaw = raw.toLowerCase();
   const userMentionedNavyOrAcademyColors =
-    /\b(navy|blue|yellow|gold|red|crimson|white|graphic\s+design|academy|course)\b/i.test(lowerRaw);
+    /\b(navy|blue|yellow|gold|red|crimson|graphic\s+design|academy|course)\b/i.test(lowerRaw) &&
+    !translated.isLightBackground;
   const userHasCustomBackgroundText = background.length >= 8;
-  const noLogoRequested = hasNoLogoDirective(raw);
+  const noLogoRequested =
+    hasNoLogoDirective(raw) || translated.excludedCategories.includes("logo");
+  const useTranslatedEnglishPrompt =
+    translated.hasRomanUrdu ||
+    translated.isLightBackground ||
+    translated.exclusions.length > 0 ||
+    translated.textPosition !== null;
 
-  const colorHint = isFastFood
-    ? "dramatic dark crimson and fiery red fast food studio background with golden bokeh light rays and appetizing dark wood surface (NO text, NO logos, NO food labels)"
-    : userHasCustomBackgroundText && !userMentionedNavyOrAcademyColors
-    ? "background artwork strictly following the user's requested colors, subject, mood, and style"
-    : fields.palette === DEFAULT_NAVY_PALETTE || fields.palette.bgDeep === DEFAULT_NAVY_PALETTE.bgDeep
-    ? "deep navy blue background with subtle yellow, crimson red, and electric cyan geometric light accents"
-    : "abstract atmospheric background matching requested palette";
-  const splashHint = fields.hasPsSplash
-    ? ", dynamic abstract blue cyan yellow and red liquid paint splash artwork on the right side (NO letters or Ps symbol)"
-    : "";
-
-  return {
-    lines: finalLines,
-    fields,
-    backgroundPrompt:
+  let backgroundPrompt: string;
+  if (useTranslatedEnglishPrompt && translated.englishVisualPrompt) {
+    backgroundPrompt =
+      `${translated.englishVisualPrompt}. ` +
+      `${POSTER_BACKGROUND_MARKER}: background image only, ` +
+      "absolutely NO text, NO letters, NO words, NO numbers, NO icons with letters, " +
+      `${noLogoRequested ? "no logo, " : "NO logos, "}` +
+      "NO typography, NO signage, NO watermark.";
+  } else {
+    const colorHint = isFastFood
+      ? "dramatic dark crimson and fiery red fast food studio background with golden bokeh light rays and appetizing dark wood surface (NO text, NO logos, NO food labels)"
+      : userHasCustomBackgroundText && !userMentionedNavyOrAcademyColors
+      ? "background artwork strictly following the user's requested colors, subject, mood, and style"
+      : fields.palette === DEFAULT_NAVY_PALETTE || fields.palette.bgDeep === DEFAULT_NAVY_PALETTE.bgDeep
+      ? "deep navy blue background with subtle yellow, crimson red, and electric cyan geometric light accents"
+      : "abstract atmospheric background matching requested palette";
+    const splashHint = fields.hasPsSplash
+      ? ", dynamic abstract blue cyan yellow and red liquid paint splash artwork on the right side (NO letters or Ps symbol)"
+      : "";
+    backgroundPrompt =
       `${colorHint}${splashHint}. ${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
       `${POSTER_BACKGROUND_MARKER}: background artwork only, ` +
       "absolutely NO text, NO letters, NO words, NO numbers, NO icons with letters, " +
       `${noLogoRequested ? "STRICTLY NO logos, NO brand marks, NO emblems, " : "NO logos, "}` +
       "NO typography, NO signage, NO watermark. Keep the canvas calm, " +
-      "high-contrast, and uncluttered so exact vector typography can be overlaid afterwards.",
+      "high-contrast, and uncluttered so exact vector typography can be overlaid afterwards.";
+  }
+
+  return {
+    lines: finalLines,
+    fields,
+    backgroundPrompt,
   };
 }
 
@@ -1213,7 +1270,8 @@ function drawCoverBackgroundImage(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
   w: number,
-  h: number
+  h: number,
+  options?: { isLightBackground?: boolean; skipScrim?: boolean }
 ): void {
   const iw = img.naturalWidth || w;
   const ih = img.naturalHeight || h;
@@ -1223,6 +1281,11 @@ function drawCoverBackgroundImage(
   const sx = (iw - sw) / 2;
   const sy = (ih - sh) / 2;
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+
+  // NEVER apply a dark navy scrim over a requested white or light background!
+  if (options?.isLightBackground || options?.skipScrim) {
+    return;
+  }
 
   const scrim = ctx.createLinearGradient(0, 0, 0, h);
   scrim.addColorStop(0, "rgba(6, 18, 41, 0.78)");
@@ -1652,19 +1715,24 @@ function renderGenericEventPoster(
   w: number,
   h: number,
   lines: string[],
-  p: PosterPalette
+  p: PosterPalette,
+  options?: { isLightBackground?: boolean; textPosition?: PosterTextPosition | null }
 ): void {
   const padX = 72;
   const contentW = w - padX * 2;
   const title = lines[0] || "";
   const rest = lines.slice(1);
+  const isLight = Boolean(options?.isLightBackground);
+  const textPosition = options?.textPosition || "center";
 
-  ctx.save();
-  ctx.fillStyle = p.yellow;
-  ctx.fillRect(0, 0, w * 0.65, 14);
-  ctx.fillStyle = p.red;
-  ctx.fillRect(w * 0.65, 0, w * 0.35, 14);
-  ctx.restore();
+  if (!isLight) {
+    ctx.save();
+    ctx.fillStyle = p.yellow;
+    ctx.fillRect(0, 0, w * 0.65, 14);
+    ctx.fillStyle = p.red;
+    ctx.fillRect(w * 0.65, 0, w * 0.35, 14);
+    ctx.restore();
+  }
 
   const detailLines: Array<{ text: string; size: number; font: string }> = [];
   let detailsHeight = 64;
@@ -1677,19 +1745,30 @@ function renderGenericEventPoster(
     detailsHeight += 18;
   });
 
-  const tFit = fitFont(ctx, title, 900, 108, 44, contentW, 3);
+  const tFit = fitFont(ctx, title, 900, isLight ? 92 : 108, 44, contentW, 3);
   const titleBlockH = tFit.lines.length * tFit.size * 1.12;
   const gapBetween = 60;
   const totalH = titleBlockH + (rest.length > 0 ? gapBetween + detailsHeight : 0);
-  let y = Math.max(120, Math.round((h - totalH) / 2));
+  let y =
+    textPosition === "top"
+      ? 76
+      : textPosition === "bottom"
+      ? Math.max(76, h - totalH - 96)
+      : Math.max(120, Math.round((h - totalH) / 2));
 
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  ctx.shadowColor = "rgba(0,0,0,0.6)";
-  ctx.shadowBlur = 20;
-  ctx.shadowOffsetY = 8;
-  ctx.fillStyle = p.yellow;
+  if (!isLight) {
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetY = 8;
+  } else {
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+  }
+  ctx.fillStyle = isLight ? "#111827" : p.yellow;
   ctx.font = tFit.font;
   tFit.lines.forEach((line, i) => {
     ctx.fillText(line, w / 2, y + i * tFit.size * 1.12);
@@ -1697,24 +1776,26 @@ function renderGenericEventPoster(
   ctx.restore();
   y += titleBlockH + 28;
 
-  ctx.save();
-  drawRoundedRect(ctx, w / 2 - 120, y, 160, 8, 4);
-  ctx.fillStyle = p.yellow;
-  ctx.fill();
-  drawRoundedRect(ctx, w / 2 + 48, y, 72, 8, 4);
-  ctx.fillStyle = p.red;
-  ctx.fill();
-  ctx.restore();
-  y += 38;
+  if (!isLight) {
+    ctx.save();
+    drawRoundedRect(ctx, w / 2 - 120, y, 160, 8, 4);
+    ctx.fillStyle = p.yellow;
+    ctx.fill();
+    drawRoundedRect(ctx, w / 2 + 48, y, 72, 8, 4);
+    ctx.fillStyle = p.red;
+    ctx.fill();
+    ctx.restore();
+    y += 38;
+  }
 
   if (rest.length > 0) {
     const cardH = Math.min(h - y - 70, detailsHeight);
     ctx.save();
     drawRoundedRect(ctx, padX, y, contentW, cardH, 28);
-    ctx.fillStyle = p.cardBg;
+    ctx.fillStyle = isLight ? "rgba(255,255,255,0.92)" : p.cardBg;
     ctx.fill();
-    ctx.strokeStyle = p.yellow;
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = isLight ? "#E5E7EB" : p.yellow;
+    ctx.lineWidth = isLight ? 2 : 4;
     ctx.stroke();
 
     ctx.textAlign = "center";
@@ -1723,17 +1804,19 @@ function renderGenericEventPoster(
     detailLines.forEach((dl) => {
       if (ly + dl.size > y + cardH - 16) return;
       ctx.font = dl.font;
-      ctx.fillStyle = p.white;
+      ctx.fillStyle = isLight ? "#111827" : p.white;
       ctx.fillText(dl.text, w / 2, ly);
       ly += dl.size * 1.32;
     });
     ctx.restore();
   }
 
-  ctx.fillStyle = p.yellow;
-  ctx.fillRect(0, h - 14, w * 0.65, 14);
-  ctx.fillStyle = p.red;
-  ctx.fillRect(w * 0.65, h - 14, w * 0.35, 14);
+  if (!isLight) {
+    ctx.fillStyle = p.yellow;
+    ctx.fillRect(0, h - 14, w * 0.65, 14);
+    ctx.fillStyle = p.red;
+    ctx.fillRect(w * 0.65, h - 14, w * 0.35, 14);
+  }
 }
 
 function drawFastFoodArtworkCanvas(
@@ -2288,6 +2371,25 @@ export function renderDeterministicPosterSvg(plan: PosterTextPlan): string {
 </svg>`;
   }
 
+  // Clean light/white minimal poster SVG (dark text, zero dark scrim, exact position)
+  if (fields.isLightBackground && !fields.isStructuredAcademy) {
+    const head = fields.headline || lines[0] || "";
+    const pos = fields.textPosition || "center";
+    const textY = pos === "top" ? 132 : pos === "bottom" ? h - 110 : Math.round(h / 2);
+    const svgLines = head ? svgSplitLines(head, 16, 3) : [];
+    const textNodes = svgLines
+      .map(
+        (ln, idx) =>
+          `<text x="540" y="${Math.round(textY + idx * 96)}" text-anchor="middle" fill="#111827" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="900" font-size="84">${escapeXml(ln)}</text>`
+      )
+      .join("\n  ");
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  <rect width="${w}" height="${h}" fill="#FFFFFF"/>
+  ${textNodes}
+</svg>`;
+  }
+
   // Generic / Structured Academy deterministic SVG
   const items: string[] = [];
   let y = 84;
@@ -2415,8 +2517,14 @@ export function renderProfessionalPosterToContext(
   plan: PosterTextPlan,
   backgroundImage?: HTMLImageElement | null
 ): void {
+  const isLight = Boolean(plan.fields.isLightBackground);
   if (backgroundImage) {
-    drawCoverBackgroundImage(ctx, backgroundImage, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT);
+    drawCoverBackgroundImage(ctx, backgroundImage, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, {
+      isLightBackground: isLight,
+    });
+  } else if (isLight && !plan.fields.isFastFood && !plan.fields.isStructuredAcademy) {
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT);
   } else {
     drawBuiltInBackground(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields.palette);
   }
@@ -2426,7 +2534,10 @@ export function renderProfessionalPosterToContext(
   } else if (plan.fields.isStructuredAcademy) {
     renderStructuredAcademyPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields);
   } else {
-    renderGenericEventPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.lines, plan.fields.palette);
+    renderGenericEventPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.lines, plan.fields.palette, {
+      isLightBackground: isLight,
+      textPosition: plan.fields.textPosition,
+    });
   }
 }
 

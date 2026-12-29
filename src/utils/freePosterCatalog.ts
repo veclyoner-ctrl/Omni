@@ -789,3 +789,91 @@ export function shouldClearTemplateOnCustomInput(
   return false;
 }
 
+export const IMAGES_STATE_VERSION = 2;
+export const IMAGES_STATE_STORAGE_KEY = "omni_images_state_v2";
+
+export interface ImagesSessionDefaults {
+  version: number;
+  selectedStyleId: string;
+  activeTemplateId: string | null;
+}
+
+interface StorageLike {
+  length: number;
+  key(index: number): string | null;
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+const LEGACY_IMAGES_KEYS = [
+  "omni_images_state_v1",
+  "omni_images_state",
+  "omni_images_style",
+  "omni_images_template",
+  "omni_selected_style",
+  "omni_selected_template",
+  "omni_poster_style",
+  "omni_poster_template",
+  "selectedStyleId",
+  "activeTemplateId",
+  "posterStyle",
+];
+
+/**
+ * Clears any legacy or previously persisted style/template selection (such as
+ * `pyara_pahad`) from localStorage so Images ALWAYS starts with NO style preset
+ * and NO template selected. A style or template applies only when clicked in
+ * the current session.
+ */
+export function migrateAndClearLegacyImageState(
+  storage?: StorageLike | null,
+): ImagesSessionDefaults {
+  const defaults: ImagesSessionDefaults = {
+    version: IMAGES_STATE_VERSION,
+    selectedStyleId: "",
+    activeTemplateId: null,
+  };
+
+  let target: StorageLike | null = storage ?? null;
+  if (!target && typeof window !== "undefined") {
+    try {
+      target = window.localStorage;
+    } catch {
+      target = null;
+    }
+  }
+  if (!target) return defaults;
+
+  try {
+    for (const key of LEGACY_IMAGES_KEYS) {
+      target.removeItem(key);
+    }
+    // Sweep any other omni_* key storing a legacy style/template/pyara_pahad selection
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < target.length; i++) {
+      const k = target.key(i);
+      if (!k || k === IMAGES_STATE_STORAGE_KEY) continue;
+      if (/^omni_.*(images_state|poster_style|poster_template|selected_style|selected_template)/i.test(k)) {
+        keysToRemove.push(k);
+        continue;
+      }
+      if (/^omni_.*(image|poster|style|template)/i.test(k)) {
+        const val = target.getItem(k) || "";
+        if (val.includes("pyara_pahad") || /"selectedStyleId"\s*:\s*"[^"]+/.test(val)) {
+          keysToRemove.push(k);
+        }
+      }
+    }
+    for (const k of keysToRemove) {
+      target.removeItem(k);
+    }
+    target.setItem(IMAGES_STATE_STORAGE_KEY, JSON.stringify(defaults));
+  } catch {
+    // Ignore storage quota or sandbox errors — defaults remain clean in memory.
+  }
+
+  return defaults;
+}
+
+

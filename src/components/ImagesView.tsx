@@ -25,9 +25,11 @@ import {
   hasNoTextDirective,
 } from "../utils/imagePromptEnricher";
 import { extractPosterTextPlan } from "../utils/posterTextOverlay";
+import { translateRomanUrduVisualCommand } from "../utils/romanUrduVisualTranslator";
 import {
   buildPosterPromptFromTemplateFields,
   FREE_IMAGE_BADGE_LABEL,
+  migrateAndClearLegacyImageState,
   POSTER_SIZE_PRESETS,
   POSTER_TEMPLATES,
   shouldClearTemplateOnCustomInput,
@@ -113,7 +115,9 @@ export function ImagesView({
   const [prompt, setPrompt] = useState("");
   const [sizePresetId, setSizePresetId] = useState<PosterSizePresetId>("poster_default");
   const [aspectRatio, setAspectRatio] = useState("4:5");
-  const [selectedStyleId, setSelectedStyleId] = useState<string>("");
+  const [selectedStyleId, setSelectedStyleId] = useState<string>(() => {
+    return migrateAndClearLegacyImageState().selectedStyleId;
+  });
   const [editMode, setEditMode] = useState("background");
   const [sourceImage, setSourceImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -155,38 +159,70 @@ export function ImagesView({
     if (mode === "edit") {
       return {
         label: "Follows your edit command literally",
-        text: trimmed,
+        originalText: trimmed,
+        englishPrompt: trimmed,
         overlayLines: [] as string[],
+        styleSummary: "",
       };
     }
     const noText = hasNoTextDirective(trimmed);
+    const translated = translateRomanUrduVisualCommand(trimmed);
     if (noText) {
+      const modelInput =
+        translated.hasRomanUrdu && translated.englishVisualPrompt
+          ? translated.englishVisualPrompt
+          : trimmed;
       return {
         label: "No text overlay",
-        text: buildEnrichedImagePrompt(trimmed, {
+        originalText: trimmed,
+        englishPrompt: buildEnrichedImagePrompt(modelInput, {
           aspectRatio: activeSizePreset.aspectRatio,
           brief: true,
         }),
         overlayLines: [] as string[],
+        styleSummary: translated.isLightBackground
+          ? "Light/white background · No dark scrim"
+          : "",
       };
     }
     const plan = extractPosterTextPlan(trimmed);
     if (plan) {
+      const summaryParts: string[] = [];
+      if (plan.fields.isLightBackground) {
+        summaryParts.push(
+          `${plan.fields.backgroundColor === "white" ? "White" : "Light"} background · Dark text (no scrim)`
+        );
+      }
+      if (plan.fields.textPosition) {
+        summaryParts.push(`Text position: ${plan.fields.textPosition}`);
+      }
       return {
         label: `Exact text overlay: ${plan.lines.length} ${plan.lines.length === 1 ? "line" : "lines"}`,
-        text: plan.backgroundPrompt,
+        originalText: trimmed,
+        englishPrompt: plan.backgroundPrompt,
         overlayLines: plan.lines,
+        styleSummary: summaryParts.join(" · "),
       };
     }
+    const modelInput =
+      translated.hasRomanUrdu && translated.englishVisualPrompt
+        ? translated.englishVisualPrompt
+        : trimmed;
     return {
       label: "Follows your command literally",
-      text: buildEnrichedImagePrompt(trimmed, {
+      originalText: trimmed,
+      englishPrompt: buildEnrichedImagePrompt(modelInput, {
         aspectRatio: activeSizePreset.aspectRatio,
         brief: true,
       }),
       overlayLines: [] as string[],
+      styleSummary: "",
     };
   }, [prompt, mode, activeSizePreset.aspectRatio]);
+
+  useEffect(() => {
+    migrateAndClearLegacyImageState();
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -592,6 +628,20 @@ export function ImagesView({
                   Style presets
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStyleId("");
+                      setEnhancedNote("Style cleared — your exact command controls everything.");
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      selectedStyleId === ""
+                        ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
+                        : "border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    }`}
+                  >
+                    None
+                  </button>
                   {STYLE_PRESETS.map((style) => (
                     <button
                       key={style.id}
@@ -830,7 +880,7 @@ export function ImagesView({
             {mode === "create" && finalPromptPreview && (
               <details
                 open
-                className="mt-2.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3.5 py-2.5"
+                className="mt-2.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3.5 py-2.5 space-y-2"
               >
                 <summary className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer select-none">
                   <span>Final prompt preview</span>
@@ -838,17 +888,37 @@ export function ImagesView({
                     {finalPromptPreview.label}
                   </span>
                 </summary>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300 whitespace-pre-wrap break-words font-mono">
-                  {finalPromptPreview.text}
-                </p>
-                {finalPromptPreview.overlayLines.length > 0 && (
-                  <p className="mt-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800 text-[11px] text-zinc-600 dark:text-zinc-400">
-                    <span className="font-semibold text-zinc-700 dark:text-zinc-200">
-                      Overlay text (verbatim):{" "}
-                    </span>
-                    {finalPromptPreview.overlayLines.join(" · ")}
-                  </p>
-                )}
+                <div className="pt-1 space-y-2">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wide font-semibold text-zinc-500 dark:text-zinc-400">
+                      Your original command
+                    </div>
+                    <p className="mt-0.5 text-xs leading-relaxed text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                      {finalPromptPreview.originalText}
+                    </p>
+                  </div>
+                  <div className="pt-1.5 border-t border-zinc-200/70 dark:border-zinc-800">
+                    <div className="text-[10px] uppercase tracking-wide font-semibold text-zinc-500 dark:text-zinc-400">
+                      English prompt sent to image model
+                    </div>
+                    <p className="mt-0.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300 whitespace-pre-wrap break-words font-mono">
+                      {finalPromptPreview.englishPrompt}
+                    </p>
+                  </div>
+                  {finalPromptPreview.overlayLines.length > 0 && (
+                    <p className="pt-1.5 border-t border-zinc-200/70 dark:border-zinc-800 text-[11px] text-zinc-600 dark:text-zinc-400">
+                      <span className="font-semibold text-zinc-700 dark:text-zinc-200">
+                        Overlay text (verbatim):{" "}
+                      </span>
+                      {finalPromptPreview.overlayLines.join(" · ")}
+                    </p>
+                  )}
+                  {finalPromptPreview.styleSummary && (
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {finalPromptPreview.styleSummary}
+                    </p>
+                  )}
+                </div>
               </details>
             )}
           </div>

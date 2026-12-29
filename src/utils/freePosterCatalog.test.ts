@@ -6,7 +6,10 @@ import {
   computeWatermarkCropRect,
   computeWatermarkFreeRequestHeight,
   FREE_IMAGE_BADGE_LABEL,
+  IMAGES_STATE_STORAGE_KEY,
+  IMAGES_STATE_VERSION,
   isPollinationsProvider,
+  migrateAndClearLegacyImageState,
   POSTER_SIZE_PRESETS,
   POSTER_TEMPLATES,
   shouldClearTemplateOnCustomInput,
@@ -22,7 +25,13 @@ import {
   buildEnrichedImagePrompt,
   enhanceLocalPrompt,
 } from "./imagePromptEnricher.ts";
-import { extractPosterTextPlan, POSTER_BACKGROUND_MARKER } from "./posterTextOverlay.ts";
+import {
+  extractPosterTextPlan,
+  POSTER_BACKGROUND_MARKER,
+  renderDeterministicPosterSvg,
+  renderProfessionalPosterToContext,
+} from "./posterTextOverlay.ts";
+import { translateRomanUrduVisualCommand } from "./romanUrduVisualTranslator.ts";
 import { generatePollinationsFluxBackground } from "../../functions/api/_shared/geminiImage.ts";
 import { executeOmniImageRequest } from "../../functions/api/_shared/imageRoute.ts";
 
@@ -427,6 +436,165 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
         `Unexpected leaked domain content in enhancement for "${p}": ${enhanced}`,
       );
     }
+  });
+
+  it("clears persisted legacy pyara_pahad/style/template state from localStorage on load", () => {
+    const map = new Map<string, string>([
+      ["omni_images_state_v1", JSON.stringify({ selectedStyleId: "pyara_pahad", activeTemplateId: "scene-pyara-pahad" })],
+      ["omni_selected_style", "pyara_pahad"],
+      ["omni_images_template", "scene-pyara-pahad"],
+      ["selectedStyleId", "pyara_pahad"],
+      ["omni_poster_custom", '{"selectedStyleId":"pyara_pahad"}'],
+      ["omni_unrelated_key", "keep_me"],
+    ]);
+    const fakeStorage = {
+      get length() {
+        return map.size;
+      },
+      key(index: number) {
+        return Array.from(map.keys())[index] ?? null;
+      },
+      getItem(k: string) {
+        return map.get(k) ?? null;
+      },
+      setItem(k: string, v: string) {
+        map.set(k, v);
+      },
+      removeItem(k: string) {
+        map.delete(k);
+      },
+    };
+
+    const migrated = migrateAndClearLegacyImageState(fakeStorage);
+    assert.equal(migrated.version, IMAGES_STATE_VERSION);
+    assert.equal(migrated.selectedStyleId, "");
+    assert.equal(migrated.activeTemplateId, null);
+
+    // Legacy pyara_pahad keys must be removed
+    assert.equal(map.get("omni_images_state_v1"), undefined);
+    assert.equal(map.get("omni_selected_style"), undefined);
+    assert.equal(map.get("omni_images_template"), undefined);
+    assert.equal(map.get("selectedStyleId"), undefined);
+    assert.equal(map.get("omni_poster_custom"), undefined);
+    // Unrelated app storage stays untouched
+    assert.equal(map.get("omni_unrelated_key"), "keep_me");
+    // New v2 state explicitly records empty style/template
+    const savedV2 = JSON.parse(map.get(IMAGES_STATE_STORAGE_KEY) || "{}");
+    assert.equal(savedV2.version, 2);
+    assert.equal(savedV2.selectedStyleId, "");
+    assert.equal(savedV2.activeTemplateId, null);
+  });
+
+  it("translates exact live-test Roman Urdu command to English with exclusions, zero scenery leakage, and verbatim 'Meri Cycle' overlay", () => {
+    const cmd =
+      'Poster banao: sirf ek lal cycle safed background par, upar sirf ye text "Meri Cycle", bina logo, koi aadmi nahi, koi pahad nahi, koi khana nahi';
+    const translated = translateRomanUrduVisualCommand(cmd);
+    assert.equal(translated.hasRomanUrdu, true);
+    assert.equal(translated.isLightBackground, true);
+    assert.equal(translated.backgroundColor, "white");
+    assert.equal(translated.textPosition, "top");
+    assert.deepEqual(translated.quotedTexts, ["Meri Cycle"]);
+
+    const plan = extractPosterTextPlan(cmd);
+    assert.ok(plan);
+    assert.deepEqual(plan.lines, ["Meri Cycle"]);
+    assert.equal(plan.fields.headline, "Meri Cycle");
+    assert.equal(plan.fields.isLightBackground, true);
+    assert.equal(plan.fields.backgroundColor, "white");
+    assert.equal(plan.fields.textPosition, "top");
+
+    const bg = plan.backgroundPrompt;
+    assert.match(bg, /red bicycle/i);
+    assert.match(bg, /white background/i);
+    assert.match(bg, /centered/i);
+    assert.match(bg, /top/i);
+    assert.match(bg, /no people/i);
+    assert.match(bg, /no mountains/i);
+    assert.match(bg, /no food/i);
+    assert.match(bg, /no logo/i);
+    // Must contain NO valley/lake/scenery/alpine/navy/yellow terms and NO raw Roman Urdu
+    assert.doesNotMatch(bg, /\b(valley|lake|scenery|alpine|pine|park|navy|yellow|dark|crimson)\b/i);
+    assert.doesNotMatch(bg, /\b(lal|safed|bina|koi|aadmi|pahad|khana|upar|sirf)\b/i);
+    // Strip the explicit negative "no mountains" and verify zero mountain terms anywhere else
+    const withoutNegMountains = bg.replace(/\bno\s+mountains?\b/gi, "");
+    assert.doesNotMatch(withoutNegMountains, /\bmountains?\b/i);
+
+    const enriched = buildEnrichedImagePrompt(bg, { aspectRatio: "4:5", isPoster: true });
+    assert.match(enriched, /red bicycle/i);
+    assert.match(enriched, /plain white background/i);
+    assert.match(enriched, /no people/i);
+    assert.match(enriched, /no mountains/i);
+    assert.match(enriched, /no food/i);
+    assert.match(enriched, /no logo/i);
+    assert.doesNotMatch(enriched, /\b(valley|lake|scenery|alpine|pine|park|navy|yellow|golden)\b/i);
+    assert.doesNotMatch(enriched.replace(/\bno\s+mountains?\b/gi, ""), /\bmountains?\b/i);
+  });
+
+  it("renders white-background overlay with dark text, NO dark scrim, and top position on both Canvas and SVG", () => {
+    const cmd =
+      'Poster banao: sirf ek lal cycle safed background par, upar sirf ye text "Meri Cycle", bina logo, koi aadmi nahi, koi pahad nahi, koi khana nahi';
+    const plan = extractPosterTextPlan(cmd);
+    assert.ok(plan);
+
+    // 1) Deterministic SVG check
+    const svg = renderDeterministicPosterSvg(plan);
+    assert.match(svg, /fill="#FFFFFF"/i);
+    assert.match(svg, /fill="#111827"/i);
+    assert.match(svg, />Meri Cycle</);
+    assert.doesNotMatch(svg, /#061229|#FACC15|linearGradient/i);
+    const yMatch = svg.match(/<text[^>]*y="(\d+)"[^>]*>Meri Cycle<\/text>/);
+    assert.ok(yMatch, "Expected SVG text node with y coordinate");
+    assert.ok(Number(yMatch[1]) <= 200, `Expected top text position (y<=200), got y=${yMatch[1]}`);
+
+    // 2) Canvas mock check with a background image (verifies NO dark scrim is drawn!)
+    let gradientCalls = 0;
+    const textDraws: Array<{ text: string; x: number; y: number; fillStyle: string }> = [];
+    const ctxState: Record<string, unknown> = {
+      fillStyle: "",
+      strokeStyle: "",
+      shadowColor: "",
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      font: "",
+      textAlign: "",
+      textBaseline: "",
+      lineWidth: 1,
+    };
+    const mockCtx = new Proxy(ctxState, {
+      get(target, prop) {
+        if (prop === "save" || prop === "restore" || prop === "beginPath" || prop === "moveTo" || prop === "lineTo" || prop === "arcTo" || prop === "closePath" || prop === "fill" || prop === "stroke" || prop === "fillRect" || prop === "drawImage") {
+          return () => {};
+        }
+        if (prop === "createLinearGradient") {
+          return () => {
+            gradientCalls++;
+            return { addColorStop: () => {} };
+          };
+        }
+        if (prop === "measureText") {
+          return (t: string) => ({ width: t.length * 24 });
+        }
+        if (prop === "fillText") {
+          return (text: string, x: number, y: number) => {
+            textDraws.push({ text, x, y, fillStyle: String(target.fillStyle) });
+          };
+        }
+        return target[prop as string];
+      },
+      set(target, prop, value) {
+        target[prop as string] = value;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+
+    const fakeImg = { naturalWidth: 1080, naturalHeight: 1350 } as unknown as HTMLImageElement;
+    renderProfessionalPosterToContext(mockCtx, plan, fakeImg);
+
+    assert.equal(gradientCalls, 0, "Dark scrim gradient MUST NOT be drawn on white/light background");
+    assert.equal(textDraws.length, 1);
+    assert.equal(textDraws[0].text, "Meri Cycle");
+    assert.equal(textDraws[0].fillStyle, "#111827");
+    assert.ok(textDraws[0].y <= 150, `Expected canvas text near top (y<=150), got y=${textDraws[0].y}`);
   });
 });
 
