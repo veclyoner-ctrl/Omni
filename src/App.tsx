@@ -706,7 +706,7 @@ export default function App() {
   // Check URL for ?share=<id> and ?view=<view> (including ?view=poster -> Images Poster preset)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const shareId = params.get("share");
+    if (window.location.hash.startsWith("#share=")) { try { const raw = window.location.hash.slice(7).replace(/-/g, "+").replace(/_/g, "/"); const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); const parsed = JSON.parse(new TextDecoder().decode(bytes)); if (Array.isArray(parsed?.messages) && parsed.messages.length) { setSharedChat({ title: String(parsed.title || "Shared chat"), messages: parsed.messages }); setActiveView("share"); } } catch {} } const shareId = params.get("share");
     if (shareId) {
       fetch(`/api/share/${encodeURIComponent(shareId)}`)
         .then((r) => (r.ok ? r.json() : null))
