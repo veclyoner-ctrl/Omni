@@ -1,0 +1,34 @@
+name: Fix chat alignment
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/fix-chat.yml']
+permissions:
+  contents: write
+jobs:
+  fix:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore chat.ts and reapply modelConfig import
+        run: |
+          git checkout ef84bd2033cb36e7e315283ae272d42ba1796df0 -- functions/api/chat.ts
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('functions/api/chat.ts')
+          s = p.read_text()
+          s = s.replace('from "./_shared/allowances.ts";', 'from "./_shared/allowances.ts";\nimport { CHAT_MODELS } from "./_shared/modelConfig.ts";', 1)
+          s2, n = re.subn(r'const PUBLIC_GEMINI_CHAIN = \[[^\]]*\];', 'const PUBLIC_GEMINI_CHAIN: readonly string[] = CHAT_MODELS;', s, count=1)
+          assert n == 1, n
+          assert 'resolveOmniTier' in s2
+          p.write_text(s2)
+          PY
+          rm .github/workflows/fix-chat.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add functions/api/chat.ts .github/workflows/fix-chat.yml
+          git commit -m 'Restore chat helpers and import chain from modelConfig'
+          git push
