@@ -1,4 +1,4 @@
-import { reencodeDataUrlTighter } from "./imageUpload.ts";
+import { reencodeDataUrlTighter } from "./imageUpload.ts"; import { buildMasterPrompt } from "./masterPrompt.ts";
 import {
   resolvePosterDimensions,
   validateGeneratedImagePayload,
@@ -141,7 +141,7 @@ function rotateRetrySeed(seedValue: number, attempt: number): number {
   return ((((seedValue + attempt * 7919) * 1664525 + 1013904223) >>> 0) % 899_999_999) + 100_000;
 }
 
-export async function requestImageWithAutoRetry(
+const inFlightImageRequests = new Map<string, Promise<ImageClientRequestResult>>(); const MAX_CONCURRENT_IMAGE_REQUESTS = 2; export function requestImageWithAutoRetry(params: ImageClientRequestParams): Promise<ImageClientRequestResult> { const src = params.sourceImageDataUrl || ""; const key = [params.prompt.trim(), params.editMode || "", params.aspectRatio || "", String(params.seed ?? ""), src ? src.length + ":" + src.slice(0, 64) + src.slice(-64) : ""].join("|"); const existing = inFlightImageRequests.get(key); if (existing) return existing; const start = () => requestImageWithAutoRetryInner(params); const queued = inFlightImageRequests.size >= MAX_CONCURRENT_IMAGE_REQUESTS ? Promise.allSettled(Array.from(inFlightImageRequests.values())).then(start) : start(); const run = queued.finally(() => { if (inFlightImageRequests.get(key) === run) inFlightImageRequests.delete(key); }); inFlightImageRequests.set(key, run); return run; } async function requestImageWithAutoRetryInner(
   params: ImageClientRequestParams
 ): Promise<ImageClientRequestResult> {
   const {
@@ -169,7 +169,10 @@ export async function requestImageWithAutoRetry(
     reencodeFn = reencodeDataUrlTighter,
   } = params;
   const posterPlan = !editMode && !params.sourceImageDataUrl ? extractPosterTextPlan(prompt) : null;
-  const effectivePrompt = posterPlan ? posterPlan.backgroundPrompt : prompt;
+  const masterAnalysis = buildMasterPrompt(prompt, { hasImage: Boolean(params.sourceImageDataUrl) }); const exactRule = "Exact duplicate rule: reproduce the same image and subject exactly as described or shown. Do not add, remove, duplicate, or invent any extra accessory, clothing item, strap or patti, anklet or jhanjhar, jewellery, person, object, text, or decoration unless the original request explicitly asks for it. If an item is not in the original, it must not appear."; const analyzedPrompt = "Read and analyze this exact image request before generating. Follow it exactly, nothing added and nothing removed:
+" + prompt.trim().slice(0, 4500) + "
+" + exactRule + (masterAnalysis.intent.exactText.length ? "
+Exact text to render verbatim: " + masterAnalysis.intent.exactText.join(" | ") : ""); const effectivePrompt = posterPlan ? posterPlan.backgroundPrompt : analyzedPrompt.slice(0, 6000);
   const effectiveAspectRatio =
     posterPlan &&
     !posterPlan.fields.isLogoWithBrandText &&
@@ -353,7 +356,7 @@ export async function requestImageWithAutoRetry(
         signal: attemptController.signal,
         body: JSON.stringify({
           prompt: effectivePrompt.trim(),
-          originalPrompt: prompt.trim(),
+          originalPrompt: prompt.trim(), exactPrompt: prompt.trim(), exactDuplicate: true, noExtraAccessories: true,
           aspectRatio: effectiveAspectRatio,
           width: resolvedDims.width,
           height: resolvedDims.height,
