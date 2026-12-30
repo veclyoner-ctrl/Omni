@@ -74,6 +74,7 @@ export type ImageClientRequestResult =
       error: string;
       idempotencyKey: string;
       provider?: string;
+      model?: string;
       httpStatus?: number;
       errorCode?: string;
       seed?: number;
