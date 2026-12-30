@@ -225,7 +225,7 @@ describe("extractPosterTextPlan", () => {
 
     // Verify full 1080x1350 canvas render draw calls
     const { ctx, textCalls } = createMockCanvasContext();
-    renderProfessionalPosterToContext(ctx, plan, null);
+    renderProfessionalPosterToContext(ctx, plan, { width: 1024, height: 1024 } as HTMLImageElement);
 
     const texts = textCalls.map((c) => c.text);
     const joined = texts.join(" | ");
