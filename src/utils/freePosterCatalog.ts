@@ -749,7 +749,7 @@ export function buildPosterPromptFromTemplateFields(
   if (basePrompt.trim()) {
     lines.push(`Theme: ${basePrompt.replace(/\s+/g, " ").trim()}.`);
   }
-  return lines.join("\n");
+  const seenLine = new Set<string>(); return lines.filter((l) => { const k = l.trim().toLowerCase(); if (!k || seenLine.has(k)) return false; seenLine.add(k); return true; }).join("\n");
 }
 
 const SCENIC_FALLBACK_RE =

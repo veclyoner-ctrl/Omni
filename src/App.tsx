@@ -307,7 +307,7 @@ export default function App() {
     mergeLibraryItems(loadJson<LibraryItem[]>(STORAGE_KEYS.library, []), [])
   );
 
-  const [activeView, setActiveView] = useState<AppView>("chat");
+  const [activeView, setActiveView] = useState<AppView>(() => { try { const v = localStorage.getItem("omni-active-view"); return v && ["chat","images","websiteBuilder","library","plugins","tools","settings"].includes(v) ? (v as AppView) : "chat"; } catch { return "chat"; } });
   const [imagesInitialPreset, setImagesInitialPreset] = useState<string | null>(null);
   const [websiteBuilderRequest, setWebsiteBuilderRequest] = useState<{
     prompt: string;
@@ -315,7 +315,7 @@ export default function App() {
     buildMode: WebsiteBuildMode;
     research?: WebsiteIncomeResearch | null;
   } | null>(null);
-  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [activeChatId, setActiveChatId] = useState<string | null>(() => { try { const id = localStorage.getItem("omni-current-chat"); return id && chats.some((c) => c.id === id) ? id : null; } catch { return null; } });
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -530,7 +530,7 @@ export default function App() {
   const [explicitMediaLimitJustHit, setExplicitMediaLimitJustHit] = useState(false);
   const [activeTool, setActiveTool] = useState<OmniBrainTool | null>(null);
   const [smartToolsTab, setSmartToolsTab] = useState<"brain" | "video" | "bmi" | "zakat" | "percentage" | "discount" | "units" | "whatsapp" | "cv" | "ai">("brain");
-  const [pendingVideoPrompt, setPendingVideoPrompt] = useState<string | null>(null);
+  const [pendingVideoPrompt, setPendingVideoPrompt] = useState<string | null>(null); useEffect(() => { try { if (activeView !== "share") localStorage.setItem("omni-active-view", activeView); if (activeChatId) localStorage.setItem("omni-current-chat", activeChatId); else localStorage.removeItem("omni-current-chat"); if (smartToolsTab !== "brain") localStorage.setItem("omni-smart-tab", smartToolsTab); } catch {} }, [activeView, activeChatId, smartToolsTab]);
 
   // Sync per-user image limit and allowance pools on login/logout
   useEffect(() => {
@@ -706,7 +706,7 @@ export default function App() {
   // Check URL for ?share=<id> and ?view=<view> (including ?view=poster -> Images Poster preset)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const shareId = params.get("share");
+    if (window.location.hash.startsWith("#share=")) { try { const raw = window.location.hash.slice(7).replace(/-/g, "+").replace(/_/g, "/"); const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); const parsed = JSON.parse(new TextDecoder().decode(bytes)); if (Array.isArray(parsed?.messages) && parsed.messages.length) { setSharedSnapshot({ id: "encoded", createdAt: Date.now(), title: String(parsed.title || "Shared chat"), messages: parsed.messages }); setActiveView("share"); } } catch {} } const shareId = params.get("share");
     if (shareId) {
       fetch(`/api/share/${encodeURIComponent(shareId)}`)
         .then((r) => (r.ok ? r.json() : null))
@@ -3253,7 +3253,7 @@ export default function App() {
 
   const handleShareLink = async () => {
     setDotsOpen(false);
-    let url = window.location.origin + window.location.pathname;
+    let url = window.location.origin + window.location.pathname; 
     if (activeChat && activeChat.messages.length > 0) {
       try {
         const resp = await fetch("/api/share", {
@@ -3275,7 +3275,7 @@ export default function App() {
       }
     }
     try {
-      await navigator.clipboard.writeText(url);
+      if (!url.includes("share=") && activeChat?.messages.length) { try { const payload = JSON.stringify({ title: activeChat.title, messages: activeChat.messages.slice(-20).map((m) => ({ role: m.role, content: String(m.content || "").slice(0, 2000) })) }); if (payload.length < 12000) { const bytes = new TextEncoder().encode(payload); let bin = ""; bytes.forEach((b) => { bin += String.fromCharCode(b); }); const encoded = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); url = `${window.location.origin}${window.location.pathname}#share=${encoded}`; } } catch {} } await navigator.clipboard.writeText(url);
     } catch {
       const ta = document.createElement("textarea");
       ta.value = url;
@@ -3285,7 +3285,7 @@ export default function App() {
       document.body.removeChild(ta);
     }
     setShareCopied(true);
-    showToast("Share link copied");
+    showToast(!activeChat?.messages.length || url.includes("share=") ? "Share link copied" : "Share failed — copied app link only, please retry");
     setTimeout(() => setShareCopied(false), 1800);
   };
 

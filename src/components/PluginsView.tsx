@@ -150,11 +150,11 @@ export function PluginsView({
   }, [uniqueCatalog, query, activeTab, connectedSet]);
 
   const builtInFiltered = useMemo(
-    () => filteredPlugins.filter((p) => isBuiltInPlugin(p.id)),
+    () => filteredPlugins.filter((p) => isBuiltInPlugin(p.id) && !(activeTab === "All" && !query.trim() && topConnectedPlugins.some((t) => t.id === p.id))),
     [filteredPlugins]
   );
   const externalFiltered = useMemo(
-    () => filteredPlugins.filter((p) => !isBuiltInPlugin(p.id)),
+    () => filteredPlugins.filter((p) => !isBuiltInPlugin(p.id) && !(activeTab === "All" && !query.trim() && topConnectedPlugins.some((t) => t.id === p.id))),
     [filteredPlugins]
   );
 
