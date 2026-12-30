@@ -370,7 +370,7 @@ export function ImagesView({
   };
 
   const [createPrompt, setCreatePrompt] = useState(""); const [editPrompt, setEditPrompt] = useState(""); const switchMode = (next: "create" | "edit") => { if (next === mode) return; if (mode === "create") { setCreatePrompt(prompt); setPrompt(editPrompt); } else { setEditPrompt(prompt); setPrompt(createPrompt); } setMode(next); setNotice(""); }; const handleEnhancePrompt = () => {
-    const source = prompt.trim(); if (/professional lighting, crisp details/i.test(source)) { setNotice("Prompt already enhanced — generate now or edit the prompt first."); return; }
+    const source = prompt.trim(); if (/professional lighting, crisp details|ultra-detailed|majestic rugged|Prompt enhanced/i.test(source)) { setNotice("Prompt already enhanced — generate now or edit the prompt first."); return; }
     if (!source) {
       setNotice("Type your command first (English, Roman Urdu, or Urdu).");
       return;
