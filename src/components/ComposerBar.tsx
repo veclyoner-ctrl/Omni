@@ -29,7 +29,9 @@ import {
   getVisibleLimitPill,
   type ImageLimitState,
 } from "../utils/imageLimit";
-import type { ActiveLimitPill } from "../utils/allowances";import { buildMasterPrompt } from "../utils/masterPrompt";
+import type { ActiveLimitPill } from "../utils/allowances";
+import { buildMasterPrompt } from "../utils/masterPrompt";
+import { chooseRecordingMimeType, readTranscriptionText } from "../utils/voiceInput";
 
 interface ComposerBarProps {
   value: string;
@@ -239,10 +241,19 @@ export function ComposerBar({
           }
           micSessionFinalRef.current = finalTranscript; onChange((micCommittedRef.current || baseText) + transcript);
         };
-        rec.onerror = (ev) => { if (ev?.error !== "not-allowed" && ev?.error !== "service-not-allowed") return; micWantedRef.current = false;
+        rec.onerror = (ev) => {
+          const error = ev?.error || "";
+          if (error === "no-speech" || error === "aborted") return;
+          micWantedRef.current = false;
           setListening(false);
-          if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
+          if (error === "not-allowed" || error === "service-not-allowed") {
             onFileError?.("Microphone permission blocked. Allow mic access in browser settings.");
+          } else if (error === "network") {
+            onFileError?.("Speech recognition is unavailable right now. Check your connection or try again.");
+          } else if (error === "audio-capture" || error === "not-supported") {
+            onFileError?.("Speech recognition is unsupported in this browser. Try a browser with microphone dictation support.");
+          } else {
+            onFileError?.("Voice input stopped unexpectedly. Check microphone access and try again.");
           }
         };
         rec.onend = () => { if (micWantedRef.current && !speechAbortedBySendRef.current) { micCommittedRef.current += micSessionFinalRef.current; micSessionFinalRef.current = ""; try { rec.start(); } catch { window.setTimeout(() => { if (micWantedRef.current) { try { rec.start(); } catch { /* user can still stop */ } } }, 60); } return; } setListening(false); };
@@ -263,33 +274,42 @@ export function ComposerBar({
         return;
       }
       setListening(true); const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream);
+      const supportedMime = chooseRecordingMimeType(MediaRecorder.isTypeSupported?.bind(MediaRecorder));
+      const mr = new MediaRecorder(stream, supportedMime ? { mimeType: supportedMime } : undefined);
       chunksRef.current = [];
       mr.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
       mr.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-        const dataUrl = await new Promise<string>((resolve) => {
-          const r = new FileReader();
-          r.onload = () => resolve(String(r.result));
-          r.readAsDataURL(blob);
+        const blob = new Blob(chunksRef.current, {
+          type: mr.mimeType || chunksRef.current[0]?.type || "audio/webm",
         });
         try {
+          if (blob.size === 0) throw new Error("No audio was recorded.");
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("Could not read the recording."));
+            reader.readAsDataURL(blob);
+          });
           const resp = await fetch("/api/transcribe", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ audioDataUrl: dataUrl, languageHint: voiceCallLanguageOption(resolveInitialVoiceCallLanguage(typeof window !== "undefined" ? window.localStorage.getItem("omni-voice-call-language") : null, voiceLang, undefined)).recognitionLang }),
           });
-          const data = (await resp.json().catch(() => ({}))) as { text?: string };
-          if (data?.text) {
-            onChange((value ? value + " " : "") + data.text);
-          }
-        } catch {
-          // silent fail
+          const data = (await resp.json().catch(() => ({}))) as { text?: string; error?: string };
+          const text = readTranscriptionText(resp.ok, data);
+          onChange((value ? value + " " : "") + text);
+        } catch (error) {
+          onFileError?.(
+            error instanceof Error
+              ? error.message
+              : "Could not transcribe the recording. Please try again."
+          );
+        } finally {
+          setListening(false);
         }
-        setListening(false);
       };
       mediaRecorderRef.current = mr;
       mr.start();

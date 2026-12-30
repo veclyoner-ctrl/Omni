@@ -47,8 +47,8 @@ describe("Website Builder Daily Quota (5 websites/day)", () => {
     assert.equal(snap.used, 0);
     assert.equal(snap.remaining, 5);
     assert.equal(snap.exhausted, false);
-    assert.equal(snap.label, "5 of 5 websites left today — refills tomorrow");
-    assert.equal(formatWebsiteQuotaLabel(3, 5), "3 of 5 websites left today — refills tomorrow");
+    assert.equal(snap.label, "5 of 5 websites left today · resets at local midnight");
+    assert.equal(formatWebsiteQuotaLabel(3, 5), "3 of 5 websites left today · resets at local midnight");
   });
 
   it("consumes up to 5 distinct websites per calendar day and blocks the 6th", () => {

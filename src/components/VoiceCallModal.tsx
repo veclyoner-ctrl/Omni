@@ -17,6 +17,7 @@ import {
   getLocalizedChatFallback,
   streamChatWithRetry,
 } from "../utils/chatStream";
+import { chooseRecordingMimeType, readTranscriptionText } from "../utils/voiceInput";
 
 interface VoiceCallModalProps {
   open: boolean;
@@ -252,7 +253,8 @@ export function VoiceCallModal({
         return;
       }
       mediaStreamRef.current = stream;
-      const mr = new MediaRecorder(stream);
+      const supportedMime = chooseRecordingMimeType(MediaRecorder.isTypeSupported?.bind(MediaRecorder));
+      const mr = new MediaRecorder(stream, supportedMime ? { mimeType: supportedMime } : undefined);
       mediaChunksRef.current = [];
       mr.ondataavailable = (ev) => {
         if (ev.data.size > 0) mediaChunksRef.current.push(ev.data);
@@ -261,7 +263,9 @@ export function VoiceCallModal({
         stream.getTracks().forEach((t) => t.stop());
         mediaStreamRef.current = null;
         if (!activeRef.current) return;
-        const blob = new Blob(mediaChunksRef.current, { type: "audio/webm" });
+        const blob = new Blob(mediaChunksRef.current, {
+          type: mr.mimeType || mediaChunksRef.current[0]?.type || "audio/webm",
+        });
         if (blob.size < 300) {
           setStatus("Ready");
           return;
@@ -281,17 +285,18 @@ export function VoiceCallModal({
               languageHint: voiceCallLanguageOption(callLanguageRef.current).recognitionLang,
             }),
           });
-          const data = (await resp.json().catch(() => ({}))) as { text?: string };
-          if (data?.text && data.text.trim() && activeRef.current) {
-            setTranscript(data.text.trim());
-            void sendVoiceTurn(data.text.trim());
+          const data = (await resp.json().catch(() => ({}))) as { text?: string; error?: string };
+          const text = readTranscriptionText(resp.ok, data);
+          if (activeRef.current) {
+            setTranscript(text);
+            void sendVoiceTurn(text);
             return;
           }
         } catch {
           // fall through cleanly
         }
         if (activeRef.current) {
-          setMicHint("Could not hear clearly. Tap the orb or mic to try again.");
+          setMicHint("Could not transcribe that recording. Check your connection and tap the orb to try again.");
           setStatus("Ready");
         }
       };
@@ -339,7 +344,7 @@ export function VoiceCallModal({
         sessionFinalRef.current = t; latest = committedRef.current + t;
         setTranscript(latest);
       };
-      rec.onend = () => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
+      rec.onend = () => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
         if (handledErrorFallback) return;
         if (latest.trim() && activeRef.current) {
           void sendVoiceTurn(latest);
@@ -351,6 +356,7 @@ export function VoiceCallModal({
         const errCode = ev?.error || "";
         if (errCode === "aborted") return;
         if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+          userStopRef.current = true;
           setMicHint("Microphone permission is blocked. Allow mic access in browser settings.");
           if (activeRef.current) setStatus("Ready");
           return;
@@ -360,7 +366,11 @@ export function VoiceCallModal({
           void startMediaRecorderFallback();
           return;
         }
-        if (activeRef.current) setStatus("Ready");
+        userStopRef.current = true;
+        if (activeRef.current) {
+          setMicHint("Speech recognition stopped. Tap the orb to try recording again.");
+          setStatus("Ready");
+        }
       };
       recRef.current = rec;
       rec.start();

@@ -28,6 +28,7 @@ import type {
   WorkflowTemplate,
   WebsiteIncomeResearch,
   WebsiteCategoryId,
+  WebsiteBuildMode,
   InChatWebsiteFlow,
   WebsiteWizardAnswers,
 } from "./types";
@@ -157,8 +158,7 @@ import {
 } from "./utils/omniBrain";
 import { guardEpistemicOutput } from "./utils/epistemicPolicy";
 import { detectOmniIntent } from "./utils/omniBrainIntent";
-import { applyWizardDefaults, buildDeterministicWebsiteSpec, buildFallbackIncomeResearch, inferCategoryFromPrompt } from "./utils/websiteBuilder";
-import { renderWebsiteHtml } from "./utils/websiteHtmlRenderer";
+import { buildFallbackIncomeResearch } from "./utils/websiteBuilder";
 import { detectAnswerTruncation } from "./utils/answerCompleteness";
 import {
   deduplicateChats,
@@ -167,6 +167,7 @@ import {
   loadLibraryFromIndexedDb,
   mergeChats,
   mergeLibraryItems,
+  renameLibraryItem,
   saveLibraryToIndexedDb,
   upsertLibraryItem,
 } from "./utils/libraryStore";
@@ -307,7 +308,12 @@ export default function App() {
 
   const [activeView, setActiveView] = useState<AppView>("chat");
   const [imagesInitialPreset, setImagesInitialPreset] = useState<string | null>(null);
-  const [activeWebsiteToOpen, setActiveWebsiteToOpen] = useState<WebsiteProject | null>(null);
+  const [websiteBuilderRequest, setWebsiteBuilderRequest] = useState<{
+    prompt: string;
+    category: WebsiteCategoryId;
+    buildMode: WebsiteBuildMode;
+    research?: WebsiteIncomeResearch | null;
+  } | null>(null);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1488,6 +1494,10 @@ export default function App() {
     showToast("Website saved to Library");
   };
 
+  const clearWebsiteBuilderRequest = useCallback(() => {
+    setWebsiteBuilderRequest(null);
+  }, []);
+
   const handleSelectClarificationOption = (
     msgId: string,
     optionId: "poster" | "image" | "banner" | "website" | "chat"
@@ -1516,7 +1526,15 @@ export default function App() {
     if (optionId === "chat") {
       void handleSend(originalPrompt);
     } else if (optionId === "website") {
-      void handleSend(`website for ${originalPrompt}`);
+      const websiteIntent = detectOmniIntent(`Build a website for ${originalPrompt}`);
+      if (websiteIntent.kind === "website") {
+        setWebsiteBuilderRequest({
+          prompt: originalPrompt,
+          category: websiteIntent.category || "business",
+          buildMode: websiteIntent.buildMode || "one-go",
+        });
+        setActiveView("websiteBuilder");
+      }
     } else if (optionId === "poster") {
       void handleSend(`poster of ${originalPrompt}`);
     } else if (optionId === "banner") {
@@ -1526,8 +1544,18 @@ export default function App() {
     }
   };
 
-  const handleStartWebsiteFromResearch = (_msgId: string, _buildMode: "one-go" | "phases", topic: string) => {
-    void handleSend(`website for income project: ${topic}`);
+  const handleStartWebsiteFromResearch = (
+    _msgId: string,
+    buildMode: WebsiteBuildMode,
+    research: WebsiteIncomeResearch
+  ) => {
+    setWebsiteBuilderRequest({
+      prompt: research.topic || "Online income project",
+      category: "income",
+      buildMode,
+      research,
+    });
+    setActiveView("websiteBuilder");
   };
 
   const getShortGeneratedImageCaption = (promptText: string, isEdit: boolean): string => {
@@ -2169,59 +2197,19 @@ export default function App() {
       }
 
       if (omniIntent.kind === "website") {
-        const category = omniIntent.category || inferCategoryFromPrompt(text);
-        const answers = applyWizardDefaults({}, text, category);
-        const spec = buildDeterministicWebsiteSpec({
-          id: `site_${Date.now().toString(36)}`,
-          category,
-          prompt: text,
-          answers,
-        });
-        const html = renderWebsiteHtml({
-          category,
-          plan: spec.plan,
-          theme: spec.theme,
-          content: spec.content,
-        });
-        const initialProj: WebsiteProject = {
-          id: spec.id,
-          category: spec.category,
-          prompt: spec.prompt,
-          answers: spec.answers,
-          plan: spec.plan,
-          theme: spec.theme,
-          content: spec.content,
-          html,
-          research: null,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
-
-        addLibraryItem({
-          id: initialProj.id,
-          type: "website",
-          title: initialProj.plan.siteName,
-          prompt: initialProj.prompt,
-          content: initialProj.html,
-          website: initialProj,
-          createdAt: initialProj.createdAt,
-          updatedAt: initialProj.updatedAt,
-        });
+        const category = omniIntent.category || "business";
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
-          content: `I'm building your professional website right here in chat for **${text}**! Choose how you'd like to proceed:`,
-          websiteFlow: {
-            step: "preview",
-            category,
-            prompt: text,
-            answers: {},
-            wizardStep: 0,
-            buildMode: "one-go",
-            project: initialProj,
-          },
+          content: `Opening the Website Builder with your prompt ready. Choose **One go** or **Build in phases** to continue.`,
           showNextStepLine: false,
         }));
+        setWebsiteBuilderRequest({
+          prompt: text,
+          category,
+          buildMode: omniIntent.buildMode || "one-go",
+        });
+        setActiveView("websiteBuilder");
         sendLockRef.current = false;
         return;
       }
@@ -3296,6 +3284,23 @@ export default function App() {
     if (activeChatId === id) setActiveChatId(null);
   };
 
+  const handleRenameLibraryItem = (item: LibraryItem, title: string) => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return;
+    if (item.type === "chat") {
+      const chatId = item.chatId || item.id.replace(/^chat-/, "");
+      persistChats(
+        chats.map((chat) =>
+          chat.id === chatId ? { ...chat, title: cleanTitle, updatedAt: Date.now() } : chat
+        )
+      );
+      return;
+    }
+    persistLibrary(
+      renameLibraryItem(library, item.id, cleanTitle, Date.now())
+    );
+  };
+
   const handleCreateProject = (name: string) => {
     const next: ProjectItem[] = [
       { id: crypto.randomUUID(), name, createdAt: Date.now() },
@@ -3810,7 +3815,7 @@ export default function App() {
                   onSaveWebsiteToLibrary={handleSaveWebsiteToLibrary}
                   onSelectClarificationOption={handleSelectClarificationOption}
                   onStartWebsiteFromResearch={(msgId, research) =>
-                    handleStartWebsiteFromResearch(msgId, "one-go", research.topic || "online income project")
+                    handleStartWebsiteFromResearch(msgId, "one-go", research)
                   }
                   onShowToast={showToast}
                   idToken={getValidIdToken()}
@@ -3891,22 +3896,22 @@ export default function App() {
             />
           )}
 
-          {activeView === "websites" && (
+          {activeView === "websiteBuilder" && (
             <WebsiteBuilderView
               user={user}
               idToken={getValidIdToken()}
               savedWebsites={library
                 .filter((item) => item.type === "website" && Boolean(item.website))
                 .map((item) => item.website as WebsiteProject)}
-              initialWebsiteToOpen={activeWebsiteToOpen}
-              onClearInitialWebsite={() => setActiveWebsiteToOpen(null)}
+              initialRequest={websiteBuilderRequest}
+              onInitialRequestHandled={clearWebsiteBuilderRequest}
               onSaveWebsiteToLibrary={handleSaveWebsiteToLibrary}
               onDeleteWebsiteFromLibrary={(siteId) => {
                 void deleteLibraryFromIndexedDb(siteId);
                 persistLibrary(library.filter((item) => !(item.type === "website" && item.id === siteId)));
               }}
               onShowToast={showToast}
-              onRequireAuth={(reason) => handleRequireAuth(reason, "websites")}
+              onClose={() => setActiveView("chat")}
             />
           )}
 
@@ -3920,6 +3925,7 @@ export default function App() {
                 persistLibrary(library.filter((i) => i.id !== id));
               }}
               onDeleteChat={handleDeleteChat}
+              onRename={handleRenameLibraryItem}
               onOpenChat={(chatId) => {
                 setActiveChatId(chatId);
                 setActiveView("chat");

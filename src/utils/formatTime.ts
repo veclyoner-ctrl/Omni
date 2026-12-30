@@ -30,3 +30,23 @@ export function formatReplyTime(timestamp?: number | string | Date | null): stri
   const minutesStr = minutes < 10 ? `0${minutes}` : `${minutes}`;
   return `${hours}:${minutesStr} ${ampm}`;
 }
+
+export function formatLocalDateTime(timestamp?: number | string | Date | null): string {
+  if (timestamp === undefined || timestamp === null) return "";
+  const date =
+    timestamp instanceof Date
+      ? timestamp
+      : typeof timestamp === "number"
+      ? new Date(timestamp)
+      : typeof timestamp === "string" && timestamp.trim()
+      ? new Date(timestamp)
+      : null;
+  if (!date || !Number.isFinite(date.getTime())) return "";
+  return new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}

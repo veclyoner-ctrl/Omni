@@ -49,7 +49,7 @@ export function getNextCalendarDayMidnightMs(now = Date.now(), tzOffsetMinutes?:
 
 export function formatWebsiteQuotaLabel(remaining: number, limit = DAILY_WEBSITE_LIMIT): string {
   const safeRemaining = Math.max(0, Math.min(limit, remaining));
-  return `${safeRemaining} of ${limit} websites left today — refills tomorrow`;
+  return `${safeRemaining} of ${limit} websites left today · resets at local midnight`;
 }
 
 export function formatRefillCountdown(resetAt: number, now = Date.now()): string {
@@ -111,7 +111,7 @@ export function getWebsiteQuotaSnapshot(
     resetAt,
     label: formatWebsiteQuotaLabel(remaining, DAILY_WEBSITE_LIMIT),
     exhaustedMessage: exhausted
-      ? `You have used all ${DAILY_WEBSITE_LIMIT} website builds for today. Your daily allowance refills tomorrow (in about ${refillIn}). You can still edit, refine, preview, and export any existing website.`
+      ? `You have used all ${DAILY_WEBSITE_LIMIT} website builds for today. Your daily allowance resets at local midnight (in about ${refillIn}). You can still edit, refine, preview, and export any existing website.`
       : "",
   };
 }

@@ -204,6 +204,12 @@ export function isMediaNegationOrExplainOnly(text: string): boolean {
   ) {
     return true;
   }
+  if (
+    /(?:ویب\s*سائٹ|ویب\s*پیج)\s*(?:نہ|مت|نہیں)\s*(?:بناؤ|بنائیں|بنانا|بنا\s*دو|بنا\s*دیں)/.test(trimmed) ||
+    /(?:صرف|بس)\s*(?:سمجھاؤ|سمجھا\s*دو|بتاؤ|بتا\s*دو|وضاحت\s*کریں)/.test(trimmed)
+  ) {
+    return true;
+  }
 
   // Ordered / step-by-step / prompt / code / world-knowledge explanation requests
   if (

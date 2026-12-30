@@ -7,7 +7,7 @@ export type OmniModelId = "omni-0.1" | "omni-0.5" | "omni-1.2";
 export type AppView =
   | "chat"
   | "images"
-  | "websites"
+  | "websiteBuilder"
   | "library"
   | "plugins"
   | "tools"

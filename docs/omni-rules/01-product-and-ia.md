@@ -3,21 +3,22 @@
 ## Core Principles
 - [ ] **Honest capabilities only**: Never present an unconfigured integration, placeholder action, or simulated reply as working. Unconfigured OAuth plugins stay labeled `Coming soon` with `Connect` disabled.
 - [ ] **Creator identity**: When asked who created/made Omni, reply clearly: *"Omni was created by M King."*
-- [ ] **Guests stay useful**: Guests can chat, browse/enable built-in plugins (`Weather`, `News`, `Wikipedia`, `Translate`, `Google Maps`), browse `Websites`, and view/search/manage their local `Library` without a forced sign-in wall.
+- [ ] **Guests stay useful**: Guests can chat, browse/enable built-in plugins (`Weather`, `News`, `Wikipedia`, `Translate`, `Google Maps`), enter Website Builder from a website-creation chat request, and view/search/manage their local `Library` without a forced sign-in wall.
 - [ ] **Single source of truth**: Navigation order and composer order come from `src/utils/navigation.ts` — never re-order or hardcode duplicate menus elsewhere.
 
 ## Canonical Navigation Order (Desktop Sidebar, Mobile Drawer & Tab Order)
 1. **New chat** (`new-chat`)
 2. **Images** (`images`) — includes **Poster** as a template/preset (`?view=poster` aliases here)
-3. **Websites** (`websites`)
-4. **Library** (`library`) — always before Plugins
-5. **Plugins** (`plugins`) — ordered `Connected → Works now → Coming soon`
-6. **More** (`tools`) — Omni Brain / Smart Tools / Video Studio
-7. **Projects** (`projects`)
-8. **Recents** (`recents`) — deduplicated newest-first
-9. **Account** (`account`, pinned at bottom) — **one entry only**:
+3. **Library** (`library`) — always before Plugins
+4. **Plugins** (`plugins`) — ordered `Connected → Works now → Coming soon`
+5. **More** (`tools`) — Omni Brain / Smart Tools / Video Studio
+6. **Projects** (`projects`)
+7. **Recents** (`recents`) — deduplicated newest-first
+8. **Account** (`account`, pinned at bottom) — **one entry only**:
    - Guest: `Sign in` (never `"Login"`)
    - Signed in: user profile (avatar, name, email) opening **Settings → Account** (where Logout lives, strictly once; never duplicated in sidebar or header menus)
+
+Website Builder is not a navigation destination. Direct website-building requests from chat (English, Roman Urdu, or Urdu script) open the builder with the prompt prefilled. Old `?view=websites` links fall back to chat.
 
 ## Poster Rule
 - [ ] Poster is a **mode/template inside Images** (`PRESETS` id `"poster"`, `3:4` aspect ratio), NOT a competing top-level navigation item.

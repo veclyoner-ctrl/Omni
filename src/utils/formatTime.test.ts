@@ -1,11 +1,31 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { formatReplyTime } from "./formatTime";
+import { formatLocalDateTime, formatReplyTime } from "./formatTime";
 
 describe("formatReplyTime", () => {
   it("formats 19:36 to 7:36 PM", () => {
     const d = new Date(2026, 11, 25, 19, 36, 0);
     assert.equal(formatReplyTime(d), "7:36 PM");
+  });
+
+  describe("formatLocalDateTime", () => {
+    it("formats valid timestamps in the runtime's local timezone", () => {
+      const oldTimezone = process.env.TZ;
+      process.env.TZ = "Asia/Karachi";
+      try {
+        assert.match(
+          formatLocalDateTime(Date.UTC(2026, 11, 25, 14, 20)),
+          /Dec 25, 2026.*7:20 PM/
+        );
+      } finally {
+        if (oldTimezone === undefined) delete process.env.TZ;
+        else process.env.TZ = oldTimezone;
+      }
+    });
+
+    it("returns an empty string for invalid timestamps", () => {
+      assert.equal(formatLocalDateTime("not-a-date"), "");
+    });
   });
 
   it("handles midnight edge case (00:00 to 12:00 AM)", () => {

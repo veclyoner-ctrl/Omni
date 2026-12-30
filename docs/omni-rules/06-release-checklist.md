@@ -17,4 +17,12 @@ Run before every GitHub push, Cloud Run publish, or Cloudflare Pages deploy:
   - Guest clicks `Plugins` → sees `Connected → Works now → Coming soon`, can enable `Weather` and ask live weather.
   - Composer toolbar reads left→right: `+` → `Think` → `Omni 0.5` → `Mic` → `Send/Voice call`; switching to `Omni 0.1` disables `Think` clearly.
   - `?view=poster` opens `Images` with `Poster` template selected.
+  - Website-building prompts in English, Roman Urdu, and Urdu script open the Website Builder; ordered explanations and explicit negations remain text-only.
+  - Sidebar has no Websites item; `?view=websites` falls back to chat.
+  - Settings → Plans lists Free before Pro and shows no purchase/checkout action.
+  - Build in phases displays ordered phase descriptions, current phase, and next action; One go still builds in one step.
   - Sidebar shows single `Sign in` entry for guests; signed-in profile opens `Settings → Account`.
+
+## Known release blocker
+
+- The client and shared server allowance helpers currently return unlimited usage and do not expose the requested 10-hour refill countdown, despite Supabase schema limits of 30 images, 4 videos, and 200 chat messages. The attempted allowance change was denied by the execution environment and was not applied. Do not mark a release that claims these limits/countdowns as complete until this discrepancy is resolved.

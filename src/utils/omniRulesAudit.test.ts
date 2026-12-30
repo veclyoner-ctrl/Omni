@@ -47,12 +47,11 @@ describe("Omni Rules Bundle & Canonical IA", () => {
   it("enforces canonical navigation order with Library before Plugins and Poster under Images", () => {
     assert.deepEqual(
       CANONICAL_PRIMARY_NAV_ITEMS.map((i) => i.id),
-      ["images", "websites", "library", "plugins", "tools"]
+      ["images", "library", "plugins", "tools"]
     );
     assert.deepEqual(CANONICAL_SIDEBAR_ORDER, [
       "new-chat",
       "images",
-      "websites",
       "library",
       "plugins",
       "tools",
@@ -73,13 +72,40 @@ describe("Omni Rules Bundle & Canonical IA", () => {
       imagesPreset: "poster",
     });
     assert.deepEqual(resolveViewAliasFromQuery("library"), { view: "library" });
+    assert.deepEqual(resolveViewAliasFromQuery("websites"), { view: "chat" });
     assert.equal(resolveViewAliasFromQuery("unknown-route"), null);
 
     const sidebar = fs.readFileSync(path.resolve("src/components/Sidebar.tsx"), "utf8");
+    const navigation = fs.readFileSync(path.resolve("src/utils/navigation.ts"), "utf8");
     assert.match(sidebar, /CANONICAL_PRIMARY_NAV_ITEMS/);
     assert.match(sidebar, /CANONICAL_ACCOUNT_SIGN_IN_LABEL/);
+    assert.doesNotMatch(sidebar, /websites|Websites/);
+    assert.doesNotMatch(navigation, /label: "Websites"/);
     assert.equal(CANONICAL_ACCOUNT_SIGN_IN_LABEL, "Sign in");
     assert.doesNotMatch(sidebar, />Login</);
+  });
+
+  it("routes website creation from chat and documents the phased builder and plans UI", () => {
+    const app = fs.readFileSync(path.resolve("src/App.tsx"), "utf8");
+    const builder = fs.readFileSync(path.resolve("src/components/WebsiteBuilderView.tsx"), "utf8");
+    const settings = fs.readFileSync(path.resolve("src/components/SettingsView.tsx"), "utf8");
+
+    assert.match(app, /setWebsiteBuilderRequest\(\{/);
+    assert.match(app, /setActiveView\("websiteBuilder"\)/);
+    assert.match(builder, /initialRequest/);
+    for (const phase of ["1\\. Plan", "2\\. Design", "3\\. Content", "4\\. Build & Preview"]) {
+      assert.match(builder, new RegExp(phase));
+    }
+    assert.match(builder, /Current phase:/);
+    assert.match(builder, /Next action:/);
+    assert.match(builder, /How phased building works/);
+    assert.match(settings, /Plans &amp; allowances/);
+    assert.match(
+      settings,
+      /border-2 border-blue-500[\s\S]*?<h3[\s\S]*?Free[\s\S]*?<\/section>[\s\S]*?<h3[\s\S]*?Pro/
+    );
+    assert.match(settings, /Coming soon/);
+    assert.match(settings, /price or checkout/);
   });
 
   it("unifies Sign in wording across App.tsx and image endpoint", () => {
