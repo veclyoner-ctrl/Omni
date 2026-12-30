@@ -6,6 +6,7 @@ import {
   PUBLIC_IMAGE_MODELS,
 } from "./_shared/geminiImage.ts";
 import { geminiKeySlotCount } from "./_shared/geminiKeyRotation.ts";
+import { CHAT_MODELS, FREE_IMAGE_PROVIDER_ORDER, MODEL_CONFIG_VERSION } from "./_shared/modelConfig.ts";
 
 interface Env {
   AI?: { run?: (...args: unknown[]) => Promise<unknown> };
@@ -27,13 +28,7 @@ interface EventContext {
   env: Env;
 }
 
-const PUBLIC_MODELS = [
-  "gemini-flash-lite-latest",
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite",
-  "gemini-3.5-flash",
-  "gemini-flash-latest",
-];
+const PUBLIC_MODELS: readonly string[] = CHAT_MODELS;
 
 function getCorsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin");
@@ -94,6 +89,8 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
       videoGeneration: hasKey ? "configured" : "not-configured",
       websiteBuilder: hasKey ? "configured" : "not-configured",
       models: PUBLIC_MODELS,
+      modelConfigVersion: MODEL_CONFIG_VERSION,
+      freeImageProviderOrder: FREE_IMAGE_PROVIDER_ORDER,
       googleAuth: Boolean(env?.GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_CLIENT_ID) ? "configured" : "not-configured",
       profileSyncMode: "non-blocking",
       supabaseSync: supabaseStatus,
