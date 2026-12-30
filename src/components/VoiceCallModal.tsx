@@ -75,7 +75,7 @@ export function VoiceCallModal({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaChunksRef = useRef<Blob[]>([]);
   const mediaStreamRef = useRef<MediaStream | null>(null);
-  const activeRef = useRef(false);
+  const activeRef = useRef(false); const userStopRef = useRef(false); const mutedRef = useRef(false); const committedRef = useRef(""); const sessionFinalRef = useRef("");
   const abortRef = useRef<AbortController | null>(null);
   const historyRef = useRef<Array<{ role: "user" | "assistant"; content: string }>>([]);
   const switchCallLanguage = (next: VoiceCallLanguage) => { callLanguageRef.current = next; setCallLanguage(next); try { window.localStorage.setItem("omni-voice-call-language", next); } catch {} try { recRef.current?.stop(); } catch {} setMicHint(`Listening in ${voiceCallLanguageOption(next).languageName} — Omni will reply in the same language.`); };
@@ -109,7 +109,7 @@ export function VoiceCallModal({
     stopRecorder();
   };
 
-  const stopAll = () => {
+  const stopAll = () => { userStopRef.current = true;
     activeRef.current = false;
     abortRef.current?.abort();
     abortRef.current = null;
@@ -125,7 +125,7 @@ export function VoiceCallModal({
     }
     activeRef.current = true;
     historyRef.current = [];
-    setMuted(false);
+    mutedRef.current = false; setMuted(false);
     setTranscript("");
     setReply("");
     setMicHint("");
@@ -238,7 +238,7 @@ export function VoiceCallModal({
   };
 
   const startMediaRecorderFallback = async () => {
-    if (!activeRef.current || muted) return;
+    if (!activeRef.current || mutedRef.current) return; userStopRef.current = false; setStatus("Listening");
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setMicHint("Voice recording is unavailable in this browser.");
       setStatus("Ready");
@@ -311,7 +311,7 @@ export function VoiceCallModal({
   };
 
   const startListening = () => {
-    if (!activeRef.current || muted) return;
+    if (!activeRef.current || mutedRef.current) return; userStopRef.current = false; setStatus("Listening");
     setMicHint("");
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecLike;
@@ -326,7 +326,7 @@ export function VoiceCallModal({
       stopInputCapture();
       const rec = new SpeechCtor();
       rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang;
-      rec.continuous = false;
+      rec.continuous = true;
       rec.interimResults = true;
       let latest = "";
       let handledErrorFallback = false;
@@ -339,7 +339,7 @@ export function VoiceCallModal({
         latest = t;
         setTranscript(t);
       };
-      rec.onend = () => {
+      rec.onend = () => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = callLanguageRef.current; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
         if (handledErrorFallback) return;
         if (latest.trim() && activeRef.current) {
           void sendVoiceTurn(latest);
@@ -347,7 +347,7 @@ export function VoiceCallModal({
           setStatus("Ready");
         }
       };
-      rec.onerror = (ev) => {
+      rec.onerror = (ev) => { if (ev?.error === "no-speech" || ev?.error === "aborted") return;
         const errCode = ev?.error || "";
         if (errCode === "aborted") return;
         if (errCode === "not-allowed" || errCode === "service-not-allowed") {
@@ -381,7 +381,7 @@ export function VoiceCallModal({
       }
       return;
     }
-    if (status === "Listening") {
+    if (status === "Listening") { userStopRef.current = true;
       if (mediaRecorderRef.current?.state === "recording") {
         mediaRecorderRef.current.stop();
       } else {
@@ -390,7 +390,7 @@ export function VoiceCallModal({
       return;
     }
     if (status === "Ready") {
-      setMuted(false);
+      mutedRef.current = false; setMuted(false);
       startListening();
     }
   };
