@@ -10,18 +10,15 @@ import {
   recordGeminiSlotCooldown,
   type GeminiKeySlot,
 } from "./geminiKeyRotation.ts";
+import { FREE_IMAGE_MODELS, IMAGE_MODELS } from "./modelConfig.ts";
 
 // Ordered strictly using documented Gemini Interactions image generation & editing models.
 // Note: "gemini-3.1-flash-lite-image" is the default general generation/editing model;
 // "gemini-nano-banana-3" and "gemini-3-pro-image" serve as supported high-quality fallbacks.
-export const PUBLIC_IMAGE_MODELS = [
-  "gemini-nano-banana-3",
-  "gemini-3.1-flash-lite-image",
-  "gemini-3-pro-image",
-] as const;
+export const PUBLIC_IMAGE_MODELS = IMAGE_MODELS;
 
 export const IMAGE_FALLBACK_PROVIDER = "pollinations" as const;
-export const IMAGE_FALLBACK_MODELS = ["flux", "turbo", "sana"] as const;
+export const IMAGE_FALLBACK_MODELS = FREE_IMAGE_MODELS;
 
 export const WORKERS_AI_T2I_MODELS = [
   "@cf/black-forest-labs/flux-2-klein-4b",
