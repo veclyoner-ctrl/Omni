@@ -1510,7 +1510,7 @@ export function SettingsView({
                       </span>
                     </div>
                     <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Ye paid plan hai. Neeche JazzCash se payment karein, phir screenshot bhej dein. Pro activate ho jayega. Pro payment neeche hai — Pricing mein Get Pro dabayein. Paid token limit will be higher than Free, aur free plan par rehne se koi pareshani nahi hogi. Free plan par rehne se koi pareshani nahi hogi.
+                      Ye paid plan hai. Neeche JazzCash se payment karein, phir screenshot bhej dein. Pro activate ho jayega. Pro payment neeche hai — Pricing mein Get Pro dabayein. Paid token limit will be higher than Free, aur free plan par rehne se koi pareshani nahi hogi. Neeche full JazzCash payment flow hai, aur both small and large prompts work karte hain. Free plan par rehne se koi pareshani nahi hogi.
                   </p>
                 </section>
               </div>
