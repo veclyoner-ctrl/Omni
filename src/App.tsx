@@ -183,6 +183,7 @@ import {
   extractPosterTextPlan,
   renderPosterCanvas,
 } from "./utils/posterTextOverlay";
+import { isCvPosterRequest } from "./utils/cvPoster";
 import { ensureWatermarkFreeImageDataUrl } from "./utils/watermarkCrop";
 
 let cachedGeoLocation: { coords: { latitude: number; longitude: number }; fetchedAt: number } | null = null;
@@ -1561,6 +1562,13 @@ export default function App() {
   const getShortGeneratedImageCaption = (promptText: string, isEdit: boolean): string => {
     const trimmed = (promptText || "").trim();
     const kind = detectVisualArtifactKind(trimmed) || "image";
+    if (isCvPosterRequest(trimmed)) {
+      if (/[\u0600-\u06FF]/.test(trimmed)) return "آپ کا CV پوسٹر تیار ہے 👇";
+      if (/\b(banao|bnao|banado|chahiye|mujhe|meri|mera)\b/i.test(trimmed)) {
+        return "Aap ka CV poster tayyar hai 👇";
+      }
+      return "Your CV poster is ready 👇";
+    }
     if (/[\u0600-\u06FF]/.test(trimmed)) {
       if (isEdit) return "آپ کی تصویر ایڈٹ کر دی گئی ہے 👇";
       if (kind === "logo") return "آپ کا لوگو تیار ہے 👇";
@@ -2463,7 +2471,10 @@ export default function App() {
             sawReceivedImage = true;
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
             const rawPrompt = ev.alt || text || "Omni image";
-            const posterPlan = !ev.edited ? extractPosterTextPlan(rawPrompt) : null;
+            const posterPlan =
+              !ev.edited && !isCvPosterRequest(rawPrompt)
+                ? extractPosterTextPlan(rawPrompt)
+                : null;
             const isServerTemplate =
               ev.provider === "poster-template" ||
               String(ev.mimeType || "").toLowerCase() === "image/svg+xml";

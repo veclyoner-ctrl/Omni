@@ -1,3 +1,5 @@
+import { isCvPosterRequest } from "./cvPoster.ts";
+
 export interface ImageLimitState {
   limitedUntil: number; // Unix ms timestamp
   isEstimated: boolean; // true when API did not return an exact retry-after/reset time
@@ -236,6 +238,7 @@ export function isImageEditIntent(text: string, hasImageAttachment = false): boo
   const trimmed = (text || "").trim();
   if (!trimmed && !hasImageAttachment) return false;
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
+  if (isCvPosterRequest(trimmed)) return false;
 
   const n = normalizeMediaText(trimmed);
   const editKeywordsEn =
@@ -831,8 +834,9 @@ export function isVagueImageRequest(text: string): boolean {
 export function isImageCreateIntent(text: string): boolean {
   const trimmed = (text || "").trim();
   if (!trimmed) return false;
-  if (/\b(poster|image|tasveer|banner|thumbnail|logo|flyer)\b[^.!?\n]{0,40}\b(generate\s*(karo|karke|kar\s*do|kar\s*dein))\b/i.test(trimmed) && !/\b(do not|don't|never|mat|nahi|nahin|nhi)\s+(?:\w+\s+){0,2}(generate|banao|bana)\b/i.test(trimmed)) return true;
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
+  if (isCvPosterRequest(trimmed)) return true;
+  if (/\b(poster|image|tasveer|banner|thumbnail|logo|flyer)\b[^.!?\n]{0,40}\b(generate\s*(karo|karke|kar\s*do|kar\s*dein))\b/i.test(trimmed) && !/\b(do not|don't|never|mat|nahi|nahin|nhi)\s+(?:\w+\s+){0,2}(generate|banao|bana)\b/i.test(trimmed)) return true;
   if (isVagueBusinessCreationRequest(trimmed)) return true;
   if (isSpecificNatureScenePrompt(trimmed)) return true;
 
