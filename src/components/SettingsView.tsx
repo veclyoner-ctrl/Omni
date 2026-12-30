@@ -367,7 +367,7 @@ export function SettingsView({
           )}
         </div>
 
-        {/* Clean ChatGPT-style two-column settings layout */}
+        {/* Clean settings-style two-column settings layout */}
         <div className="flex flex-col sm:flex-row gap-6 pt-3">
           <nav
             className="flex sm:flex-col gap-1 sm:w-44 shrink-0 overflow-x-auto pb-2 sm:pb-0"

@@ -19,7 +19,7 @@ const FREE_FEATURES = [
 
 const PRO_FEATURES = [
   "Free ki har cheez, aur:",
-  "Zyada messages aur zyada uploads",
+  "Unlimited chat — bina limit baat karein",
   "Advanced models ke saath behtar jawab",
   "Zyada image creation aur voice",
   "Lambi memory aur zyada context",
@@ -28,7 +28,7 @@ const PRO_FEATURES = [
 ];
 
 const COMPARE_ROWS: Array<[string, string, string]> = [
-  ["AI chat", "Limited", "Zyada"],
+  ["AI chat", "Limited (free limit)", "Unlimited"],
   ["File uploads", "Limited", "Zyada"],
   ["Image creation", "Limited", "Zyada"],
   ["Voice", "Limited", "Zyada"],
@@ -45,7 +45,7 @@ const FAQS: Array<[string, string]> = [
   ["Kya number sab ko dikhta hai?", "Nahi. Payment number sirf signed-in user ko Get Pro dabane par backend se milta hai, public page par nahi hota."],
 ];
 
-// Plan settings arranged like ChatGPT pricing: heading, plan cards
+// Plan settings arranged in settings order: heading, plan cards
 // (name, tagline, price/month, CTA, feature checklist), then payment,
 // comparison table and FAQ. The JazzCash number is never in the frontend
 // bundle; it is fetched from the private backend env only after a
