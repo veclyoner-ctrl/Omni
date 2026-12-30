@@ -1,4 +1,9 @@
 import {
+  GEMINI_API_REVISION,
+  GEMINI_INTERACTIONS_ENDPOINT,
+  GEMINI_VIDEO_MODEL,
+} from "../../../src/utils/modelConfig.ts";
+import {
   refundOmniAllowance,
   reserveOmniAllowance,
   type OmniAllowanceEnv,
@@ -204,8 +209,8 @@ export async function handleGeminiVideoRequest(
     let response: Response;
     try {
       response = await fetchFn(
-        "https://generativelanguage.googleapis.com/v1beta/interactions/" + encodeURIComponent(job.interactionId),
-        { method: "GET", headers: { "x-goog-api-key": apiKey, "Api-Revision": "2026-05-20" } },
+        `${GEMINI_INTERACTIONS_ENDPOINT}/${encodeURIComponent(job.interactionId)}`,
+        { method: "GET", headers: { "x-goog-api-key": apiKey, "Api-Revision": GEMINI_API_REVISION } },
       );
     } catch {
       return json({ error: "Could not check video generation status. You can safely retry the status check.", retryable: true }, 503);
@@ -273,15 +278,15 @@ export async function handleGeminiVideoRequest(
 
   let response: Response;
   try {
-    response = await fetchFn("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    response = await fetchFn(GEMINI_INTERACTIONS_ENDPOINT, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "x-goog-api-key": apiKey,
-        "Api-Revision": "2026-05-20",
+        "Api-Revision": GEMINI_API_REVISION,
       },
       body: JSON.stringify({
-        model: "gemini-omni-1.2-flash",
+        model: GEMINI_VIDEO_MODEL,
         background: true,
         store: true,
         stream: false,

@@ -1,6 +1,11 @@
+import {
+  GEMINI_TTS_MODELS,
+  buildGeminiGenerateContentEndpoint,
+} from "../../src/utils/modelConfig.ts";
+import { getGeminiKeySlots, type GeminiKeyEnv } from "./_shared/geminiKeyRotation.ts";
 import { isSameOriginRequest } from "./_shared/security.ts";
 
-interface Env {
+interface Env extends GeminiKeyEnv {
   GEMINI_API_KEY?: string;
 }
 
@@ -12,10 +17,7 @@ interface EventContext {
 export type CloudVoiceName = "Kore" | "Charon" | "Leda";
 
 export const MAX_CLOUD_TTS_CHARS = 1200;
-export const GEMINI_TTS_MODELS = [
-  "gemini-3.8-flash-tts",
-  "gemini-3.8-flash-lite-tts",
-] as const;
+export { GEMINI_TTS_MODELS };
 
 function getCorsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin");
@@ -227,7 +229,8 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   if (!isSameOriginRequest(request)) {
     return jsonResponse({ error: "Cross-origin request blocked." }, 403, request);
   }
-  const apiKey = env?.GEMINI_API_KEY?.trim();
+  const keySlots = getGeminiKeySlots(env || {});
+  const apiKey = keySlots[0]?.key || "";
   if (!apiKey) {
     return jsonResponse({ error: "Cloud voice synthesis is not configured on this server." }, 503, request);
   }
@@ -256,23 +259,22 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   let lastErrText = "";
 
   for (const ttsModel of GEMINI_TTS_MODELS) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      ttsModel
-    )}:generateContent`;
+    const endpoint = buildGeminiGenerateContentEndpoint(ttsModel);
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (attempt > 0) {
-        await new Promise((r) => setTimeout(r, 180 + Math.random() * 120));
-      }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 14000);
-      try {
-        const resp = await fetch(endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
+    for (const slot of keySlots) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) {
+          await new Promise((r) => setTimeout(r, 180 + Math.random() * 120));
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 14000);
+        try {
+          const resp = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": slot.key,
+            },
           signal: controller.signal,
           body: JSON.stringify({
             contents: [
@@ -351,6 +353,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
         console.error(`[omni/tts] fetch error: model=${ttsModel}`, err instanceof Error ? err.message : err);
       } finally {
         clearTimeout(timer);
+      }
       }
     }
   }

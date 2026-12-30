@@ -1,10 +1,16 @@
+import {
+  GEMINI_TRANSCRIBE_MODELS,
+  WORKERS_AI_WHISPER_MODEL,
+  buildGeminiGenerateContentEndpoint,
+} from "../../src/utils/modelConfig.ts";
+import { getGeminiKeySlots, type GeminiKeyEnv } from "./_shared/geminiKeyRotation.ts";
 import { isSameOriginRequest } from "./_shared/security.ts";
 
 interface WorkersAIBinding {
   run(model: string, input: Record<string, unknown>): Promise<unknown>;
 }
 
-interface Env {
+interface Env extends GeminiKeyEnv {
   GEMINI_API_KEY?: string;
   AI?: WorkersAIBinding;
 }
@@ -14,11 +20,7 @@ interface EventContext {
   env: Env;
 }
 
-const TRANSCRIBE_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-flash-lite-latest",
-  "gemini-2.5-flash-lite",
-] as const;
+const TRANSCRIBE_MODELS = GEMINI_TRANSCRIBE_MODELS;
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 
 function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
@@ -74,7 +76,7 @@ async function transcribeWithWorkersAI(
 ): Promise<string> {
   if (typeof env?.AI?.run !== "function") return "";
   try {
-    const result = await env.AI.run("@cf/openai/whisper", {
+    const result = await env.AI.run(WORKERS_AI_WHISPER_MODEL, {
       audio: Array.from(audioBytes),
     });
     if (!result || typeof result !== "object") return "";
@@ -97,7 +99,8 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   if (!isSameOriginRequest(request)) {
     return jsonResponse({ error: "Cross-origin request blocked." }, 403, request);
   }
-  const apiKey = env?.GEMINI_API_KEY?.trim() || "";
+  const keySlots = getGeminiKeySlots(env || {});
+  const apiKey = keySlots[0]?.key || "";
 
   let body: { audioDataUrl?: string; languageHint?: string };
   try {
@@ -138,42 +141,44 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
       ? "Transcribe the spoken audio verbatim in Roman Urdu or English as spoken. Output ONLY the transcribed words, nothing else."
       : "Transcribe the spoken audio accurately in its spoken language (English, Japanese, Chinese, Urdu, or Roman Urdu). Output ONLY the transcribed words, nothing else.";
 
-  if (apiKey) {
+  if (keySlots.length > 0) {
     for (const model of TRANSCRIBE_MODELS) {
-      try {
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-goog-api-key": apiKey,
-            },
-            body: JSON.stringify({
-              contents: [
-                {
-                  role: "user",
-                  parts: [
-                    { inlineData: { mimeType: parsed.mimeType, data: parsed.data } },
-                    { text: instruction },
-                  ],
-                },
-              ],
-              generationConfig: { temperature: 0, maxOutputTokens: 512 },
-            }),
-          }
-        );
-        if (!resp.ok) continue;
-        const data = (await resp.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const text = (data.candidates?.[0]?.content?.parts ?? [])
-          .map((p) => p.text ?? "")
-          .join("")
-          .trim();
-        if (text) return jsonResponse({ text, provider: "gemini" }, 200, request);
-      } catch {
-        // Try the next Gemini model before using the Cloudflare fallback.
+      for (const slot of keySlots) {
+        try {
+          const resp = await fetch(
+            buildGeminiGenerateContentEndpoint(model),
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": slot.key,
+              },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    role: "user",
+                    parts: [
+                      { inlineData: { mimeType: parsed.mimeType, data: parsed.data } },
+                      { text: instruction },
+                    ],
+                  },
+                ],
+                generationConfig: { temperature: 0, maxOutputTokens: 512 },
+              }),
+            }
+          );
+          if (!resp.ok) continue;
+          const data = (await resp.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const text = (data.candidates?.[0]?.content?.parts ?? [])
+            .map((p) => p.text ?? "")
+            .join("")
+            .trim();
+          if (text) return jsonResponse({ text, provider: "gemini", model }, 200, request);
+        } catch {
+          // Try the next key slot or model before using the Cloudflare fallback.
+        }
       }
     }
   }

@@ -5,6 +5,24 @@ import crypto from "crypto";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
 import {
+  DETERMINISTIC_TEMPLATE_MODEL,
+  DETERMINISTIC_TEMPLATE_PROVIDER,
+  GEMINI_TRANSCRIBE_MODELS,
+  GEMINI_TTS_MODELS,
+  GEMINI_VIDEO_MODEL,
+  IMAGE_FALLBACK_ORDER,
+  OMNI_TIER_CHAT_MODELS,
+  POLLINATIONS_BACKGROUND_MODELS,
+  POLLINATIONS_BACKGROUND_PROVIDER,
+  POLLINATIONS_IMAGE_BASE_URL,
+  POLLINATIONS_ORIGIN,
+  PUBLIC_CHAT_MODELS,
+  WORKERS_AI_CHAT_MODEL,
+  WORKERS_AI_WHISPER_MODEL,
+  buildGeminiGenerateContentEndpoint,
+} from "./src/utils/modelConfig.ts";
+import { loadOmniRuntimeModelConfig } from "./functions/api/_shared/modelConfigLoader.ts";
+import {
   buildImageHealthReport,
   generateOmniImage,
   generatePollinationsFluxBackground,
@@ -546,6 +564,7 @@ async function callPublicImageChain(
   | { ok: false; status: number; errorStatus: string; quotaHit?: boolean; retryAfterMs?: number; isEstimated?: boolean; posterFallbackDisabled?: boolean }
 > {
   const keySlots = getGeminiKeySlots(process.env);
+  const runtimeModels = await loadOmniRuntimeModelConfig(process.env);
   const result = await generateOmniImage(apiKey, parts, aspectRatio, {
     onProgress: options?.onProgress,
     isEdit: options?.isEdit,
@@ -554,6 +573,11 @@ async function callPublicImageChain(
     cloudflareAccountId: (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim() || undefined,
     cloudflareApiToken: (process.env.CLOUDFLARE_API_TOKEN || "").trim() || undefined,
     aiHordeApiKey: (process.env.AI_HORDE_API_KEY || "").trim() || undefined,
+    pollinationsApiKey: (process.env.POLLINATIONS_API_KEY || "").trim() || undefined,
+    pollinationsEndpoint: runtimeModels.pollinationsEndpoint,
+    pollinationsModels: runtimeModels.pollinationsModels,
+    imageModels: runtimeModels.imageModels,
+    imageEndpoint: runtimeModels.imageEndpoint,
   });
   if (result.ok) return result;
   if (result.quotaHit) {
@@ -584,17 +608,21 @@ function mapOmniModel(
   const resolvedThinking = resolveThinkingForModel(safeId, rawThinking, rawThinkingLevel);
   switch (safeId) {
     case "omni-0.1":
-      return { model: "gemini-flash-lite-latest", thinkingLevel: undefined, temperature: 0.15 };
+      return {
+        model: OMNI_TIER_CHAT_MODELS["omni-0.1"],
+        thinkingLevel: undefined,
+        temperature: 0.15,
+      };
     case "omni-1.2":
       return {
-        model: "gemini-4-hydrogen",
+        model: OMNI_TIER_CHAT_MODELS["omni-1.2-server"],
         thinkingLevel: resolvedThinking.enabled ? resolvedThinking.level ?? "high" : "low",
         temperature: 0.4,
       };
     case "omni-0.5":
     default:
       return {
-        model: "gemini-3.5-flash-lite",
+        model: OMNI_TIER_CHAT_MODELS["omni-0.5"],
         thinkingLevel: resolvedThinking.enabled ? resolvedThinking.level ?? "medium" : undefined,
         temperature: 0.3,
       };
@@ -1325,15 +1353,7 @@ function computeRetryDelayMs(attemptIndex: number): number {
 }
 
 function buildModelCandidates(primaryModel: string): string[] {
-  const all = [
-    primaryModel,
-    "gemini-flash-lite-latest",
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-    "gemini-3.5-flash",
-    "gemini-flash-latest",
-  ];
-  return Array.from(new Set(all));
+  return Array.from(new Set([primaryModel, ...PUBLIC_CHAT_MODELS]));
 }
 
 function buildAttemptSchedule(candidates: string[], minAttempts = 4): string[] {
@@ -2347,9 +2367,9 @@ async function startServer() {
           width: POSTER_CANVAS_WIDTH,
           height: POSTER_CANVAS_HEIGHT,
           edited: false,
-          model: "deterministic-poster-template",
+          model: DETERMINISTIC_TEMPLATE_MODEL,
           fallbackUsed: true,
-          provider: "poster-template",
+          provider: DETERMINISTIC_TEMPLATE_PROVIDER,
           posterMode: true,
           posterFallbackDisabled: true,
         });
@@ -2429,14 +2449,19 @@ async function startServer() {
             creditDeducted: 0,
           });
         } else {
-          if (isPosterMode && posterPlan) {
+          if (isPosterMode) {
+            const runtimeModels = await loadOmniRuntimeModelConfig(process.env);
             const posterDims = resolvePosterDimensions({ aspectRatio: inferredAspectRatio });
+            const freeBgPrompt = posterPlan ? posterPlan.backgroundPrompt : promptForModel;
             const freeBg = await generatePollinationsFluxBackground(
-              posterPlan.backgroundPrompt,
+              freeBgPrompt,
               inferredAspectRatio,
               {
                 width: posterDims.width,
                 height: posterDims.height,
+                models: runtimeModels.pollinationsBackgroundModels,
+                pollinationsEndpoint: runtimeModels.pollinationsEndpoint,
+                pollinationsApiKey: (process.env.POLLINATIONS_API_KEY || "").trim() || undefined,
                 onProgress: (statusText) => sendEvent({ type: "status", text: statusText }),
               }
             );
@@ -2450,9 +2475,9 @@ async function startServer() {
                 width: freeBg.width ?? posterDims.width,
                 height: freeBg.height ?? posterDims.height,
                 edited: false,
-                model: freeBg.model || "flux",
+                model: freeBg.model || POLLINATIONS_BACKGROUND_MODELS[0],
                 fallbackUsed: true,
-                provider: freeBg.provider || "pollinations-flux",
+                provider: freeBg.provider || POLLINATIONS_BACKGROUND_PROVIDER,
                 ...(typeof freeBg.seed === "number" ? { seed: freeBg.seed } : {}),
                 posterMode: true,
               });
@@ -2594,7 +2619,10 @@ async function startServer() {
       try {
         const mcqInteraction = await withRetry(() =>
           ai.interactions.create({
-            model: geminiModel === "gemini-3.5-flash-lite" ? "gemini-helium" : geminiModel,
+            model:
+              geminiModel === OMNI_TIER_CHAT_MODELS["omni-0.5"]
+                ? OMNI_TIER_CHAT_MODELS["search-agent"]
+                : geminiModel,
             input: buildMcqQuizInput(cleanPrompt),
             system_instruction: systemInstruction,
             store: false,
@@ -2755,7 +2783,7 @@ async function startServer() {
           });
           const mapsInteraction = await withRetry(() =>
             ai.interactions.create({
-              model: "gemini-helium",
+              model: OMNI_TIER_CHAT_MODELS["search-agent"],
               input: inputPayload as never,
               system_instruction: systemInstruction,
               tools: [mapsTool as never],
@@ -2848,7 +2876,8 @@ async function startServer() {
       }
 
       // Stream text response with silent exponential backoff + jitter + model fallback (>=4 attempts) & partial continuation
-      const primaryChatModel = useSearch && !cleanContinuationPrefix ? "gemini-helium" : geminiModel;
+      const primaryChatModel =
+        useSearch && !cleanContinuationPrefix ? OMNI_TIER_CHAT_MODELS["search-agent"] : geminiModel;
       const modelCandidates = buildModelCandidates(primaryChatModel);
       const attemptSchedule = buildAttemptSchedule(modelCandidates, 4);
       const maxOutputTokens = computeChatMaxOutputTokens({
@@ -2891,7 +2920,7 @@ async function startServer() {
           await new Promise((r) => setTimeout(r, computeRetryDelayMs(i - 1)));
         }
 
-        const allowSearch = searchEnabled && candidateModel === "gemini-helium";
+        const allowSearch = searchEnabled && candidateModel === OMNI_TIER_CHAT_MODELS["search-agent"];
         const activePrefix = cleanContinuationPrefix + emittedText;
         const generationConfig: Record<string, unknown> = {
           max_output_tokens: maxOutputTokens,
@@ -3333,7 +3362,7 @@ async function startServer() {
     }
     try {
       const interaction = await audioAi.interactions.create({
-        model: "gemini-3.5-transcribe",
+        model: GEMINI_TRANSCRIBE_MODELS[0],
         input: [
           {
             type: "audio",
@@ -3361,7 +3390,8 @@ async function startServer() {
 
   // --- Cloud Voice Replies TTS (Gemini TTS primary + Express parity with functions/api/tts.ts) ---
   app.post("/api/tts", async (req, res) => {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    const keySlots = getGeminiKeySlots(process.env);
+    const apiKey = keySlots[0]?.key || "";
     if (!apiKey) {
       res.status(503).json({ error: "Cloud voice synthesis is not configured on this server." });
       return;
@@ -3384,83 +3414,91 @@ async function startServer() {
       typeof voiceType === "string" ? voiceType : "default"
     );
     const ttsPrompt = buildCloudTtsPrompt(cleanText, { language: langStr, isChild });
+    const runtimeModels = await loadOmniRuntimeModelConfig(process.env);
+    const ttsModels = runtimeModels.ttsModels.length > 0 ? runtimeModels.ttsModels : [...GEMINI_TTS_MODELS];
 
-    // 1) Primary: current Gemini 3.8 Flash TTS model
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 16000);
-      try {
-        const resp = await fetch(
-          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-goog-api-key": apiKey,
-            },
-            signal: controller.signal,
-            body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: ttsPrompt }] }],
-              generationConfig: {
-                responseModalities: ["AUDIO"],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName },
-                  },
+    // 1) Primary: current Gemini 3.8 Flash TTS model chain (with key-slot rotation)
+    for (const ttsModel of ttsModels) {
+      for (const slot of keySlots) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 16000);
+          try {
+            const resp = await fetch(
+              buildGeminiGenerateContentEndpoint(ttsModel),
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "x-goog-api-key": slot.key,
                 },
-              },
-            }),
-          }
-        );
+                signal: controller.signal,
+                body: JSON.stringify({
+                  contents: [{ role: "user", parts: [{ text: ttsPrompt }] }],
+                  generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: {
+                      voiceConfig: {
+                        prebuiltVoiceConfig: { voiceName },
+                      },
+                    },
+                  },
+                }),
+              }
+            );
 
-        if (resp.ok) {
-          const data = (await resp.json()) as {
-            candidates?: Array<{
-              content?: {
-                parts?: Array<{
-                  inlineData?: { mimeType?: string; data?: string };
+            if (resp.ok) {
+              const data = (await resp.json()) as {
+                candidates?: Array<{
+                  content?: {
+                    parts?: Array<{
+                      inlineData?: { mimeType?: string; data?: string };
+                    }>;
+                  };
                 }>;
               };
-            }>;
-          };
-          const audioPart = (data.candidates?.[0]?.content?.parts ?? []).find(
-            (p) => typeof p?.inlineData?.data === "string" && p.inlineData.data.length > 0
-          );
-          if (audioPart?.inlineData?.data) {
-            const rawBytes = new Uint8Array(Buffer.from(audioPart.inlineData.data, "base64"));
-            if (rawBytes.byteLength > 0) {
-              const sampleRate = parsePcmSampleRate(audioPart.inlineData.mimeType);
-              const wavBytes =
-                audioPart.inlineData.mimeType?.toLowerCase().includes("wav") ||
-                isWavBytes(rawBytes)
-                  ? rawBytes
-                  : wrapPcmAsWav(rawBytes, sampleRate, 1, 16);
-              res
-                .status(200)
-                .set({
-                  "Content-Type": "audio/wav",
-                  "Cache-Control": "no-store",
-                  "X-Content-Type-Options": "nosniff",
-                  "X-Omni-TTS-Voice": voiceName,
-                  "X-Omni-TTS-Provider": "gemini",
-                  "Access-Control-Expose-Headers": "X-Omni-TTS-Voice, X-Omni-TTS-Provider",
-                })
-                .send(Buffer.from(wavBytes));
-              return;
+              const audioPart = (data.candidates?.[0]?.content?.parts ?? []).find(
+                (p) => typeof p?.inlineData?.data === "string" && p.inlineData.data.length > 0
+              );
+              if (audioPart?.inlineData?.data) {
+                const rawBytes = new Uint8Array(Buffer.from(audioPart.inlineData.data, "base64"));
+                if (rawBytes.byteLength > 0) {
+                  const sampleRate = parsePcmSampleRate(audioPart.inlineData.mimeType);
+                  const wavBytes =
+                    audioPart.inlineData.mimeType?.toLowerCase().includes("wav") ||
+                    isWavBytes(rawBytes)
+                      ? rawBytes
+                      : wrapPcmAsWav(rawBytes, sampleRate, 1, 16);
+                  res
+                    .status(200)
+                    .set({
+                      "Content-Type": "audio/wav",
+                      "Cache-Control": "no-store",
+                      "X-Content-Type-Options": "nosniff",
+                      "X-Omni-TTS-Voice": voiceName,
+                      "X-Omni-TTS-Provider": "gemini",
+                      "X-Omni-TTS-Model": ttsModel,
+                      "Access-Control-Expose-Headers": "X-Omni-TTS-Voice, X-Omni-TTS-Provider, X-Omni-TTS-Model",
+                    })
+                    .send(Buffer.from(wavBytes));
+                  return;
+                }
+              }
             }
+          } finally {
+            clearTimeout(timer);
           }
+        } catch {
+          // try next key slot / model
         }
-      } finally {
-        clearTimeout(timer);
       }
-    } catch {
-      // fall through to Interactions audioAi backup
     }
 
-    // 2) Secondary server backup via audioAi (gemini-3.8-flash-lite-tts)
+    // 2) Secondary server backup via audioAi (shared lite TTS model)
     try {
+      const backupTtsModel = ttsModels[1] || GEMINI_TTS_MODELS[1];
       const interaction = await audioAi.interactions.create({
-        model: "gemini-3.8-flash-lite-tts",
+        model: backupTtsModel,
         input: cleanText,
         response_format: { type: "audio" },
         generation_config: {
@@ -3484,7 +3522,8 @@ async function startServer() {
             "X-Content-Type-Options": "nosniff",
             "X-Omni-TTS-Voice": voiceName,
             "X-Omni-TTS-Provider": "gemini",
-            "Access-Control-Expose-Headers": "X-Omni-TTS-Voice, X-Omni-TTS-Provider",
+            "X-Omni-TTS-Model": backupTtsModel,
+            "Access-Control-Expose-Headers": "X-Omni-TTS-Voice, X-Omni-TTS-Provider, X-Omni-TTS-Model",
           })
           .send(Buffer.from(wavBytes));
         return;
@@ -3497,17 +3536,38 @@ async function startServer() {
   });
 
   // --- Health Check Endpoint (Cloudflare Pages parity with functions/api/health.ts) ---
-  app.get("/api/health", (_req, res) => {
+  app.get("/api/health", async (req, res) => {
+    const runProbe = req.query.probe === "1";
     const geminiKeySlots = getGeminiKeySlots(process.env).length;
     const hasKey = geminiKeySlots > 0;
     const hasCfRest = Boolean(
       process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim()
     );
+    const runtimeConfig = await loadOmniRuntimeModelConfig(process.env);
     const imageHealth = buildImageHealthReport({
       hasGeminiKey: hasKey,
       hasWorkersAi: hasCfRest,
       geminiKeySlotsConfigured: geminiKeySlots,
     });
+    let probe: { pollinationsReachable: boolean; geminiConfigured: boolean; checkedAt: number } | undefined;
+    if (runProbe) {
+      let pollinationsReachable = false;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2_500);
+      try {
+        const pResp = await fetch(POLLINATIONS_ORIGIN, { method: "HEAD", signal: controller.signal });
+        pollinationsReachable = pResp.status > 0;
+      } catch {
+        pollinationsReachable = false;
+      } finally {
+        clearTimeout(timer);
+      }
+      probe = {
+        pollinationsReachable,
+        geminiConfigured: hasKey,
+        checkedAt: Date.now(),
+      };
+    }
     res.status(200).json({
       ok: true,
       service: "omni",
@@ -3516,17 +3576,24 @@ async function startServer() {
         chat: hasKey ? "configured" : "not-configured",
         geminiKeyRotation: geminiKeySlots > 1 ? "configured" : hasKey ? "single-key" : "not-configured",
         geminiKeySlotsConfigured: geminiKeySlots,
+        workersAiChatModel: WORKERS_AI_CHAT_MODEL,
+        workersAiWhisperModel: WORKERS_AI_WHISPER_MODEL,
+        pollinationsApiKeyConfigured: Boolean(process.env.POLLINATIONS_API_KEY?.trim()),
         ...imageHealth,
-        models: [
-          "gemini-flash-lite-latest",
-          "gemini-3.5-flash-lite",
-          "gemini-3.1-flash-lite",
-          "gemini-3.5-flash",
-          "gemini-flash-latest",
-        ],
+        imageModels: runtimeConfig.imageModels,
+        imageEndpoint: runtimeConfig.imageEndpoint,
+        pollinationsEndpoint: runtimeConfig.pollinationsEndpoint || POLLINATIONS_IMAGE_BASE_URL,
+        fallbackOrder: runtimeConfig.fallbackOrder || IMAGE_FALLBACK_ORDER,
+        ttsModels: runtimeConfig.ttsModels || GEMINI_TTS_MODELS,
+        transcribeModels: runtimeConfig.transcribeModels || GEMINI_TRANSCRIBE_MODELS,
+        videoModel: runtimeConfig.videoModel || GEMINI_VIDEO_MODEL,
+        models: runtimeConfig.chatModels || PUBLIC_CHAT_MODELS,
+        modelConfigSource: runtimeConfig.source,
+        supabaseModelConfig: runtimeConfig.source === "supabase-merged" ? "active" : "code-default",
         googleAuth: Boolean(process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID)
           ? "configured"
           : "not-configured",
+        ...(probe ? { probe } : {}),
       },
     });
   });

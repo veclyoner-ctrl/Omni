@@ -1,3 +1,10 @@
+import {
+  WEBSITE_AGENT_MODEL,
+  WEBSITE_BUILD_MODELS,
+  WEBSITE_RESEARCH_MODELS,
+  WEBSITE_STRUCTURE_MODELS,
+  buildGeminiGenerateContentEndpoint,
+} from "../../../src/utils/modelConfig.ts";
 import type {
   WebsiteCategoryId,
   WebsiteContentSpec,
@@ -22,24 +29,9 @@ import {
 import { renderWebsiteHtml } from "../../../src/utils/websiteHtmlRenderer.ts";
 import { fetchLiveWebSearchFallback } from "./webSearchFallback.ts";
 
-const RESEARCH_MODELS = [
-  "gemini-flash-latest",
-  "gemini-3.5-flash",
-  "gemini-3.5-flash-lite",
-  "gemini-flash-lite-latest",
-];
-
-const STRUCTURE_MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-flash-lite-latest",
-  "gemini-3.1-flash-lite",
-];
-
-const WEBSITE_MODELS = [
-  "gemini-3.5-flash",
-  "gemini-flash-latest",
-  "gemini-flash-lite-latest",
-];
+const RESEARCH_MODELS = [...WEBSITE_RESEARCH_MODELS];
+const STRUCTURE_MODELS = [...WEBSITE_STRUCTURE_MODELS];
+const WEBSITE_MODELS = [...WEBSITE_BUILD_MODELS];
 
 async function callGeminiRestJson(options: {
   apiKey: string;
@@ -57,7 +49,7 @@ async function callGeminiRestJson(options: {
   const fetchImpl = options.fetchFn || fetch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 12_000);
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:generateContent`;
+  const url = buildGeminiGenerateContentEndpoint(options.model);
 
   // Grounding tool calls MUST NOT combine responseMimeType/responseSchema with googleSearch.
   const generationConfig: Record<string, unknown> = {
@@ -502,12 +494,7 @@ export async function researchIncomeProjectWithGenAiSdk(options: {
     "Avoid hype. Never mention Omni.";
   const groundedPrompt = `Search Google and research this online income / business project with real current websites and examples: ${cleanTopic}`;
 
-  const sdkModels = [
-    "gemini-flash-latest",
-    "gemini-3.5-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-flash-lite-latest",
-  ];
+  const sdkModels = [...WEBSITE_RESEARCH_MODELS];
 
   let groundedTextWithoutSources = "";
   let sdkAttempts = 0;
@@ -576,7 +563,7 @@ export async function researchIncomeProjectWithGenAiSdk(options: {
   const allSdkQuotaExhausted = sdkAttempts > 0 && sdk429Count === sdkAttempts;
 
   if (options.client.interactions?.create && !allSdkQuotaExhausted) {
-    for (const model of ["gemini-helium"]) {
+    for (const model of [WEBSITE_AGENT_MODEL]) {
       try {
         const interaction = await Promise.race([
           options.client.interactions.create({

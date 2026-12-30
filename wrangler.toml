@@ -1,0 +1,31 @@
+# Cloudflare Pages configuration for Omni
+# Secrets must NEVER be committed here — configure them in:
+#   Cloudflare Dashboard -> Pages -> Settings -> Environment variables (Secrets)
+#   or via `wrangler pages secret put <NAME>`.
+#
+# Required/optional Pages secrets used by functions/api/*:
+#   GEMINI_API_KEY              (slot 1 Gemini API key; paid tier required for Gemini image/video)
+#   GEMINI_API_KEY_1            (optional override for slot 1)
+#   GEMINI_API_KEY_2            (optional rotation slot 2 — separate GCP project)
+#   GEMINI_API_KEY_3            (optional rotation slot 3 — separate GCP project)
+#   GEMINI_API_KEY_4            (optional rotation slot 4 — separate GCP project)
+#   POLLINATIONS_API_KEY        (optional Bearer token for Pollinations image endpoint)
+#   GOOGLE_CLIENT_ID            (Google Identity Services OAuth client ID)
+#   VITE_GOOGLE_CLIENT_ID       (build-time public Google client ID)
+#   SUPABASE_URL                (authoritative Supabase project URL)
+#   SUPABASE_ANON_KEY           (optional public anon key; read-only RPCs)
+#   SUPABASE_SERVICE_ROLE_KEY   (server-only secret for profile/workspace/allowance RPCs)
+#   SUPABASE_SECRET_KEY         (optional alias for SUPABASE_SERVICE_ROLE_KEY)
+#   CLOUDFLARE_ACCOUNT_ID       (optional REST fallback for Workers AI outside Pages binding)
+#   CLOUDFLARE_API_TOKEN        (optional REST token for Workers AI outside Pages binding)
+#   AI_HORDE_API_KEY            (optional key for img2img community fallback)
+#   SESSION_SECRET              (optional HMAC secret for session cookies)
+#   WEBSITE_QUOTA_SECRET        (optional HMAC secret for website quota tokens)
+
+name = "omni"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+[ai]
+binding = "AI"

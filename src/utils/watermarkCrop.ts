@@ -1,4 +1,10 @@
 import {
+  DETERMINISTIC_TEMPLATE_MODEL,
+  DETERMINISTIC_TEMPLATE_PROVIDER,
+  POLLINATIONS_BACKGROUND_MODELS,
+  POLLINATIONS_BACKGROUND_PROVIDER,
+} from "./modelConfig.ts";
+import {
   computeWatermarkCropRect,
   isPollinationsProvider,
   resolvePosterDimensions,
@@ -189,8 +195,8 @@ export async function ensureWatermarkFreeImageDataUrl(
       ok: true,
       dataUrl: croppedDataUrl,
       mimeType: "image/png",
-      provider: params.provider || "pollinations-flux",
-      model: params.model || "flux",
+      provider: params.provider || POLLINATIONS_BACKGROUND_PROVIDER,
+      model: params.model || POLLINATIONS_BACKGROUND_MODELS[0],
       width: dims.width,
       height: dims.height,
       watermarkCropped: true,
@@ -213,8 +219,8 @@ export async function ensureWatermarkFreeImageDataUrl(
       mimeType: templateUrl.startsWith("data:image/svg+xml")
         ? "image/svg+xml"
         : "image/png",
-      provider: "poster-template",
-      model: "deterministic-poster-template",
+      provider: DETERMINISTIC_TEMPLATE_PROVIDER,
+      model: DETERMINISTIC_TEMPLATE_MODEL,
       width: dims.width,
       height: dims.height,
       watermarkCropped: false,
@@ -233,8 +239,8 @@ export async function ensureWatermarkFreeImageDataUrl(
       ok: true,
       dataUrl: universal.dataUrl,
       mimeType: universal.mimeType,
-      provider: "poster-template",
-      model: "deterministic-poster-template",
+      provider: DETERMINISTIC_TEMPLATE_PROVIDER,
+      model: DETERMINISTIC_TEMPLATE_MODEL,
       width: universal.width,
       height: universal.height,
       watermarkCropped: false,

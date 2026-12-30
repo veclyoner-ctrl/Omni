@@ -1,4 +1,11 @@
 import {
+  DETERMINISTIC_TEMPLATE_MODEL,
+  DETERMINISTIC_TEMPLATE_PROVIDER,
+  POLLINATIONS_BACKGROUND_MODELS,
+  POLLINATIONS_BACKGROUND_PROVIDER,
+} from "../../../src/utils/modelConfig.ts";
+import { loadOmniRuntimeModelConfig, type ModelConfigEnv } from "./modelConfigLoader.ts";
+import {
   refundOmniAllowance,
   reserveOmniAllowance,
   type OmniAllowanceEnv,
@@ -202,11 +209,13 @@ export async function executeOmniImageRequest(
     userId: string;
     apiKey: string;
     env: OmniAllowanceEnv &
-      GeminiKeyEnv & {
+      GeminiKeyEnv &
+      ModelConfigEnv & {
         AI?: WorkersAIBindingLike;
         CLOUDFLARE_ACCOUNT_ID?: string;
         CLOUDFLARE_API_TOKEN?: string;
         AI_HORDE_API_KEY?: string;
+        POLLINATIONS_API_KEY?: string;
       };
     body: ExecuteImageRequestBody;
     ai?: WorkersAIBindingLike;
@@ -361,10 +370,10 @@ export async function executeOmniImageRequest(
             height: POSTER_CANVAS_HEIGHT,
             edited: false,
             creditDeducted: 0,
-            model: "deterministic-poster-template",
+            model: DETERMINISTIC_TEMPLATE_MODEL,
             fallbackUsed: true,
             canRegenerateWithAi: true,
-            provider: "poster-template",
+            provider: DETERMINISTIC_TEMPLATE_PROVIDER,
             keySlotsConfigured: keySlots.length,
             posterMode: true,
             posterFallbackDisabled: true,
@@ -392,10 +401,10 @@ export async function executeOmniImageRequest(
           height: universal.height,
           edited: false,
           creditDeducted: 0,
-          model: "deterministic-poster-template",
+          model: DETERMINISTIC_TEMPLATE_MODEL,
           fallbackUsed: true,
           canRegenerateWithAi: true,
-          provider: "poster-template",
+          provider: DETERMINISTIC_TEMPLATE_PROVIDER,
           keySlotsConfigured: keySlots.length,
           posterMode: isPosterMode,
           ...(requestedSeed !== undefined ? { seed: requestedSeed } : {}),
@@ -462,6 +471,11 @@ export async function executeOmniImageRequest(
       }
       parts.push({ text: enrichedPrompt });
 
+      const runtimeModels = await loadOmniRuntimeModelConfig(env, {
+        fetchFn: deps.fetchFn,
+      });
+      const pollinationsApiKey = (env?.POLLINATIONS_API_KEY || "").trim() || undefined;
+
       const generated: GeminiImageOutcome = await generateFn(
         trimmedKey,
         parts,
@@ -480,6 +494,11 @@ export async function executeOmniImageRequest(
           cloudflareAccountId: cloudflareAccountId || undefined,
           cloudflareApiToken: cloudflareApiToken || undefined,
           aiHordeApiKey: aiHordeApiKey || undefined,
+          pollinationsApiKey,
+          pollinationsEndpoint: runtimeModels.pollinationsEndpoint,
+          pollinationsModels: runtimeModels.pollinationsModels,
+          imageModels: runtimeModels.imageModels,
+          imageEndpoint: runtimeModels.imageEndpoint,
           enablePublicImg2ImgFallback: deps.enablePublicImg2ImgFallback,
           width: resolvedDims.width,
           height: resolvedDims.height,
@@ -522,18 +541,22 @@ export async function executeOmniImageRequest(
         return successResp;
       }
 
-      // Free no-key Pollinations Flux background fallback for exact-text posters.
-      // STRICTLY sends only posterPlan.backgroundPrompt (zero user exact text).
-      let freeBgFailure: { status?: number; errorStatus?: string } | null = null;
-      if (isPosterMode && posterPlan) {
+      // Free no-key Pollinations Flux/Sana/Turbo background fallback for posters.
+      // STRICTLY sends only posterPlan.backgroundPrompt (or text-free scene prompt) — zero user exact text.
+      let freeBgFailure: { status?: number; errorStatus?: string; model?: string } | null = null;
+      if (isPosterMode) {
         const freeBgFn = deps.generateFreeBackground ?? generatePollinationsFluxBackground;
-        const freeBg = await freeBgFn(posterPlan.backgroundPrompt, safeAspectRatio, {
+        const freeBgPrompt = posterPlan ? posterPlan.backgroundPrompt : rawPromptForModel;
+        const freeBg = await freeBgFn(freeBgPrompt, safeAspectRatio, {
           fetchFn: deps.fetchFn,
           sleepFn: deps.sleepFn,
           backoffMs: deps.backoffMs,
           width: resolvedDims.width,
           height: resolvedDims.height,
           seed: requestedSeed,
+          models: runtimeModels.pollinationsBackgroundModels,
+          pollinationsEndpoint: runtimeModels.pollinationsEndpoint,
+          pollinationsApiKey,
         });
         if (freeBg.ok) {
           const fluxResp: ExecuteImageResponse = {
@@ -547,9 +570,9 @@ export async function executeOmniImageRequest(
               height: freeBg.height ?? resolvedDims.height,
               edited: false,
               creditDeducted: 0,
-              model: freeBg.model || "flux",
+              model: freeBg.model || POLLINATIONS_BACKGROUND_MODELS[0],
               fallbackUsed: true,
-              provider: freeBg.provider || "pollinations-flux",
+              provider: freeBg.provider || POLLINATIONS_BACKGROUND_PROVIDER,
               ...(typeof freeBg.seed === "number" ? { seed: freeBg.seed } : {}),
               ...(Array.isArray(generated.keySlotsTried) ? { keySlotsTried: generated.keySlotsTried } : {}),
               keySlotsConfigured: keySlots.length,
@@ -565,7 +588,11 @@ export async function executeOmniImageRequest(
           }
           return fluxResp;
         }
-        freeBgFailure = { status: freeBg.status, errorStatus: freeBg.errorStatus };
+        freeBgFailure = {
+          status: freeBg.status,
+          errorStatus: freeBg.errorStatus,
+          model: freeBg.model,
+        };
       }
 
       await refundOnce();
@@ -597,7 +624,8 @@ export async function executeOmniImageRequest(
         body: {
           error: buildFriendlyImageFailureMessage(cleanPrompt, isEdit),
           code: upstreamCode,
-          provider: freeBgFailure ? "pollinations-flux" : "gemini",
+          provider: freeBgFailure ? POLLINATIONS_BACKGROUND_PROVIDER : "gemini",
+          model: freeBgFailure?.model || generated.model || runtimeModels.imageModels[0],
           providerStatus: upstreamStatus,
           ...(requestedSeed !== undefined ? { seed: requestedSeed } : {}),
           posterMode: isPosterMode,

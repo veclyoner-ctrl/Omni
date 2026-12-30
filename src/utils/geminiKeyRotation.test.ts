@@ -348,14 +348,15 @@ describe("backend Gemini API key rotation", () => {
     assert.equal(resp.body.model, "deterministic-poster-template");
     assert.equal(resp.body.posterMode, true);
     assert.equal(resp.body.posterFallbackDisabled, true);
-    // Free Flux background-only was tried with 2 different seeds and ZERO user exact text
-    assert.equal(seenUrls.length, 2);
-    assert.ok(seenUrls.every((u) => u.includes("image.pollinations.ai/prompt/") && u.includes("model=flux") && u.includes("nologo=true")));
-    assert.ok(seenUrls.every((u) => !/BURGER|SPECIAL%20COMBO%20DEAL|ORDER%20NOW/i.test(u)));
-    assert.notEqual(
-      new URL(seenUrls[0]).searchParams.get("seed"),
-      new URL(seenUrls[1]).searchParams.get("seed"),
+    // Free Pollinations background-only retries Flux with rotated seed, then falls through to sana/turbo (zero user exact text)
+    assert.equal(seenUrls.length, 4);
+    assert.deepEqual(
+      seenUrls.map((u) => new URL(u).searchParams.get("model")),
+      ["flux", "flux", "sana", "turbo"],
     );
+    assert.ok(seenUrls.every((u) => u.includes("image.pollinations.ai/prompt/") && u.includes("nologo=true")));
+    assert.ok(seenUrls.every((u) => !/BURGER|SPECIAL%20COMBO%20DEAL|ORDER%20NOW/i.test(u)));
+    assert.equal(new Set(seenUrls.map((u) => new URL(u).searchParams.get("seed"))).size, 4);
 
     const dataUrl = String(resp.body.dataUrl || "");
     assert.ok(dataUrl.startsWith("data:image/svg+xml;base64,"));

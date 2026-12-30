@@ -68,3 +68,10 @@ The baseline schema is documented in `supabase/migrations/001_omni_auth_credits.
 - Supabase's security advisor reports **Leaked Password Protection Disabled**. This is a project-level Auth setting (HaveIBeenPwned password screening), not a SQL migration. It still needs to be enabled in Supabase Dashboard → Authentication → Password Security. The connected Supabase tools available to this session do not expose an Auth-settings update operation, so this setting has not been changed.
 - The advisor also reports RLS enabled without policies on `public.omni_workspace_state`. This is intentional: the table has direct privileges only for `service_role` and `postgres`; neither `anon` nor `authenticated` has direct table grants. Do not add a permissive policy. Workspace reads/writes are performed by server-side service-role RPCs.
 - Other Omni tables grant authenticated users SELECT with owner-only policies based on `auth.uid() = user_id`. The app's current Google ID-token flow does not create a Supabase Auth session, so those direct policies do not authorize the browser; the app's server routes use service-role RPCs instead.
+
+## Runtime AI Model Config Table (`omni_model_config`)
+- Migration `supabase/migrations/20261229080000_omni_model_config.sql` defines `public.omni_model_config` and the read-only `public.get_omni_model_config()` RPC with idempotent `ON CONFLICT (config_key) DO UPDATE` seeds for `image_primary`, `image_fallback`, `chat_primary`, `tts_primary`, `transcribe_primary`, and `video_primary`.
+- Zero API keys or secrets are stored in SQL or returned by `get_omni_model_config()`.
+- Server routes (`functions/api/_shared/modelConfigLoader.ts`) cache results for 5 minutes, filter out deprecated/invalid model IDs, and fall back immediately to `src/utils/modelConfig.ts` whenever Supabase env vars, the table, or network reachability are absent.
+- Applying this migration is optional/additive: run it in the Supabase SQL Editor whenever you want DB-managed non-secret model overrides.
+

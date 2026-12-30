@@ -1,4 +1,9 @@
-export const POLLINATIONS_FLUX_BASE_URL = "https://image.pollinations.ai/prompt";
+import {
+  POLLINATIONS_IMAGE_BASE_URL,
+  POLLINATIONS_IMAGE_MODELS,
+} from "./modelConfig.ts";
+
+export const POLLINATIONS_FLUX_BASE_URL = POLLINATIONS_IMAGE_BASE_URL;
 
 export const WATERMARK_CROP_BOTTOM_FRACTION = 0.1;
 
@@ -225,7 +230,8 @@ export function buildPollinationsFluxUrl(params: PollinationsFluxUrlParams): str
     typeof params.seed === "number" && Number.isFinite(params.seed)
       ? Math.abs(Math.floor(params.seed))
       : 424242;
-  const model = (params.model || "flux").trim() || "flux";
+  const defaultModel = POLLINATIONS_IMAGE_MODELS[0];
+  const model = (params.model || defaultModel).trim() || defaultModel;
   const nologo = params.nologo !== false ? "true" : "false";
   const encodedPrompt = encodeURIComponent(cleanPrompt);
   return `${POLLINATIONS_FLUX_BASE_URL}/${encodedPrompt}?width=${width}&height=${height}&seed=${rawSeed}&model=${encodeURIComponent(model)}&nologo=${nologo}`;

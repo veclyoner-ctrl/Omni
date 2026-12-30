@@ -535,6 +535,7 @@ export function ImagesView({
         }
         const diagParts = [
           response.provider ? `provider: ${response.provider}` : "",
+          response.model ? `model: ${response.model}` : "",
           response.httpStatus ? `status: ${response.httpStatus}` : "",
           response.errorCode ? `code: ${response.errorCode}` : "",
           typeof response.seed === "number" ? `seed: ${response.seed}` : "",

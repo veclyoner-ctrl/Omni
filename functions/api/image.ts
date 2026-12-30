@@ -18,8 +18,13 @@ interface Env extends OmniGoogleAuthEnv, GeminiKeyEnv {
   CLOUDFLARE_ACCOUNT_ID?: string;
   CLOUDFLARE_API_TOKEN?: string;
   AI_HORDE_API_KEY?: string;
+  POLLINATIONS_API_KEY?: string;
   SUPABASE_URL?: string;
+  VITE_SUPABASE_URL?: string;
+  SUPABASE_ANON_KEY?: string;
+  VITE_SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_SECRET_KEY?: string;
 }
 
 interface EventContext {
