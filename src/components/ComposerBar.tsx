@@ -17,6 +17,7 @@ import {
   Lightbulb,
   ChevronDown,
 } from "lucide-react";
+import { resolveInitialVoiceCallLanguage, voiceCallLanguageOption } from "../utils/voiceLanguage";
 import type { Attachment, DataChartSpec, OmniModelId, VoiceLang } from "../types";
 import type { OmniBrainTool } from "../utils/omniBrain";
 import type { PluginDefinition } from "../utils/plugins";
@@ -225,7 +226,7 @@ export function ComposerBar({
     if (SpeechCtor) {
       try {
         const rec = new SpeechCtor();
-        rec.lang = voiceLang === "auto" ? "en-PK" : voiceLang;
+        rec.lang = voiceCallLanguageOption(resolveInitialVoiceCallLanguage(typeof window !== "undefined" ? window.localStorage.getItem("omni-voice-call-language") : null, voiceLang, undefined)).recognitionLang;
         rec.continuous = false;
         rec.interimResults = true;
         speechAbortedBySendRef.current = false;
@@ -279,7 +280,7 @@ export function ComposerBar({
           const resp = await fetch("/api/transcribe", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ audioDataUrl: dataUrl, languageHint: voiceLang }),
+            body: JSON.stringify({ audioDataUrl: dataUrl, languageHint: voiceCallLanguageOption(resolveInitialVoiceCallLanguage(typeof window !== "undefined" ? window.localStorage.getItem("omni-voice-call-language") : null, voiceLang, undefined)).recognitionLang }),
           });
           const data = (await resp.json().catch(() => ({}))) as { text?: string };
           if (data?.text) {

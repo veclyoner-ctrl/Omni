@@ -125,7 +125,7 @@ export function buildCloudTtsPrompt(
     : "Speak in a warm, friendly, calm, natural human voice, clearly and at full comfortable volume, like a real person talking naturally, with correct native pronunciation of every word. ";
   const langHint = String(options.language || "").trim();
   const langNote = langHint
-    ? `Language hint: ${langHint}. `
+    ? `Speak only in ${langHint.startsWith("ja") ? "Japanese" : langHint.startsWith("zh") ? "Simplified Chinese" : langHint.startsWith("en") ? "English" : langHint}, with native pronunciation, like a real human speaker. Do not switch language. `
     : "";
   return [
     `${toneNote} ${langNote}Read the following text aloud verbatim, word-for-word, at a comfortable natural conversational pace.`,

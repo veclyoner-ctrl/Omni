@@ -3343,11 +3343,11 @@ async function startServer() {
           {
             type: "text",
             text:
-              languageHint === "ur-PK"
+              languageHint?.startsWith("ja") ? "Transcribe accurately in Japanese." : languageHint?.startsWith("zh") ? "Transcribe accurately in Simplified Chinese." : languageHint?.startsWith("en") ? "Transcribe accurately in English." : languageHint === "ur-PK"
                 ? "Transcribe accurately in Urdu script."
                 : languageHint === "en-PK"
                 ? "Transcribe accurately in Roman Urdu / English as spoken."
-                : "Transcribe accurately in the spoken language (English, Urdu, or Roman Urdu).",
+                : "Transcribe accurately in the spoken language (English, Japanese, Chinese, Urdu, or Roman Urdu).",
           },
         ],
         store: false,

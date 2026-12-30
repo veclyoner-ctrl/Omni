@@ -12,6 +12,7 @@ import {
   stopOmniSpeech,
   stripMarkdownAndEmoji,
 } from "../utils/tts";
+import { VOICE_CALL_LANGUAGES, detectVoiceCallLanguage, resolveInitialVoiceCallLanguage, voiceCallLanguageOption, type VoiceCallLanguage } from "../utils/voiceLanguage";
 import {
   getLocalizedChatFallback,
   streamChatWithRetry,
@@ -59,6 +60,8 @@ export function VoiceCallModal({
   idToken,
 }: VoiceCallModalProps) {
   const [muted, setMuted] = useState(false);
+  const [callLanguage, setCallLanguage] = useState<VoiceCallLanguage>(() => resolveInitialVoiceCallLanguage(typeof window !== "undefined" ? window.localStorage.getItem("omni-voice-call-language") : null, voiceLang, languagePreference));
+  const callLanguageRef = useRef(callLanguage);
   const [videoOn, setVideoOn] = useState(false);
   const [status, setStatus] = useState<"Ready" | "Listening" | "Thinking" | "Speaking">("Ready");
   const [transcript, setTranscript] = useState("");
@@ -75,6 +78,7 @@ export function VoiceCallModal({
   const activeRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const historyRef = useRef<Array<{ role: "user" | "assistant"; content: string }>>([]);
+  const switchCallLanguage = (next: VoiceCallLanguage) => { callLanguageRef.current = next; setCallLanguage(next); try { window.localStorage.setItem("omni-voice-call-language", next); } catch {} try { recRef.current?.stop(); } catch {} setMicHint(`Listening in ${voiceCallLanguageOption(next).languageName} — Omni will reply in the same language.`); };
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -153,7 +157,7 @@ export function VoiceCallModal({
     if (!activeRef.current) return;
     setStatus("Speaking");
     speakOmniText(text, {
-      voiceLang,
+      voiceLang: voiceCallLanguageOption(callLanguageRef.current).recognitionLang,
       voiceType,
       voiceRate,
       voiceRateCustomized,
@@ -195,7 +199,7 @@ export function VoiceCallModal({
           prompt: cleanText,
           model,
           userName,
-          languagePreference,
+          languagePreference: voiceCallLanguageOption(callLanguageRef.current).preferenceLabel,
           childMode,
           responseLength: "concise", isVoiceNote: true,
           history: historyRef.current.slice(-4),
@@ -274,7 +278,7 @@ export function VoiceCallModal({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               audioDataUrl: dataUrl,
-              languageHint: voiceLang === "auto" ? languagePreference : voiceLang,
+              languageHint: voiceCallLanguageOption(callLanguageRef.current).recognitionLang,
             }),
           });
           const data = (await resp.json().catch(() => ({}))) as { text?: string };
@@ -321,16 +325,7 @@ export function VoiceCallModal({
     try {
       stopInputCapture();
       const rec = new SpeechCtor();
-      rec.lang =
-        voiceLang !== "auto"
-          ? voiceLang
-          : languagePreference === "ur"
-          ? "ur-PK"
-          : languagePreference === "hi"
-          ? "hi-IN"
-          : languagePreference === "ar"
-          ? "ar-SA"
-          : "en-PK";
+      rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang;
       rec.continuous = false;
       rec.interimResults = true;
       let latest = "";
@@ -553,6 +548,12 @@ export function VoiceCallModal({
           {videoOn ? <Video className="w-6 h-6" /> : <VideoOff className="w-6 h-6" />}
         </button>
 
+
+        <div className="flex items-center justify-center gap-2" role="group" aria-label="Voice call language">
+          {VOICE_CALL_LANGUAGES.map((option) => (
+            <button key={option.code} type="button" aria-pressed={callLanguage === option.code} onClick={() => switchCallLanguage(option.code)} className={callLanguage === option.code ? "rounded-full bg-white px-4 py-2 text-sm font-semibold text-black" : "rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/20"}>{option.label}</button>
+          ))}
+        </div>
         <button
           type="button"
           onClick={() => {

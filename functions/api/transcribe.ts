@@ -132,11 +132,11 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
 
   const hint = body.languageHint || "auto";
   const instruction =
-    hint === "ur-PK"
+    hint?.startsWith("ja") ? "Transcribe the spoken audio verbatim in Japanese. Output ONLY the transcribed words, nothing else." : hint?.startsWith("zh") ? "Transcribe the spoken audio verbatim in Simplified Chinese. Output ONLY the transcribed words, nothing else." : hint?.startsWith("en") ? "Transcribe the spoken audio verbatim in English. Output ONLY the transcribed words, nothing else." : hint === "ur-PK"
       ? "Transcribe the spoken audio verbatim in Urdu script. Output ONLY the transcribed words, nothing else."
       : hint === "en-PK"
       ? "Transcribe the spoken audio verbatim in Roman Urdu or English as spoken. Output ONLY the transcribed words, nothing else."
-      : "Transcribe the spoken audio accurately in its spoken language (English, Urdu, or Roman Urdu). Output ONLY the transcribed words, nothing else.";
+      : "Transcribe the spoken audio accurately in its spoken language (English, Japanese, Chinese, Urdu, or Roman Urdu). Output ONLY the transcribed words, nothing else.";
 
   if (apiKey) {
     for (const model of TRANSCRIBE_MODELS) {
