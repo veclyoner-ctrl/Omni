@@ -10,11 +10,13 @@ type JazzCashDetails = {
 };
 
 const FREE_FEATURES = [
-  "Rozana kaam ke liye AI chat",
-  "Limited messages aur uploads",
-  "Limited image creation",
-  "Limited voice chat",
-  "Limited memory aur context",
+  "Unlimited AI chat — roz bina limit baat karein",
+  "Unlimited images aur video creation",
+  "Roz 10 websites banana (limit raat 12 baje reset)",
+  "Voice chat aur voice replies included",
+  "Photo 25 MB, file 10 MB, audio 8 MB tak upload",
+  "120 saved chats, 100 library items, 50 memories",
+  "Card nahi chahiye — free plan hamesha free, koi achanak block nahi",
 ];
 
 const PRO_FEATURES = [
@@ -25,20 +27,23 @@ const PRO_FEATURES = [
   "Lambi memory aur zyada context",
   "Priority access — jawab pehle",
   "Files, documents aur tools ka zyada istemal",
+  "Unlimited websites banana (free par roz 10)",
 ];
 
 const COMPARE_ROWS: Array<[string, string, string]> = [
-  ["AI chat", "Limited (free limit)", "Unlimited"],
-  ["File uploads", "Limited", "Zyada"],
-  ["Image creation", "Limited", "Zyada"],
-  ["Voice", "Limited", "Zyada"],
-  ["Memory aur context", "Limited", "Lamba"],
+  ["AI chat", "Unlimited", "Unlimited"],
+  ["Uploads", "Photo 25 MB, file 10 MB, audio 8 MB", "Zyada badi files"],
+  ["Images aur video", "Unlimited", "Unlimited + advanced"],
+  ["Voice chat aur replies", "Included", "Zyada"],
+  ["Saved chats / library / memories", "120 / 100 / 50", "Zyada"],
   ["Advanced models", "—", "Yes"],
   ["Priority access", "—", "Yes"],
-  ["Payment", "Free", "JazzCash Rs 500/month"],
+  ["Websites banana", "Roz 10 (raat 12 baje reset)", "Unlimited"],
+  ["Payment", "Hamesha free, card nahi chahiye", "JazzCash Rs 500/month"],
 ];
 
 const FAQS: Array<[string, string]> = [
+  ["Free plan par koi pareshani hogi?", "Bilkul nahi. Free plan hamesha free hai, card nahi chahiye aur koi achanak block nahi hota. Chat, images aur video unlimited hain; sirf websites ki roz 10 wali limit raat 12 baje khud reset ho jati hai, aur aap ki chats hamesha safe rehti hain."],
   ["Payment kaise karoon?", "Omni Pro card par Get Pro dabayein. JazzCash number aur QR scanner seedha neeche khul jayega. Rs 500 us number par bhejein aur screenshot bhej dein."],
   ["QR scanner kaise kaam karta hai?", "QR scan karne se JazzCash number, account name aur Rs 500 amount dikh jata hai. Phir JazzCash app mein wohi number likh kar payment karein."],
   ["Pro kab activate hoga?", "Payment ka screenshot milne aur verify hone ke baad aap ke account par Omni Pro activate kar diya jata hai."],
