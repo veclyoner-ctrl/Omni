@@ -17,10 +17,10 @@ test("website quota uses the user's local calendar day and midnight reset", () =
   );
   assert.equal(
     formatWebsiteQuotaLabel(3),
-    "3 of 5 websites left today · resets at local midnight"
+    "3 of 10 websites left today · resets at local midnight"
   );
   const exhausted = getWebsiteQuotaSnapshot(
-    { dayKey: "2026-12-31", used: 5 },
+    { dayKey: "2026-12-31", used: 10 },
     now,
     pktOffset
   );
