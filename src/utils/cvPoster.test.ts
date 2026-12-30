@@ -55,6 +55,45 @@ describe("CV detail extraction and deterministic rendering", () => {
     assert.deepEqual(merged.skills, ["TypeScript", "React"]);
   });
 
+  it("parses comma-separated CV details without trailing separators or duplicate labeled sections", () => {
+    const prompt =
+      "Make a professional CV poster image using exactly these details, no fake person photo: Name: Ahmed Khan, Title: Web Developer, Email: ahmed.khan@example.com, Phone: +92 300 1234567, Skills: React, TypeScript, Cloudflare, Experience: Frontend Developer 2022-2026, Education: BS Computer Science";
+    const profile = parseCvProfile({
+      name: "Ahmed Khan,",
+      title: "Web Developer,",
+      email: "ahmed.khan@example.com,",
+      phone: "+92 300 1234567,",
+      skills: [
+        "React",
+        "TypeScript",
+        "Cloudflare",
+        "Experience: Frontend Developer 2022-2026",
+        "Education: BS Computer Science",
+      ],
+      experience: [{ title: "Frontend Developer", dates: "2022-2026", details: [] }],
+      education: [{ degree: "BS Computer Science", details: [] }],
+    });
+    assert.ok(profile);
+
+    const merged = mergeUserCvDetails(profile, prompt);
+    assert.equal(merged.name, "Ahmed Khan");
+    assert.equal(merged.title, "Web Developer");
+    assert.equal(merged.email, "ahmed.khan@example.com");
+    assert.equal(merged.phone, "+92 300 1234567");
+    assert.deepEqual(merged.skills, ["React", "TypeScript", "Cloudflare"]);
+
+    const svg = renderCvPosterSvg(merged);
+    assert.match(svg, /Ahmed Khan/);
+    assert.match(svg, /Web Developer/);
+    assert.match(svg, /ahmed\.khan@example\.com/);
+    assert.match(svg, /\+92 300 1234567/);
+    assert.match(svg, /Frontend Developer.*2022-2026/);
+    assert.match(svg, /BS Computer Science/);
+    assert.match(svg, />AK</);
+    assert.doesNotMatch(svg, /<image /);
+    assert.doesNotMatch(svg, /Ahmed Khan,|Web Developer,|example\.com,|1234567,|Skills[\s\S]*Experience:|Skills[\s\S]*Education:/);
+  });
+
   it("renders exact text with XML escaping, responsive line wrapping, and only a supplied photo", () => {
     const profile = parseCvProfile({
       name: "Sam <Taylor>",
