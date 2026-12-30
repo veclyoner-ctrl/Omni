@@ -29,6 +29,12 @@ import {
   POSTER_CANVAS_HEIGHT,
   POSTER_CANVAS_WIDTH,
 } from "../../../src/utils/posterTextOverlay.ts";
+import {
+  buildCvPosterDataUrl,
+  isCvPosterRequest,
+  renderCvPosterSvg,
+} from "../../../src/utils/cvPoster.ts";
+import { extractCvProfileWithGemini } from "./cvPoster.ts";
 import { getGeminiKeySlots, type GeminiKeyEnv } from "./geminiKeyRotation.ts";
 
 export const MAX_SOURCE_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -169,6 +175,7 @@ export function buildImageRequestCacheKey(params: {
   userId: string;
   idempotencyKey?: string;
   prompt: string;
+  sourceImageDataUrl?: string | null;
   seed?: number;
   width: number;
   height: number;
@@ -176,7 +183,7 @@ export function buildImageRequestCacheKey(params: {
 }): string {
   const rawIdemp = (params.idempotencyKey || "").trim().slice(0, 128);
   if (!rawIdemp) return "";
-  const canonical = `${params.prompt.trim()}|${params.seed ?? "noseed"}|${params.width}x${params.height}|${params.aspectRatio}`;
+  const canonical = `${params.prompt.trim()}|${params.seed ?? "noseed"}|${params.width}x${params.height}|${params.aspectRatio}|${params.sourceImageDataUrl || ""}`;
   let h1 = 0x811c9dc5;
   for (let i = 0; i < canonical.length; i++) {
     h1 ^= canonical.charCodeAt(i);
@@ -252,7 +259,8 @@ export async function executeOmniImageRequest(
     };
   }
 
-  const isEdit = Boolean(sourceImageResult.image || editMode);
+  const isCvPoster = !editMode && isCvPosterRequest(planSourcePrompt);
+  const isEdit = Boolean((sourceImageResult.image || editMode) && !isCvPoster);
   const requestedAspectRatio =
     typeof body.aspectRatio === "string" && VALID_ASPECT_RATIOS.has(body.aspectRatio)
       ? body.aspectRatio
@@ -279,9 +287,10 @@ export async function executeOmniImageRequest(
     GEMINI_API_KEY_4: env?.GEMINI_API_KEY_4,
   });
   const trimmedKey = keySlots[0]?.key || (apiKey || "").trim();
-  const posterPlan = !isEdit ? extractPosterTextPlan(planSourcePrompt) : null;
+  const posterPlan = !isEdit && !isCvPoster ? extractPosterTextPlan(planSourcePrompt) : null;
   const isPosterMode =
     !isEdit &&
+    !isCvPoster &&
     (Boolean(body.posterMode) ||
       cleanPrompt.includes(POSTER_BACKGROUND_MARKER) ||
       posterPlan !== null);
@@ -316,6 +325,7 @@ export async function executeOmniImageRequest(
     userId,
     idempotencyKey: rawIdemp,
     prompt: posterPlan ? `${posterPlan.backgroundPrompt}|${planSourcePrompt}` : cleanPrompt,
+    sourceImageDataUrl: body.sourceImageDataUrl,
     seed: requestedSeed,
     width: resolvedDims.width,
     height: resolvedDims.height,
@@ -414,7 +424,7 @@ export async function executeOmniImageRequest(
     };
 
     if (!reservationResult.ok) {
-      if (!isEdit && reservationResult.reason !== "exhausted") {
+      if (!isEdit && !isCvPoster && reservationResult.reason !== "exhausted") {
         return buildDeterministicCreationResponse();
       }
       return {
@@ -437,6 +447,83 @@ export async function executeOmniImageRequest(
     };
 
     try {
+      if (isCvPoster) {
+        const imageParts = sourceImageResult.image
+          ? [{
+              inlineData: {
+                mimeType: sourceImageResult.image.mimeType,
+                data: sourceImageResult.image.data,
+              },
+            }]
+          : [];
+        const extracted = await extractCvProfileWithGemini({
+          apiKey: trimmedKey,
+          keySlots,
+          prompt: planSourcePrompt,
+          imageParts,
+          fetchFn: deps.fetchFn,
+        });
+        if (!extracted.ok) {
+          await refundOnce();
+          return {
+            status: 502,
+            body: {
+              error: extracted.error,
+              code: extracted.code,
+              retryable: true,
+              creditDeducted: 0,
+            },
+          };
+        }
+        if (!extracted.profile.name) {
+          await refundOnce();
+          return {
+            status: 422,
+            body: {
+              error: "Please provide the person's name so I can create the CV poster accurately.",
+              code: "CV_NAME_REQUIRED",
+              retryable: false,
+              creditDeducted: 0,
+            },
+          };
+        }
+        const photoDataUrl =
+          sourceImageResult.image &&
+          /^image\/(?:png|jpe?g|webp)$/i.test(sourceImageResult.image.mimeType)
+            ? `data:${sourceImageResult.image.mimeType};base64,${sourceImageResult.image.data}`
+            : undefined;
+        const svg = renderCvPosterSvg(extracted.profile, photoDataUrl);
+        const height = Number(svg.match(/<svg\b[^>]*\bheight="(\d+)"/)?.[1]) || 1350;
+        const response: ExecuteImageResponse = {
+          status: 200,
+          body: {
+            dataUrl: buildCvPosterDataUrl(extracted.profile, photoDataUrl),
+            mimeType: "image/svg+xml",
+            prompt: planSourcePrompt,
+            aspectRatio: `1080:${height}`,
+            width: 1080,
+            height,
+            edited: false,
+            creditDeducted: 0,
+            model: "deterministic-cv-poster",
+            fallbackUsed: false,
+            canRegenerateWithAi: false,
+            provider: "cv-poster",
+            posterMode: true,
+            extractionModel: extracted.model,
+            keySlotsConfigured: keySlots.length,
+            ...(requestedSeed !== undefined ? { seed: requestedSeed } : {}),
+          },
+        };
+        if (cacheKey) {
+          completedImageSuccessCache.set(cacheKey, {
+            expiresAt: Date.now() + IDEMPOTENT_SUCCESS_TTL_MS,
+            response,
+          });
+        }
+        return response;
+      }
+
       let rawPromptForModel = cleanPrompt;
       if (isPosterMode && posterPlan && !cleanPrompt.includes(POSTER_BACKGROUND_MARKER)) {
         rawPromptForModel = posterPlan.backgroundPrompt;
@@ -638,6 +725,17 @@ export async function executeOmniImageRequest(
       };
     } catch {
       await refundOnce();
+      if (isCvPoster) {
+        return {
+          status: 502,
+          body: {
+            error: "I couldn't safely finish reading the CV details. Please try again with a clearer image.",
+            code: "CV_PIPELINE_ERROR",
+            retryable: true,
+            creditDeducted: 0,
+          },
+        };
+      }
       if (!isEdit) {
         return buildDeterministicCreationResponse();
       }

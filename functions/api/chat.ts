@@ -43,6 +43,12 @@ import {
   POSTER_CANVAS_WIDTH,
 } from "../../src/utils/posterTextOverlay.ts";
 import {
+  buildCvPosterDataUrl,
+  isCvPosterRequest,
+  renderCvPosterSvg,
+} from "../../src/utils/cvPoster.ts";
+import { extractCvProfileWithGemini } from "./_shared/cvPoster.ts";
+import {
   buildUnderspecifiedVisualReply,
   detectVisualArtifactKind,
   inferImageAspectRatio,
@@ -1528,6 +1534,126 @@ const { request, env } = context;
     if (!verifiedChatUserId && !hasPersonalAttachment && !imageCreate && !imageEdit && !videoAction && /^Bearer\s+\S+/i.test(request.headers.get("Authorization") || "")) {
       const { user } = await verifyGoogleIdToken(request, env);
       verifiedChatUserId = user?.sub || null;
+    }
+
+    if (imageCreate && isCvPosterRequest(effectiveMediaPrompt)) {
+      const responseError = (message: string, code: string) =>
+        ndjsonResponse(
+          [
+            { type: "delta", text: message },
+            {
+              type: "done",
+              text: message,
+              showNextStepLine: false,
+              creditDeducted: 0,
+              errorCode: code,
+            },
+          ],
+          request
+        );
+      if (!verifiedMediaUserId) {
+        return responseError(
+          "Please sign in with Google first to create a CV poster from your personal details.",
+          "LOGIN_REQUIRED"
+        );
+      }
+      const reservation = await reserveOmniAllowance(
+        env,
+        verifiedMediaUserId,
+        "images",
+        "chat_cv_poster_create",
+        fetchFn
+      );
+      if (!reservation.ok) {
+        const message =
+          reservation.reason === "exhausted"
+            ? "Your image allowance is currently used up. Please try again after it refills."
+            : "The CV poster service is temporarily unavailable. Your details were not changed; please try again.";
+        return responseError(message, "CV_ALLOWANCE_UNAVAILABLE");
+      }
+
+      const imageParts: GeminiPart[] = [];
+      if (typeof body.image === "string") {
+        const parsed = parseDataUrl(body.image, body.imageMimeType || "image/jpeg");
+        if (parsed) imageParts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
+      }
+      for (
+        const att of attachments
+          .filter(
+            (item) =>
+              item?.type === "image" ||
+              (typeof item?.mimeType === "string" && item.mimeType.startsWith("image/")) ||
+              (typeof item?.dataUrl === "string" && item.dataUrl.startsWith("data:image/"))
+          )
+          .slice(0, 4)
+      ) {
+        if (typeof att.dataUrl !== "string" || !att.dataUrl) continue;
+        const parsed = parseDataUrl(att.dataUrl, att.mimeType || "image/jpeg");
+        if (parsed?.mimeType.startsWith("image/")) {
+          imageParts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
+        }
+      }
+      const attachmentText = attachments
+        .map((item) => item?.extractedText?.trim() || "")
+        .filter(Boolean)
+        .join("\n\n")
+        .slice(0, 12_000);
+      const extracted = await extractCvProfileWithGemini({
+        apiKey,
+        keySlots,
+        prompt: effectiveMediaPrompt,
+        imageParts,
+        attachmentText,
+        fetchFn,
+        timeoutMs: attemptTimeoutMs,
+      });
+      if (!extracted.ok) {
+        await refundOmniAllowance(env, reservation.reservation, fetchFn).catch(() => false);
+        return responseError(extracted.error, extracted.code);
+      }
+      if (!extracted.profile.name) {
+        await refundOmniAllowance(env, reservation.reservation, fetchFn).catch(() => false);
+        return responseError(
+          "Please provide the person's name so I can create the CV poster accurately.",
+          "CV_NAME_REQUIRED"
+        );
+      }
+
+      const sourcePhoto = imageParts.find((part) => {
+        const mime = part.inlineData?.mimeType || "";
+        return /^image\/(?:png|jpe?g|webp)$/i.test(mime);
+      })?.inlineData;
+      const photoDataUrl = sourcePhoto
+        ? `data:${sourcePhoto.mimeType};base64,${sourcePhoto.data}`
+        : undefined;
+      const svg = renderCvPosterSvg(extracted.profile, photoDataUrl);
+      const height = Number(svg.match(/<svg\b[^>]*\bheight="(\d+)"/)?.[1]) || 1350;
+      return ndjsonResponse(
+        [
+          {
+            type: "image",
+            dataUrl: buildCvPosterDataUrl(extracted.profile, photoDataUrl),
+            mimeType: "image/svg+xml",
+            alt: effectiveMediaPrompt,
+            aspectRatio: `1080:${height}`,
+            width: 1080,
+            height,
+            edited: false,
+            model: "deterministic-cv-poster",
+            provider: "cv-poster",
+            posterMode: true,
+            canRegenerateWithAi: false,
+          },
+          {
+            type: "done",
+            text: "Your CV poster is ready.",
+            showNextStepLine: false,
+            creditDeducted: 0,
+            extractionModel: extracted.model,
+          },
+        ],
+        request
+      );
     }
 
     // 4. Real Gemini + real fallback photorealistic image generation & editing (honest Retry if all providers fail)

@@ -14,6 +14,7 @@ import {
 } from "./posterTextOverlay.ts";
 import { ensureWatermarkFreeImageDataUrl } from "./watermarkCrop.ts";
 import { FREE_IMAGE_PROVIDER_ORDER } from "../../functions/api/_shared/modelConfig.ts";
+import { isCvPosterRequest } from "./cvPoster.ts";
 
 // Client-visible copy of the server free-image fallback order (modelConfig).
 export const CLIENT_FREE_IMAGE_PROVIDER_ORDER = FREE_IMAGE_PROVIDER_ORDER;
@@ -169,7 +170,11 @@ const inFlightImageRequests = new Map<string, Promise<ImageClientRequestResult>>
     refreshSessionFn,
     reencodeFn = reencodeDataUrlTighter,
   } = params;
-  const posterPlan = !editMode && !params.sourceImageDataUrl ? extractPosterTextPlan(prompt) : null;
+  const cvPosterRequest = isCvPosterRequest(prompt);
+  const posterPlan =
+    !cvPosterRequest && !editMode && !params.sourceImageDataUrl
+      ? extractPosterTextPlan(prompt)
+      : null;
   const masterAnalysis = buildMasterPrompt(prompt, { hasImage: Boolean(params.sourceImageDataUrl) }); const exactRule = "Exact duplicate rule: reproduce the same image and subject exactly as described or shown. Do not add, remove, duplicate, or invent any extra accessory, clothing item, strap or patti, anklet or jhanjhar, jewellery, person, object, text, or decoration unless the original request explicitly asks for it. If an item is not in the original, it must not appear."; const analyzedPrompt = "Read and analyze this exact image request before generating. Follow it exactly, nothing added and nothing removed: " + String.fromCharCode(10) +
 prompt.trim().slice(0, 4500) + String.fromCharCode(10) +
 exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
@@ -216,6 +221,7 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
   let didEmitInterim = false;
   let lastHttpStatus: number | undefined;
   let lastErrorCode: string | undefined;
+  let lastErrorMessage: string | undefined;
   let lastProvider: string | undefined;
 
   const buildUniversalLocalCreationSuccess = async (options?: {
@@ -297,7 +303,21 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
     nextWaitOverrideMs = explicitRetryAfterMs;
   };
 
-  const finalizeFallbackResult = async (): Promise<ImageClientRequestResult & { ok: true }> => {
+  const finalizeFallbackResult = async (): Promise<ImageClientRequestResult> => {
+    if (cvPosterRequest) {
+      return {
+        ok: false,
+        aborted: false,
+        error:
+          lastErrorMessage ||
+          "I couldn't verify the CV details. Please try again with a clearer image or typed details.",
+        idempotencyKey,
+        provider: lastProvider,
+        httpStatus: lastHttpStatus,
+        errorCode: lastErrorCode,
+        seed: effectiveSeed,
+      };
+    }
     if (lastInterimPreview) {
       return {
         ...lastInterimPreview,
@@ -308,7 +328,13 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
     return buildUniversalLocalCreationSuccess();
   };
 
-  onStatus?.(isEdit ? "Editing your image..." : "Creating your image...");
+  onStatus?.(
+    cvPosterRequest
+      ? "Reading your CV details and building the poster..."
+      : isEdit
+        ? "Editing your image..."
+        : "Creating your image..."
+  );
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     if (signal?.aborted) {
@@ -377,6 +403,9 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
       if (typeof data?.code === "string" && data.code.trim()) {
         lastErrorCode = data.code.trim();
       }
+      if (typeof data?.error === "string" && data.error.trim()) {
+        lastErrorMessage = data.error.trim();
+      }
       if (typeof data?.provider === "string" && data.provider.trim()) {
         lastProvider = data.provider.trim();
       }
@@ -427,6 +456,10 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
         }
       }
 
+      if (cvPosterRequest && !resp.ok) {
+        return finalizeFallbackResult();
+      }
+
       if (resp.ok && typeof data.dataUrl === "string" && data.dataUrl) {
         const isServerTemplate =
           data.provider === "poster-template" ||
@@ -446,6 +479,17 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
           allowTemplate: isServerTemplate,
         });
         if (!validation.ok) {
+          if (cvPosterRequest) {
+            return {
+              ok: false,
+              aborted: false,
+              error: "The CV poster could not be validated. Please retry with a clear image.",
+              idempotencyKey,
+              provider: resolvedProvider,
+              httpStatus: lastHttpStatus,
+              errorCode: validation.reason,
+            };
+          }
           if (!isEdit) {
             return buildUniversalLocalCreationSuccess();
           }
@@ -477,6 +521,17 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
             posterPlan,
           });
           if (!cleanRes.ok) {
+            if (cvPosterRequest) {
+              return {
+                ok: false,
+                aborted: false,
+                error: "The CV poster image could not be processed. Please retry.",
+                idempotencyKey,
+                provider: resolvedProvider,
+                httpStatus: lastHttpStatus,
+                errorCode: "CV_POSTER_PROCESSING_FAILED",
+              };
+            }
             if (!isEdit) {
               return buildUniversalLocalCreationSuccess();
             }
@@ -554,6 +609,7 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
         };
 
         const canRetryForAiUpgrade =
+          !cvPosterRequest &&
           !isEdit &&
           usedDeterministicProvider &&
           attempt + 1 < maxAttempts &&
@@ -568,6 +624,7 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
       }
 
       if (!isEdit && (data?.posterFallbackDisabled || data?.code === "POSTER_GEMINI_UNAVAILABLE")) {
+        if (cvPosterRequest) return finalizeFallbackResult();
         if (attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
           await emitInterimAndScheduleRetry(attempt, retryAfterMs);
           continue;
@@ -583,7 +640,7 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
         Boolean(data?.retryable);
 
       if (!isTransient) {
-        if (!isEdit) {
+        if (!isEdit && !cvPosterRequest) {
           if (attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
             await emitInterimAndScheduleRetry(attempt, retryAfterMs);
             continue;
@@ -605,14 +662,14 @@ exactRule + (masterAnalysis.exactText.length ? String.fromCharCode(10) +
         };
       }
 
-      if (!isEdit && attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
+      if (!isEdit && !cvPosterRequest && attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
         await emitInterimAndScheduleRetry(attempt, retryAfterMs);
       }
     } catch {
       if (signal?.aborted) {
         return { ok: false, aborted: true, error: "", idempotencyKey };
       }
-      if (!isEdit && attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
+      if (!isEdit && !cvPosterRequest && attempt + 1 < maxAttempts && totalBudgetMs - (Date.now() - startedAt) > 1_500) {
         await emitInterimAndScheduleRetry(attempt, null);
       }
       // Network error or timeout — auto-retry cleanly on next attempt inside budget.
