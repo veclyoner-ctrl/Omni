@@ -3634,7 +3634,7 @@ export function renderProfessionalPosterToContext(
   backgroundImage?: HTMLImageElement | null
 ): void {
   const isLight = Boolean(plan.fields.isLightBackground);
-  if (backgroundImage) {
+  if (backgroundImage && !plan.fields.isPizzaPress) {
     drawCoverBackgroundImage(ctx, backgroundImage, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, {
       isLightBackground: isLight,
       skipScrim: Boolean(plan.fields.isPizzaPress) || isLight,
@@ -3653,7 +3653,7 @@ export function renderProfessionalPosterToContext(
       POSTER_CANVAS_HEIGHT,
       plan.fields,
       plan.lines,
-      Boolean(backgroundImage)
+      false
     );
   } else if (plan.fields.isFastFood) {
     renderFastFoodPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields, plan.lines);
