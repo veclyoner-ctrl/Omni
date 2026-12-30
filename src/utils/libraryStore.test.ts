@@ -191,7 +191,7 @@ describe("Audit UI and model routing invariants", () => {
     assert.doesNotMatch(appSrc, /gated:\s*AppView\[\]\s*=\s*\[[^\]]*"library"/);
     assert.doesNotMatch(appSrc, /access your Library/i);
     assert.doesNotMatch(composer, />\s*Think\s*<\/button>/);
-    assert.match(composer, /OMNI_MODELS\.find/);
+    assert.match(composer, /resolveOmniModel/);
     assert.match(composer, /isLoggedIn\s*&&\s*connectedPlugins\.length\s*>\s*0/);
 
     assert.doesNotMatch(library, /if\s*\(!user\)\s*\{\s*return/);

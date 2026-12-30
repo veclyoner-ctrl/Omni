@@ -21,7 +21,7 @@ import { resolveInitialVoiceCallLanguage, voiceCallLanguageOption } from "../uti
 import type { Attachment, DataChartSpec, OmniModelId, VoiceLang } from "../types";
 import type { OmniBrainTool } from "../utils/omniBrain";
 import type { PluginDefinition } from "../utils/plugins";
-import { OMNI_MODELS } from "../types";
+import { OMNI_MODELS, resolveOmniModel } from "../types";
 import { parseUploadedFile } from "../utils/files";
 import {
   formatCountdown,
@@ -119,7 +119,7 @@ export function ComposerBar({
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const activeModel = OMNI_MODELS.find((o) => o.id === model) ?? OMNI_MODELS[1];
+  const activeModel = resolveOmniModel(model);
   const supportsThinking = Boolean(activeModel.supportsThinking);
   const effectiveThinking = supportsThinking && Boolean(thinking);
 

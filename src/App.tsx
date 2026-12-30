@@ -32,7 +32,7 @@ import type {
   InChatWebsiteFlow,
   WebsiteWizardAnswers,
 } from "./types";
-import { COLOR_THEMES, DEFAULT_SETTINGS, INITIAL_CREDITS, OMNI_MODELS } from "./types";
+import { COLOR_THEMES, DEFAULT_SETTINGS, INITIAL_CREDITS, OMNI_MODELS, resolveOmniModel } from "./types";
 import { Sidebar } from "./components/Sidebar";
 import { ComposerBar } from "./components/ComposerBar";
 import { MessageList } from "./components/MessageList";
@@ -130,6 +130,7 @@ import {
   saveImageLimit,
   type ImageLimitState,
 } from "./utils/imageLimit";
+import { parseViewHash, viewHash } from "./utils/viewRouting";
 import {
   applyRefillIfDue,
   consumeAllowance,
@@ -307,7 +308,7 @@ export default function App() {
     mergeLibraryItems(loadJson<LibraryItem[]>(STORAGE_KEYS.library, []), [])
   );
 
-  const [activeView, setActiveView] = useState<AppView>(() => { try { const v = localStorage.getItem("omni-active-view"); return v && ["chat","images","websiteBuilder","library","plugins","tools","settings"].includes(v) ? (v as AppView) : "chat"; } catch { return "chat"; } });
+  const [activeView, setActiveView] = useState<AppView>(() => { const fromHash = typeof window !== "undefined" ? parseViewHash(window.location.hash) : null; if (fromHash) return fromHash; try { const v = localStorage.getItem("omni-active-view"); return v && ["chat","images","websiteBuilder","library","plugins","tools","settings"].includes(v) ? (v as AppView) : "chat"; } catch { return "chat"; } });
   const [imagesInitialPreset, setImagesInitialPreset] = useState<string | null>(null);
   const [websiteBuilderRequest, setWebsiteBuilderRequest] = useState<{
     prompt: string;
@@ -1291,6 +1292,7 @@ export default function App() {
     setAuthOpen(true);
   };
 
+  useEffect(() => { const onHash = () => { const v = parseViewHash(window.location.hash); if (v) setActiveView(v); }; window.addEventListener("hashchange", onHash); return () => window.removeEventListener("hashchange", onHash); }, []);
   const handleNavigate = (view: AppView) => {
     const gated: AppView[] = ["images", "tools"];
     if (gated.includes(view) && !user && !window.location.hostname.includes("ais-dev")) {
@@ -1301,11 +1303,11 @@ export default function App() {
       handleRequireAuth(`Sign in with Google to ${labelMap[view] || "continue"}.`, view);
       return;
     }
-    setActiveView(view);
+    setActiveView(view); try { const h = viewHash(view); if (window.location.hash !== h) window.history.pushState(null, "", h); } catch {}
   };
 
   const handleChangeModel = (nextModel: OmniModelId) => {
-    const modelMeta = OMNI_MODELS.find((o) => o.id === nextModel) ?? OMNI_MODELS[1];
+    const modelMeta = resolveOmniModel(nextModel);
     if (!modelMeta.supportsThinking && settings.thinking) {
       updateSettings({ model: nextModel, thinking: false });
       showToast(`Think mode isn't available on ${modelMeta.name} — turned off.`);
@@ -1314,7 +1316,7 @@ export default function App() {
     updateSettings({ model: nextModel });
   };
 
-  const activeModelMeta = OMNI_MODELS.find((o) => o.id === settings.model) ?? OMNI_MODELS[1];
+  const activeModelMeta = resolveOmniModel(settings.model);
   const effectiveThinking = Boolean(activeModelMeta.supportsThinking && settings.thinking);
 
   const handleNewChat = () => {
@@ -4003,9 +4005,7 @@ export default function App() {
               onConnectPlugin={handleConnectPlugin}
               onCancelConnect={handleCancelPluginConnect}
               onDisconnectPlugin={(id) => void handleDisconnectPlugin(id)}
-              onToggleChatPlugin={(id) =>
-                updatePluginState((prev) => togglePluginSelectedForChat(prev, id))
-              }
+              onToggleChatPlugin={(id) => { updatePluginState((prev) => togglePluginSelectedForChat(prev, id)); handleNavigate("chat"); }}
               onRequestSignIn={(reason, pluginId) =>
                 handleRequireAuth(
                   reason || "Sign in with Google to connect plugins to your account.",
