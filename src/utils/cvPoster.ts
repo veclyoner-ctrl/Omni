@@ -143,14 +143,15 @@ export function parseCvProfile(value: unknown): CvProfile | null {
 
 function labeledValue(prompt: string, labels: string): string | undefined {
   const nextLabel =
-    "(?:full\\s+name|name|professional\\s+title|job\\s+title|title|profession|email|e-mail|phone|mobile|telephone|contact|location|address|city|website|portfolio|linkedin|url|summary|about|profile\\s+summary|objective|skills?|technical\\s+skills|certifications?)";
+    "(?:full\\s+name|name|professional\\s+title|job\\s+title|title|profession|email|e-mail|phone|mobile|telephone|contact|location|address|city|website|portfolio|linkedin|url|summary|about|profile\\s+summary|objective|skills?|technical\\s+skills|experience|work\\s+experience|employment|education|certifications?)";
   const match = prompt.match(
     new RegExp(
-      `(?:^|[\\n;.]|\\s)(?:\\s*)(?:${labels})\\s*:\\s*(.*?)(?=\\s*[\\n;]|\\.\\s*${nextLabel}\\s*:|\\s+${nextLabel}\\s*:|$)`,
+      `(?:^|[\\n;,|.]|\\s)(?:\\s*)(?:${labels})\\s*:\\s*(.*?)(?=\\s*[\\n;]|[,|]\\s*${nextLabel}\\s*:|\\.\\s*${nextLabel}\\s*:|\\s+${nextLabel}\\s*:|$)`,
       "i",
     ),
   );
-  return readString(match?.[1], 2_000);
+  const value = readString(match?.[1], 2_000)?.replace(/^[,;|•\s]+|[,;|•\s]+$/g, "");
+  return value || undefined;
 }
 
 export function mergeUserCvDetails(profile: CvProfile, prompt: string): CvProfile {
