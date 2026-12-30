@@ -850,7 +850,7 @@ export function MessageList({
 
               {/* Generated / Edited image (click for full-size lightbox, Download + optional Save; NO auto-save) */}
               {msg.image && (
-                <div className="mt-2.5 max-w-md">
+                <div className="group mt-2.5 max-w-md">
                   <button
                     type="button"
                     onClick={() =>
@@ -869,7 +869,7 @@ export function MessageList({
                       className="w-full h-auto object-cover"
                     />
                   </button>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
                     <button
                       type="button"
                       onClick={() =>
@@ -912,7 +912,7 @@ export function MessageList({
                     <button type="button" className="flex items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1 text-xs text-zinc-300 hover:bg-white/10" onClick={() => { void navigator.clipboard?.writeText(msg.image?.prompt || ""); onShowToast?.("Prompt copied"); }}><Copy className="h-3.5 w-3.5" /><span>Copy</span></button><SpeakButton text={msg.image.prompt} voiceLang={voiceLang} voiceType={voiceType} voiceRate={voiceRate} /><button type="button" className="flex items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1 text-xs text-zinc-300 hover:bg-white/10" onClick={() => { setImagePromptEditId(msg.id); setImagePromptDraft(msg.image?.prompt || ""); }}><Pencil className="h-3.5 w-3.5" /><span>Edit prompt</span></button>                    {msg.image.provider !== "cv-poster" && <button type="button" className="flex items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1 text-xs text-zinc-300 hover:bg-white/10" onClick={() => { setImagePromptEditId(msg.id); setImagePromptDraft("Edit this same image again exactly. Keep the same image, person, clothes and accessories exactly; no extra patti, jhanjhar or anything new. Change only: "); }}><Mic className="h-3.5 w-3.5" /><span>Edit same image again</span></button>}{imagePromptEditId === msg.id && (<div className="mt-2 w-full rounded-2xl border border-white/10 bg-black/30 p-2"><textarea value={imagePromptDraft} onChange={(e) => setImagePromptDraft(e.target.value)} rows={3} className="w-full rounded-xl bg-white/5 p-2 text-sm text-zinc-100 outline-none" placeholder="Edit prompt, or tap mic and speak the change" /><div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={togglePromptMic} className="flex items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1 text-xs text-zinc-200">{promptMicOn ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}<span>{promptMicOn ? "Stop mic" : "Voice edit"}</span></button><button type="button" className="rounded-full bg-white px-3 py-1 text-xs font-medium text-black" onClick={() => { const p = imagePromptDraft.trim(); if (!p) return; promptMicWantedRef.current = false; promptRecRef.current?.stop(); setPromptMicOn(false); setImagePromptEditId(null); if (onRegenerateImage) onRegenerateImage(msg.id, p, msg.image?.aspectRatio || "1:1"); else onRetryImage?.(msg.id, p); }}>Apply edit</button><button type="button" className="rounded-full border border-white/10 px-3 py-1 text-xs text-zinc-300" onClick={() => { promptMicWantedRef.current = false; promptRecRef.current?.stop(); setPromptMicOn(false); setImagePromptEditId(null); }}>Cancel</button></div></div>)}{msg.image.isInterimPreview && (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60">
                         <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
-                        <span>Generating professional 3D image…</span>
+                        <span>Creating image…</span>
                       </span>
                     )}
                     {!readOnly &&
