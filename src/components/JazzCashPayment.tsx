@@ -36,27 +36,28 @@ export default function JazzCashPayment() {
     }
   }
 
-  if (!details) {
-    return (
-      <div className="mt-3">
-        <button type="button" onClick={startPayment} disabled={loading} className="w-full rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
-          {loading ? "Loading payment details..." : "Pay Rs 500 with JazzCash"}
-        </button>
-        {error ? <p className="mt-2 text-xs text-red-400">{error}</p> : null}
-      </div>
-    );
-  }
-
   return (
-    <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">
-      <p className="font-semibold">JazzCash payment</p>
-      <p className="mt-1">Send Rs {details.amount} to:</p>
-      <p className="mt-1">Name: {details.accountName}</p>
-      <p>Number: {details.accountNumber}</p>
-      <button type="button" className="mt-2 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white" onClick={async () => { await navigator.clipboard.writeText(details.accountNumber); setCopied(true); }}>
-        {copied ? "Copied" : "Copy number"}
-      </button>
-      <p className="mt-2 text-xs opacity-80">After sending, share the payment screenshot with the Omni team to activate Pro.</p>
+    <div className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+      <p className="text-sm font-semibold">Omni Pro — Paid Plan</p>
+      <p className="mt-1 text-5xl font-extrabold leading-none">Rs 500</p>
+      <p className="mt-2 text-sm leading-6 opacity-70">Sirf JazzCash se payment karein. Payment ke baad screenshot bhej dein, Pro activate ho jayega.</p>
+      {!details ? (
+        <>
+          <button type="button" onClick={startPayment} disabled={loading} className="mt-4 w-full rounded-xl bg-emerald-500 px-4 py-3 text-base font-semibold text-white disabled:opacity-60">
+            {loading ? "Payment details aa rahi hain..." : "JazzCash number dekhein"}
+          </button>
+          {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
+        </>
+      ) : (
+        <div className="mt-4 space-y-2 text-base leading-7">
+          <p>Name: <strong>{details.accountName}</strong></p>
+          <p>Number: <strong>{details.accountNumber}</strong></p>
+          <button type="button" className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white" onClick={async () => { await navigator.clipboard.writeText(details.accountNumber); setCopied(true); }}>
+            {copied ? "Number copy ho gaya" : "Number copy karein"}
+          </button>
+          <p className="text-sm leading-6 opacity-70">Rs {details.amount} bhejne ke baad payment ka screenshot bhej dein.</p>
+        </div>
+      )}
     </div>
   );
 }
