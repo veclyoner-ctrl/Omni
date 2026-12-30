@@ -105,7 +105,7 @@ describe("Omni Rules Bundle & Canonical IA", () => {
       /border-2 border-blue-500[\s\S]*?<h3[\s\S]*?Free[\s\S]*?<\/section>[\s\S]*?<h3[\s\S]*?Pro/
     );
     assert.match(settings, /Coming soon/);
-    assert.match(settings, /Rs 500 per month/); assert.match(settings, /Paid plan/); assert.match(settings, /no checkout yet/); assert.match(settings, /Join the Pro waitlist/); assert.match(settings, /Paid token limit will be higher than Free/); assert.match(settings, /full paid month/); assert.match(settings, /both small and large prompts work/);
+    assert.match(settings, /Rs 500 per month/); assert.match(settings, /Paid plan/); assert.match(settings, /JazzCash/); assert.match(settings, /Join the Pro waitlist/); assert.match(settings, /Paid token limit will be higher than Free/); assert.match(settings, /full paid month/); assert.match(settings, /both small and large prompts work/);
   });
 
   it("unifies Sign in wording across App.tsx and image endpoint", () => {
