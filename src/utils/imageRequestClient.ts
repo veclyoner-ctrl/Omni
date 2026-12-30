@@ -13,6 +13,10 @@ import {
   renderPosterCanvas,
 } from "./posterTextOverlay.ts";
 import { ensureWatermarkFreeImageDataUrl } from "./watermarkCrop.ts";
+import { FREE_IMAGE_PROVIDER_ORDER } from "../../functions/api/_shared/modelConfig.ts";
+
+// Client-visible copy of the server free-image fallback order (modelConfig).
+export const CLIENT_FREE_IMAGE_PROVIDER_ORDER = FREE_IMAGE_PROVIDER_ORDER;
 
 export interface ImageClientRequestParams {
   prompt: string;
