@@ -339,7 +339,7 @@ export function VoiceCallModal({
         sessionFinalRef.current = t; latest = committedRef.current + t;
         setTranscript(latest);
       };
-      rec.onend = () => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current, voiceLang, languagePreference).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
+      rec.onend = () => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
         if (handledErrorFallback) return;
         if (latest.trim() && activeRef.current) {
           void sendVoiceTurn(latest);
