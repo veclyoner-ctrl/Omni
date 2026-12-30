@@ -29,7 +29,7 @@ import {
   getVisibleLimitPill,
   type ImageLimitState,
 } from "../utils/imageLimit";
-import type { ActiveLimitPill } from "../utils/allowances";
+import type { ActiveLimitPill } from "../utils/allowances";import { buildMasterPrompt } from "../utils/masterPrompt";
 
 interface ComposerBarProps {
   value: string;
@@ -113,7 +113,7 @@ export function ComposerBar({
   onTogglePluginForChat,
   onOpenPlugins,
 }: ComposerBarProps) {
-  const [plusOpen, setPlusOpen] = useState(false);
+  const master = value.trim() ? buildMasterPrompt(value, { hasImage: attachments.some((a) => a.type === "image") }) : null; const [plusOpen, setPlusOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -460,7 +460,7 @@ export function ComposerBar({
         </div>
       )}
 
-      {/* Attachment preview strip */}
+      {master && master.intent.kind !== "chat" && (<details className="mb-2 px-3 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 text-xs text-emerald-900 dark:text-emerald-100"><summary className="cursor-pointer font-medium">{master.easySummary}</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-relaxed opacity-90">{master.masterPrompt}</pre></details>)} {/* Attachment preview strip */}
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-2 mb-2 px-1">
           {attachments.map((att) => (
