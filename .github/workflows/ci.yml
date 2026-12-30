@@ -27,4 +27,4 @@ jobs:
       - name: Cloudflare Pages Functions bundle verification
         run: bunx --yes wrangler pages functions build functions
       - name: Unit tests
-        run: bunx tsx --test src/utils/*.test.ts
+        run: bunx tsx --test src/utils/*.test.ts functions/api/_shared/*.test.ts
