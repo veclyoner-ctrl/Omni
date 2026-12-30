@@ -162,7 +162,7 @@ export function VoiceCallModal({
       voiceRate,
       voiceRateCustomized,
       onEnd: () => {
-        if (activeRef.current && !muted) {
+        if (activeRef.current && !mutedRef.current) {
           setStatus("Listening");
           startListening();
         } else if (activeRef.current) {
@@ -328,7 +328,7 @@ export function VoiceCallModal({
       rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang;
       rec.continuous = true;
       rec.interimResults = true;
-      let latest = "";
+      let latest = ""; committedRef.current = ""; sessionFinalRef.current = "";
       let handledErrorFallback = false;
 
       rec.onresult = (ev) => {
@@ -336,10 +336,10 @@ export function VoiceCallModal({
         for (let i = 0; i < ev.results.length; i++) {
           t += ev.results[i][0].transcript;
         }
-        latest = t;
-        setTranscript(t);
+        sessionFinalRef.current = t; latest = committedRef.current + t;
+        setTranscript(latest);
       };
-      rec.onend = () => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = callLanguageRef.current; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
+      rec.onend = () => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current, voiceLang, languagePreference).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
         if (handledErrorFallback) return;
         if (latest.trim() && activeRef.current) {
           void sendVoiceTurn(latest);
@@ -516,7 +516,7 @@ export function VoiceCallModal({
           type="button"
           onClick={() => {
             const next = !muted;
-            setMuted(next);
+            mutedRef.current = next; setMuted(next); if (next) userStopRef.current = true;
             if (next) {
               stopInputCapture();
               setStatus("Ready");
