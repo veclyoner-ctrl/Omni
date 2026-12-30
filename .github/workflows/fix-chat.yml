@@ -21,7 +21,7 @@ jobs:
           p = pathlib.Path('functions/api/chat.ts')
           s = p.read_text()
           s = s.replace('from "./_shared/allowances.ts";', 'from "./_shared/allowances.ts";\nimport { CHAT_MODELS } from "./_shared/modelConfig.ts";', 1)
-          s2, n = re.subn(r'const PUBLIC_GEMINI_CHAIN = \[[^\]]*\];', 'const PUBLIC_GEMINI_CHAIN: readonly string[] = CHAT_MODELS;', s, count=1)
+          s2, n = re.subn(r'const PUBLIC_GEMINI_CHAIN = \[[^\]]*\] as const;', 'const PUBLIC_GEMINI_CHAIN: readonly string[] = CHAT_MODELS;', s, count=1)
           assert n == 1, n
           assert 'resolveOmniTier' in s2
           p.write_text(s2)
