@@ -1,0 +1,10 @@
+{
+  // Cloudflare Pages config for Omni (model audit, 2026-12-30).
+  // Secrets (GEMINI_API_KEY, GEMINI_API_KEY_2..4, SUPABASE_*) stay in
+  // Cloudflare Pages environment variables - never commit them here.
+  "name": "omni",
+  "pages_build_output_dir": "dist",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "ai": { "binding": "AI" }
+}
