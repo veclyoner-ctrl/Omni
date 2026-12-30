@@ -39,32 +39,32 @@ import { onRequestPost as researchWebsitePost } from "../../functions/api/websit
 import { onRequestPost as generateWebsitePost } from "../../functions/api/websites/generate.ts";
 import { onRequestGet as quotaGet } from "../../functions/api/websites/quota.ts";
 
-describe("Website Builder Daily Quota (5 websites/day)", () => {
-  it("starts at 5 of 5 remaining and formats friendly label", () => {
+describe("Website Builder Daily Quota (10 websites/day)", () => {
+  it("starts at 10 of 10 remaining and formats friendly label", () => {
     const now = Date.UTC(2026, 4, 10, 14, 0, 0);
     const snap = getWebsiteQuotaSnapshot(null, now, 0);
     assert.equal(snap.limit, DAILY_WEBSITE_LIMIT);
     assert.equal(snap.used, 0);
-    assert.equal(snap.remaining, 5);
+    assert.equal(snap.remaining, 10);
     assert.equal(snap.exhausted, false);
-    assert.equal(snap.label, "5 of 5 websites left today · resets at local midnight");
-    assert.equal(formatWebsiteQuotaLabel(3, 5), "3 of 5 websites left today · resets at local midnight");
+    assert.equal(snap.label, "10 of 10 websites left today · resets at local midnight");
+    assert.equal(formatWebsiteQuotaLabel(3, 10), "3 of 5 websites left today · resets at local midnight");
   });
 
-  it("consumes up to 5 distinct websites per calendar day and blocks the 6th", () => {
+  it("consumes up to 10 distinct websites per calendar day and blocks the 6th", () => {
     const now = Date.UTC(2026, 4, 10, 10, 0, 0);
     let record: unknown = null;
 
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 10; i++) {
       const res = consumeWebsiteQuotaSlot(record, { siteId: `site-${i}`, now, tzOffsetMinutes: 0 });
       assert.equal(res.allowed, true);
       assert.equal(res.consumed, true);
       assert.equal(res.snapshot.used, i);
-      assert.equal(res.snapshot.remaining, 5 - i);
+      assert.equal(res.snapshot.remaining, 10 - i);
       record = res.record;
     }
 
-    const sixth = consumeWebsiteQuotaSlot(record, { siteId: "site-6", now, tzOffsetMinutes: 0 });
+    const sixth = consumeWebsiteQuotaSlot(record, { siteId: "site-11", now, tzOffsetMinutes: 0 });
     assert.equal(sixth.allowed, false);
     assert.equal(sixth.consumed, false);
     assert.equal(sixth.snapshot.exhausted, true);
@@ -89,7 +89,7 @@ describe("Website Builder Daily Quota (5 websites/day)", () => {
 
     // Even when 5/5 exhausted, refinement on existing site stays free & allowed
     let fullRecord = repeatSameId.record;
-    for (let i = 2; i <= 5; i++) {
+    for (let i = 2; i <= 10; i++) {
       fullRecord = consumeWebsiteQuotaSlot(fullRecord, { siteId: `site-${i}`, now, tzOffsetMinutes: 0 }).record;
     }
     const refineRes = consumeWebsiteQuotaSlot(fullRecord, {
@@ -108,7 +108,7 @@ describe("Website Builder Daily Quota (5 websites/day)", () => {
     const day2 = Date.UTC(2026, 4, 11, 0, 5, 0);
 
     let rec = consumeWebsiteQuotaSlot(null, { siteId: "s1", now: day1, tzOffsetMinutes: 0 }).record;
-    for (let i = 2; i <= 5; i++) {
+    for (let i = 2; i <= 10; i++) {
       rec = consumeWebsiteQuotaSlot(rec, { siteId: `s${i}`, now: day1, tzOffsetMinutes: 0 }).record;
     }
     assert.equal(getWebsiteQuotaSnapshot(rec, day1, 0).exhausted, true);
@@ -116,7 +116,7 @@ describe("Website Builder Daily Quota (5 websites/day)", () => {
     // Next calendar day in UTC resets back to 5 left
     const nextDaySnap = getWebsiteQuotaSnapshot(rec, day2, 0);
     assert.equal(nextDaySnap.used, 0);
-    assert.equal(nextDaySnap.remaining, 5);
+    assert.equal(nextDaySnap.remaining, 10);
     assert.equal(nextDaySnap.exhausted, false);
     assert.notEqual(getCalendarDayKey(day1, 0), getCalendarDayKey(day2, 0));
 
@@ -715,16 +715,16 @@ describe("HTML Rendering, XSS Safety & Zero Watermark", () => {
 });
 
 describe("Server API Handlers (/api/websites/quota and /api/websites/generate)", () => {
-  it("returns 5 remaining initially and enforces 429 on 6th website while allowing free refinements", async () => {
+  it("returns 10 remaining initially and enforces 429 on 11th website while allowing free refinements", async () => {
     const quotaReq = new Request("https://example.com/api/websites/quota?tzOffset=0");
     const quotaResp = await quotaGet({ request: quotaReq, env: {} });
     assert.equal(quotaResp.status, 200);
     const quotaData = (await quotaResp.json()) as { quota: { remaining: number } };
-    assert.equal(quotaData.quota.remaining, 5);
+    assert.equal(quotaData.quota.remaining, 10);
 
-    // Exhaust 5 slots sequentially carrying over the signed Set-Cookie header
+    // Exhaust 10 slots sequentially carrying over the signed Set-Cookie header
     let cookieHeader = "";
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 10; i++) {
       const genReq = new Request("https://example.com/api/websites/generate", {
         method: "POST",
         headers: {
@@ -746,7 +746,7 @@ describe("Server API Handlers (/api/websites/quota and /api/websites/generate)",
       cookieHeader = setCookie.split(";")[0];
       const payload = (await res.json()) as { ok: boolean; project: { html: string }; quota: { remaining: number } };
       assert.equal(payload.ok, true);
-      assert.equal(payload.quota.remaining, 5 - i);
+      assert.equal(payload.quota.remaining, 10 - i);
       assert.equal(hasWatermarkAttribution(payload.project.html, "Consulting"), false);
     }
 
@@ -759,7 +759,7 @@ describe("Server API Handlers (/api/websites/quota and /api/websites/generate)",
       },
       body: JSON.stringify({
         stage: "full",
-        siteId: "server-site-6",
+        siteId: "server-site-11",
         category: "saas",
         prompt: "Another SaaS product",
         tzOffsetMinutes: 0,
