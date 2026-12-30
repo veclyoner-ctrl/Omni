@@ -8,6 +8,7 @@ import {
   hasUnsyncedItems,
   mergeChats,
   mergeLibraryItems,
+  renameLibraryItem,
   upsertLibraryItem,
 } from "./libraryStore.ts";
 import { onRequestPost } from "../../functions/api/chat.ts";
@@ -102,6 +103,22 @@ describe("Library store & Recents deduplication", () => {
     );
     assert.equal(combined[1].chatId, "c1");
     assert.equal(combined[1].messageCount, 2);
+  });
+
+  it("renames media and website library entries without losing saved data", () => {
+    const item: LibraryItem = {
+      id: "img-1",
+      type: "image",
+      title: "Before",
+      dataUrl: "data:image/png;base64,AA==",
+      createdAt: 100,
+      updatedAt: 100,
+    };
+    const renamed = renameLibraryItem([item], item.id, "  After  ", 200);
+    assert.equal(renamed[0].title, "After");
+    assert.equal(renamed[0].updatedAt, 200);
+    assert.equal(renamed[0].dataUrl, item.dataUrl);
+    assert.equal(renameLibraryItem([item], item.id, "  ", 300)[0].title, "Before");
   });
 });
 

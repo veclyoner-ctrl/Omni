@@ -4,7 +4,7 @@ import type { AppView } from "../types.ts";
  * Canonical Omni navigation order — single source of truth for Sidebar,
  * mobile drawer, keyboard tab order, and regression tests.
  *
- * Rule: Primary creation first (New chat -> Images -> Websites),
+ * Rule: Primary creation first (New chat -> Images),
  * then assets (Library), then extensions (Plugins), then overflow (More),
  * then Projects / Recents, then single Account entry pinned at the bottom.
  *
@@ -17,7 +17,6 @@ export interface CanonicalNavItem {
 
 export const CANONICAL_PRIMARY_NAV_ITEMS: readonly CanonicalNavItem[] = [
   { id: "images", label: "Images" },
-  { id: "websites", label: "Websites" },
   { id: "library", label: "Library" },
   { id: "plugins", label: "Plugins" },
   { id: "tools", label: "More" },
@@ -26,7 +25,6 @@ export const CANONICAL_PRIMARY_NAV_ITEMS: readonly CanonicalNavItem[] = [
 export const CANONICAL_SIDEBAR_ORDER: readonly string[] = [
   "new-chat",
   "images",
-  "websites",
   "library",
   "plugins",
   "tools",
@@ -57,13 +55,15 @@ export function resolveViewAliasFromQuery(
 ): { view: AppView; imagesPreset?: string } | null {
   const clean = String(rawView || "").trim().toLowerCase();
   if (!clean) return null;
+  if (clean === "websites" || clean === "websitebuilder") {
+    return { view: clean === "websitebuilder" ? "websiteBuilder" : "chat" };
+  }
   if (clean === "poster" || clean === "posters") {
     return { view: "images", imagesPreset: "poster" };
   }
   const allowed: AppView[] = [
     "chat",
     "images",
-    "websites",
     "library",
     "plugins",
     "tools",

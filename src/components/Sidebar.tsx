@@ -12,7 +12,6 @@ import {
   Settings,
   LogIn,
   Download,
-  Globe,
 } from "lucide-react";
 import type { AppView, ChatThread, ProjectItem, UserAllowances, UserProfile } from "../types";
 import { shouldShowInstallOption } from "../utils/pwaInstall";
@@ -97,7 +96,6 @@ export function Sidebar({
 
   const navIconMap: Partial<Record<AppView, React.ReactNode>> = {
     images: <ImageIcon className="w-[18px] h-[18px]" />,
-    websites: <Globe className="w-[18px] h-[18px]" />,
     library: <FolderOpen className="w-[18px] h-[18px]" />,
     plugins: <Blocks className="w-[18px] h-[18px]" />,
     tools: <LayoutGrid className="w-[18px] h-[18px]" />,

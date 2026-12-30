@@ -25,6 +25,25 @@ test("detectOmniIntent - website builder requests", () => {
   const r2 = detectOmniIntent("create a portfolio website for an architect");
   assert.strictEqual(r2.kind, "website");
   assert.strictEqual(r2.category, "portfolio");
+
+  const requests = [
+    "Build a landing page for my coffee shop",
+    "I want a website for my bakery",
+    "meri bakery ke liye website bana do",
+    "میرے کیفے کے لیے ویب سائٹ بنا دیں",
+    "Create a website in phases for my photography portfolio",
+    "Create a website for my online income project selling planners",
+  ];
+  for (const prompt of requests) {
+    const result = detectOmniIntent(prompt);
+    assert.equal(result.kind, "website", `Expected website flow for: ${prompt}`);
+  }
+  const phaseIntent = detectOmniIntent(requests[4]);
+  assert.equal(phaseIntent.kind, "website");
+  if (phaseIntent.kind === "website") {
+    assert.equal(phaseIntent.buildMode, "phases");
+  }
+  assert.equal(detectOmniIntent(requests[5]).kind, "website");
 });
 
 test("detectOmniIntent - income project research requests", () => {
@@ -53,6 +72,15 @@ test("detectOmniIntent - normal chat & educational queries", () => {
 
   const r4 = detectOmniIntent("How to make a thumbnail for YouTube?");
   assert.strictEqual(r4.kind, "chat");
+
+  for (const prompt of [
+    "tartib se samjhao website kaise banate hain, website nahi banao",
+    "explain in order how to make a website, do not build one",
+    "sirf samjhao website kaise banate hain",
+    "ویب سائٹ بنانے کا طریقہ سمجھاؤ، ویب سائٹ نہ بنائیں",
+  ]) {
+    assert.equal(detectOmniIntent(prompt).kind, "chat", `Explanation must stay text-only: ${prompt}`);
+  }
 });
 
 test("detectOmniIntent - direct visual requests immediately route to image across EN, Roman Urdu, and Urdu", () => {

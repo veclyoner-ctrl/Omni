@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   ExternalLink,
   Download,
+  CreditCard,
 } from "lucide-react";
 import { getInstallActionLabel, shouldShowInstallOption } from "../utils/pwaInstall";
 import { CONNECTOR_TO_PLUGIN_ID, type PluginRuntimeRecord } from "../utils/plugins";
@@ -45,7 +46,8 @@ import {
   LANGUAGE_OPTIONS,
   OMNI_MODELS,
 } from "../types";
-import { formatAllowanceSummary } from "../utils/allowances";
+import { createInitialAllowances, formatAllowanceSummary } from "../utils/allowances";
+import { DAILY_WEBSITE_LIMIT } from "../utils/websiteQuota";
 import {
   getCloudPlaybackRate,
   getCloudVoiceName,
@@ -110,7 +112,8 @@ type SettingsTab =
   | "tools"
   | "reminders"
   | "data"
-  | "account";
+  | "account"
+  | "plans";
 
 const VOICE_TYPE_OPTIONS: Array<{ id: VoiceType; label: string; desc: string }> = [
   { id: "default", label: "Default", desc: "Natural balanced voice" },
@@ -210,7 +213,12 @@ export function SettingsView({
     { id: "reminders", label: "Reminders", icon: <Bell className="w-4 h-4" /> },
     { id: "data", label: "Data", icon: <Database className="w-4 h-4" /> },
     { id: "account", label: "Account", icon: <User className="w-4 h-4" /> },
+    { id: "plans", label: "Plans", icon: <CreditCard className="w-4 h-4" /> },
   ];
+
+  const freeAllowanceSummary = formatAllowanceSummary(
+    allowances || createInitialAllowances()
+  );
 
   const rowClass =
     "flex items-center justify-between gap-4 py-3.5 border-b border-zinc-200/70 dark:border-zinc-800/80 last:border-b-0";
@@ -1373,7 +1381,9 @@ export function SettingsView({
                     Usage
                   </span>
                   <span className="text-sm text-zinc-600 dark:text-zinc-300">
-                    Unlimited
+                    {allowances
+                      ? formatAllowanceSummary(allowances)
+                      : freeAllowanceSummary}
                   </span>
                 </div>
 
@@ -1439,6 +1449,65 @@ export function SettingsView({
                       </>
                     )}
                   </button>
+                </div>
+              </div>
+            )}
+
+            {tab === "plans" && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                    Plans &amp; allowances
+                  </h2>
+                  <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+                    Compare the current Free plan with the planned Pro tier. No payment or checkout is available.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <section className="rounded-2xl border-2 border-blue-500 bg-white dark:bg-zinc-900 p-5 space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                          Free
+                        </h3>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                          Current plan · $0
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-blue-100 dark:bg-blue-950 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                        Active
+                      </span>
+                    </div>
+                    <ul className="space-y-2 text-sm text-zinc-700 dark:text-zinc-300">
+                      <li>
+                        Images, posters, video, and chat: <strong>{freeAllowanceSummary}</strong> (current app allowance)
+                      </li>
+                      <li>
+                        <strong>{DAILY_WEBSITE_LIMIT}</strong> website builds per local calendar day
+                      </li>
+                    </ul>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-zinc-800 pt-3">
+                      There is no Pro price or checkout yet; paid-plan details will be announced later.
+                    </p>
+                  </section>
+                  <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-5 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                          Pro
+                        </h3>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                          Paid plan
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-zinc-200 dark:bg-zinc-800 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                        Coming soon
+                      </span>
+                    </div>
+                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                      Pro features and pricing have not been announced yet. Price to be announced.
+                    </p>
+                  </section>
                 </div>
               </div>
             )}

@@ -77,6 +77,30 @@ function getLibraryItemDedupKey(item: LibraryItem): string {
   return `${item.type}:${item.id}`;
 }
 
+function normalizeLibraryItem(item: LibraryItem): LibraryItem | null {
+  if (
+    !item ||
+    typeof item !== "object" ||
+    typeof item.id !== "string" ||
+    !item.id.trim() ||
+    !["chat", "image", "website", "note", "code"].includes(item.type)
+  ) {
+    return null;
+  }
+  return {
+    ...item,
+    id: item.id.trim(),
+    title:
+      typeof item.title === "string" && item.title.trim()
+        ? item.title.trim()
+        : typeof item.prompt === "string" && item.prompt.trim()
+        ? item.prompt.trim().slice(0, 80)
+        : `Saved ${item.type}`,
+    createdAt: Number.isFinite(item.createdAt) ? item.createdAt : 0,
+    updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : undefined,
+  };
+}
+
 /**
  * Deduplicate and merge local + remote library items without duplicates, newest first.
  * Also collapses exact duplicate image dataUrls within the same prompt so auto-saved
@@ -90,8 +114,9 @@ export function mergeLibraryItems(
   const seenImageKeys = new Set<string>();
 
   const candidates = [...remote, ...local];
-  for (const item of candidates) {
-    if (!item || typeof item.id !== "string" || !item.id.trim()) continue;
+  for (const candidate of candidates) {
+    const item = normalizeLibraryItem(candidate);
+    if (!item) continue;
     const key = getLibraryItemDedupKey(item);
     const existing = byKey.get(key);
     const itemTs = item.updatedAt || item.createdAt || 0;
@@ -138,6 +163,19 @@ export function upsertLibraryItem(
   newItem: LibraryItem
 ): LibraryItem[] {
   return mergeLibraryItems([newItem], items);
+}
+
+export function renameLibraryItem(
+  items: readonly LibraryItem[],
+  id: string,
+  title: string,
+  now = Date.now()
+): LibraryItem[] {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) return [...items];
+  return items.map((item) =>
+    item.id === id ? { ...item, title: cleanTitle, updatedAt: now } : item
+  );
 }
 
 /**

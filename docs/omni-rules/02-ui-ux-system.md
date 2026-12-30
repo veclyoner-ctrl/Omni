@@ -9,7 +9,7 @@
 
 ## Required Feature States
 Every interactive view/workflow MUST handle:
-- [ ] **Empty state**: explain clearly how items appear (e.g., Library explains chats, images/posters, and websites are saved automatically).
+- [ ] **Empty state**: explain clearly how items appear (e.g., Library explains chats, images/posters, and chat-built websites are saved automatically).
 - [ ] **Loading state**: honest progress text (`Searching...`, `Thinking...`, `Creating image...`, `Writing your reply...`) without regressing backwards.
 - [ ] **Error state**: specific, friendly, actionable message with `Retry` where safe; never leak stack traces, env var names, or raw upstream payloads.
 - [ ] **Offline / disconnected state**: degrade gracefully (e.g., local Library remains usable; cloud sync failures never log the user out).

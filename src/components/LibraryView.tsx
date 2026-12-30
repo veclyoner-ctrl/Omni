@@ -11,9 +11,11 @@ import {
   MessageSquare,
   Image as ImageIcon,
   X,
+  Pencil,
 } from "lucide-react";
 import type { ChatThread, LibraryItem, UserProfile, WebsiteProject } from "../types";
 import { buildCombinedLibraryEntries } from "../utils/libraryStore";
+import { formatLocalDateTime } from "../utils/formatTime";
 
 type LibraryFilter = "all" | "chat" | "image" | "website";
 
@@ -26,6 +28,7 @@ interface LibraryViewProps {
   onRequireAuth: (reason: string) => void;
   onOpenWebsite?: (site: WebsiteProject) => void;
   onOpenChat?: (chatId: string) => void;
+  onRename?: (item: LibraryItem, title: string) => void;
 }
 
 export function LibraryView({
@@ -37,11 +40,14 @@ export function LibraryView({
   onRequireAuth,
   onOpenWebsite,
   onOpenChat,
+  onRename,
 }: LibraryViewProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<LibraryItem | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
 
   const combined = useMemo(
     () => buildCombinedLibraryEntries(items, chats),
@@ -66,7 +72,7 @@ export function LibraryView({
       if (filter !== "all" && it.type !== filter) return false;
       if (!q) return true;
       return (
-        it.title.toLowerCase().includes(q) ||
+        (it.title || "").toLowerCase().includes(q) ||
         (it.prompt || "").toLowerCase().includes(q) ||
         (it.content || "").toLowerCase().includes(q)
       );
@@ -284,7 +290,7 @@ export function LibraryView({
                       <span className="opacity-75">{item.website.theme.name}</span>
                     </div>
                     <p className="text-sm font-semibold line-clamp-1">
-                      {item.website.plan.siteName}
+                      {item.title || item.website.plan.siteName}
                     </p>
                     <p className="text-xs opacity-80 line-clamp-2 mt-0.5">
                       {item.website.plan.tagline}
@@ -317,16 +323,37 @@ export function LibraryView({
                 <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 line-clamp-2">
-                        {item.title}
-                      </p>
+                      {editingId === item.id ? (
+                        <input
+                          type="text"
+                          value={editTitle}
+                          autoFocus
+                          aria-label={`Rename ${item.title}`}
+                          onChange={(event) => setEditTitle(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              const title = editTitle.trim();
+                              if (title && onRename) onRename(item, title);
+                              setEditingId(null);
+                            } else if (event.key === "Escape") {
+                              setEditingId(null);
+                            }
+                          }}
+                          className="min-w-0 flex-1 px-2 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-zinc-900 dark:text-zinc-100"
+                        />
+                      ) : (
+                        <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 line-clamp-2">
+                          {item.title}
+                        </p>
+                      )}
                       {item.type === "image" && (
                         <ImageIcon className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
                       )}
                     </div>
-                    <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1 tabular-nums">
-                      {new Date(item.updatedAt || item.createdAt).toLocaleDateString()}
-                    </p>
+                    <time className="text-xs text-zinc-400 dark:text-zinc-500 mt-1 tabular-nums">
+                      {formatLocalDateTime(item.updatedAt || item.createdAt)}
+                    </time>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800">
@@ -410,14 +437,44 @@ export function LibraryView({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteItem(item)}
-                      aria-label={`Delete ${item.title}`}
-                      className="p-1 text-zinc-400 hover:text-red-500 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      {onRename && (
+                        editingId === item.id ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const title = editTitle.trim();
+                              if (title) onRename(item, title);
+                              setEditingId(null);
+                            }}
+                            aria-label={`Save name for ${item.title}`}
+                            className="p-1 text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(item.id);
+                              setEditTitle(item.title || "");
+                            }}
+                            aria-label={`Rename ${item.title}`}
+                            className="p-1 text-zinc-400 hover:text-blue-500 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteItem(item)}
+                        aria-label={`Delete ${item.title}`}
+                        className="p-1 text-zinc-400 hover:text-red-500 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

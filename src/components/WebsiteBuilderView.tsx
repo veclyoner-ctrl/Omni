@@ -62,12 +62,17 @@ interface WebsiteBuilderViewProps {
   user: UserProfile | null;
   idToken: string | null;
   savedWebsites: WebsiteProject[];
-  initialWebsiteToOpen?: WebsiteProject | null;
-  onClearInitialWebsite?: () => void;
+  initialRequest?: {
+    prompt: string;
+    category: WebsiteCategoryId;
+    buildMode: WebsiteBuildMode;
+    research?: WebsiteIncomeResearch | null;
+  } | null;
+  onInitialRequestHandled?: () => void;
   onSaveWebsiteToLibrary: (site: WebsiteProject) => void;
   onDeleteWebsiteFromLibrary: (siteId: string) => void;
   onShowToast: (message: string) => void;
-  onRequireAuth?: (reason: string) => void;
+  onClose?: () => void;
 }
 
 type BuilderScreen = "explore" | "research" | "wizard" | "phases" | "preview";
@@ -97,13 +102,14 @@ export function WebsiteBuilderView({
   user,
   idToken,
   savedWebsites,
-  initialWebsiteToOpen,
-  onClearInitialWebsite,
+  initialRequest,
+  onInitialRequestHandled,
   onSaveWebsiteToLibrary,
   onDeleteWebsiteFromLibrary,
   onShowToast,
+  onClose,
 }: WebsiteBuilderViewProps) {
-  const tzOffsetMinutes = useMemo(() => new Date().getTimezoneOffset(), []);
+  const getTimezoneOffsetMinutes = () => new Date().getTimezoneOffset();
 
   // Core prompt & filter state
   const [screen, setScreen] = useState<BuilderScreen>("explore");
@@ -117,7 +123,7 @@ export function WebsiteBuilderView({
 
   // Quota state (synced from /api/websites/quota)
   const [quota, setQuota] = useState<WebsiteQuotaSnapshot>(() =>
-    getWebsiteQuotaSnapshot(null, Date.now(), new Date().getTimezoneOffset())
+    getWebsiteQuotaSnapshot(null, Date.now(), getTimezoneOffsetMinutes())
   );
   const [quotaLoading, setQuotaLoading] = useState(false);
 
@@ -186,20 +192,20 @@ export function WebsiteBuilderView({
     return headers;
   };
 
-  // Load initial website passed from LibraryView
   useEffect(() => {
-    if (!initialWebsiteToOpen) return;
-    setActiveProject(initialWebsiteToOpen);
-    setPrompt(initialWebsiteToOpen.prompt);
-    setComposerCategory(initialWebsiteToOpen.category);
-    setDraftSiteId(initialWebsiteToOpen.id);
-    setDraftPlan(initialWebsiteToOpen.plan);
-    setDraftTheme(initialWebsiteToOpen.theme);
-    setDraftContent(initialWebsiteToOpen.content);
-    setResearch(initialWebsiteToOpen.research || null);
-    setScreen("preview");
-    onClearInitialWebsite?.();
-  }, [initialWebsiteToOpen, onClearInitialWebsite]);
+    if (!initialRequest) return;
+    setPrompt(initialRequest.prompt);
+    setComposerCategory(initialRequest.category);
+    setMode(initialRequest.buildMode);
+    setResearch(initialRequest.research || null);
+    if (initialRequest.research) {
+      setAnswers(applyWizardDefaults({}, initialRequest.prompt, initialRequest.category));
+      setScreen("wizard");
+    } else {
+      setScreen("explore");
+    }
+    onInitialRequestHandled?.();
+  }, [initialRequest, onInitialRequestHandled]);
 
   // Fetch server quota on mount / auth change
   useEffect(() => {
@@ -207,7 +213,7 @@ export function WebsiteBuilderView({
     const fetchQuota = async () => {
       setQuotaLoading(true);
       try {
-        const resp = await fetch(`/api/websites/quota?tzOffset=${tzOffsetMinutes}`, {
+        const resp = await fetch(`/api/websites/quota?tzOffset=${getTimezoneOffsetMinutes()}`, {
           headers: buildHeaders(false),
         });
         if (!resp.ok) return;
@@ -225,7 +231,7 @@ export function WebsiteBuilderView({
     return () => {
       active = false;
     };
-  }, [idToken, tzOffsetMinutes]);
+  }, [idToken]);
 
   const persistLocalProject = (site: WebsiteProject) => {
     setLocalSites((prev) => {
@@ -440,7 +446,7 @@ export function WebsiteBuilderView({
           existingProject: existingProjectPayload,
           isRefinement,
           refineInstruction,
-          tzOffsetMinutes,
+          tzOffsetMinutes: getTimezoneOffsetMinutes(),
         }),
       });
 
@@ -489,7 +495,7 @@ export function WebsiteBuilderView({
       if (isConsumptiveBuild) {
         const localConsume = consumeWebsiteQuotaSlot(
           { dayKey: quota.dayKey, used: quota.used, updatedAt: Date.now() },
-          { siteId, isRefinement: false, tzOffsetMinutes }
+          { siteId, isRefinement: false, tzOffsetMinutes: getTimezoneOffsetMinutes() }
         );
         if (!localConsume.allowed) {
           setQuota(localConsume.snapshot);
@@ -756,6 +762,16 @@ export function WebsiteBuilderView({
               <div className="text-xs sm:text-sm font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">
                 {quotaLoading ? "Checking daily quota..." : quota.label}
               </div>
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to chat</span>
+                </button>
+              )}
             </div>
 
             {limitNotice && (
@@ -1248,33 +1264,79 @@ export function WebsiteBuilderView({
         {/* SCREEN: 5-PHASE INTERACTIVE STEPPER */}
         {screen === "phases" && (
           <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 sm:p-6 space-y-5">
-            {/* Phase Stepper Bar */}
-            <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+            <div className="space-y-3">
+              <div>
+                <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                  Website build phases
+                </h2>
+                <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+                  Work through the plan in order. Review each result, then continue to the next phase.
+                </p>
+              </div>
+              <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
               {(
                 [
-                  { id: "plan", label: "1. Plan", icon: <Compass className="w-3.5 h-3.5" /> },
-                  { id: "design", label: "2. Design & Theme", icon: <Palette className="w-3.5 h-3.5" /> },
-                  { id: "content", label: "3. Content & Icons", icon: <FileText className="w-3.5 h-3.5" /> },
-                  { id: "build", label: "4. Build & 5. Preview", icon: <Eye className="w-3.5 h-3.5" /> },
+                  { id: "plan", label: "1. Plan", icon: <Compass className="w-3.5 h-3.5" />, description: "Name the site, clarify its value, and choose the main action." },
+                  { id: "design", label: "2. Design", icon: <Palette className="w-3.5 h-3.5" />, description: "Choose the visual theme, colors, typography, and layout." },
+                  { id: "content", label: "3. Content", icon: <FileText className="w-3.5 h-3.5" />, description: "Review the headline, supporting copy, and page content." },
+                  { id: "build", label: "4. Build & Preview", icon: <Eye className="w-3.5 h-3.5" />, description: "Generate responsive HTML, then inspect, refine, save, and export it." },
                 ] as const
               ).map((step) => {
                 const active = activePhase === step.id;
+                const phaseOrder: WebsitePhaseId[] = ["plan", "design", "content", "build"];
+                const currentIndex = phaseOrder.indexOf(activePhase);
+                const stepIndex = phaseOrder.indexOf(step.id);
+                const ready =
+                  step.id === "plan" ||
+                  (step.id === "design" && Boolean(draftPlan)) ||
+                  (step.id === "content" && Boolean(draftTheme)) ||
+                  (step.id === "build" && Boolean(draftContent));
                 return (
-                  <button
-                    key={step.id}
-                    type="button"
-                    onClick={() => setActivePhase(step.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                      active
-                        ? "bg-blue-600 text-white"
-                        : "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700"
-                    }`}
-                  >
-                    {step.icon}
-                    <span>{step.label}</span>
-                  </button>
+                  <li key={step.id}>
+                    <button
+                      type="button"
+                      onClick={() => setActivePhase(step.id)}
+                      disabled={!ready}
+                      aria-current={active ? "step" : undefined}
+                      className={`w-full h-full min-h-28 p-3 rounded-xl border text-left transition-colors ${
+                        active
+                          ? "border-blue-600 bg-blue-50 dark:bg-blue-950/40"
+                          : ready
+                          ? "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 cursor-pointer"
+                          : "border-zinc-200 dark:border-zinc-800 opacity-60 cursor-not-allowed"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        {step.icon}
+                        {step.label}
+                      </span>
+                      <span className="block mt-1 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                        {step.description}
+                      </span>
+                      <span className="block mt-2 text-[10px] font-medium uppercase tracking-wide text-blue-700 dark:text-blue-300">
+                        {active ? "Current phase" : stepIndex < currentIndex ? "Complete" : ready ? "Ready" : "Up next"}
+                      </span>
+                    </button>
+                  </li>
                 );
               })}
+              </ol>
+              <div className="rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-3">
+                <p className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                  Current phase: {activePhase === "plan" ? "Plan" : activePhase === "design" ? "Design" : activePhase === "content" ? "Content" : "Build & Preview"}
+                </p>
+                <p className="text-xs text-blue-800 dark:text-blue-300 mt-1">
+                  Next action: {activePhase === "plan" ? "Review the plan, then continue to Design." : activePhase === "design" ? "Select a theme, then continue to Content." : activePhase === "content" ? "Review the copy, then build the website." : "Generate responsive HTML; the finished website opens in Preview."}
+                </p>
+              </div>
+              <details className="rounded-xl border border-zinc-200 dark:border-zinc-800 px-4 py-3">
+                <summary className="cursor-pointer text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  How phased building works
+                </summary>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  Each Next action builds on the choices above. You can revisit completed phases without losing your work. Choose <strong>One go</strong> in the builder for a single-step build instead.
+                </p>
+              </details>
             </div>
 
             {activePhase === "plan" && draftPlan && (
