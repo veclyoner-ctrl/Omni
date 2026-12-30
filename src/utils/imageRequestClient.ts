@@ -169,10 +169,10 @@ const inFlightImageRequests = new Map<string, Promise<ImageClientRequestResult>>
     reencodeFn = reencodeDataUrlTighter,
   } = params;
   const posterPlan = !editMode && !params.sourceImageDataUrl ? extractPosterTextPlan(prompt) : null;
-  const masterAnalysis = buildMasterPrompt(prompt, { hasImage: Boolean(params.sourceImageDataUrl) }); const exactRule = "Exact duplicate rule: reproduce the same image and subject exactly as described or shown. Do not add, remove, duplicate, or invent any extra accessory, clothing item, strap or patti, anklet or jhanjhar, jewellery, person, object, text, or decoration unless the original request explicitly asks for it. If an item is not in the original, it must not appear."; const analyzedPrompt = "Read and analyze this exact image request before generating. Follow it exactly, nothing added and nothing removed:
-" + prompt.trim().slice(0, 4500) + "
-" + exactRule + (masterAnalysis.intent.exactText.length ? "
-Exact text to render verbatim: " + masterAnalysis.intent.exactText.join(" | ") : ""); const effectivePrompt = posterPlan ? posterPlan.backgroundPrompt : analyzedPrompt.slice(0, 6000);
+  const masterAnalysis = buildMasterPrompt(prompt, { hasImage: Boolean(params.sourceImageDataUrl) }); const exactRule = "Exact duplicate rule: reproduce the same image and subject exactly as described or shown. Do not add, remove, duplicate, or invent any extra accessory, clothing item, strap or patti, anklet or jhanjhar, jewellery, person, object, text, or decoration unless the original request explicitly asks for it. If an item is not in the original, it must not appear."; const analyzedPrompt = "Read and analyze this exact image request before generating. Follow it exactly, nothing added and nothing removed: " + String.fromCharCode(10) +
+prompt.trim().slice(0, 4500) + String.fromCharCode(10) +
+exactRule + (masterAnalysis.intent.exactText.length ? String.fromCharCode(10) +
+"Exact text to render verbatim: " + masterAnalysis.intent.exactText.join(" | ") : ""); const effectivePrompt = posterPlan ? posterPlan.backgroundPrompt : analyzedPrompt.slice(0, 6000);
   const effectiveAspectRatio =
     posterPlan &&
     !posterPlan.fields.isLogoWithBrandText &&
