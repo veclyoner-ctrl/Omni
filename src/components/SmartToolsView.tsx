@@ -61,7 +61,7 @@ export function SmartToolsView({
   initialVideoPrompt,
   onVideoPromptHandled,
 }: SmartToolsViewProps) {
-  const [active, setActive] = useState<ToolId>(initialTab);
+  const [active, setActive] = useState<ToolId>(() => initialTab !== "brain" ? initialTab : ((typeof localStorage !== "undefined" && localStorage.getItem("omni-smart-tab")) as ToolId) || initialTab);
   const [copied, setCopied] = useState(false);
   const [brainQuery, setBrainQuery] = useState("");
   const [brainCategory, setBrainCategory] = useState<OmniToolCategory | "All">("All");
@@ -73,7 +73,7 @@ export function SmartToolsView({
   );
 
   React.useEffect(() => {
-    setActive(initialTab);
+    if (initialTab !== "brain") setActive(initialTab);
   }, [initialTab]);
 
   // BMI
@@ -118,7 +118,7 @@ export function SmartToolsView({
   const [cvSkills, setCvSkills] = useState("TypeScript, React, Node.js, Design, Problem Solving");
   const [cvExp, setCvExp] = useState("2024–Present · Senior Builder · Delivered fast web applications.");
 
-  const copyText = async (txt: string) => {
+  React.useEffect(() => { try { localStorage.setItem("omni-smart-tab", active); } catch {} }, [active]); React.useEffect(() => { try { const s = JSON.parse(localStorage.getItem("omni-cv") || "{}"); if (s.name) setCvName(s.name); if (s.title) setCvTitle(s.title); if (s.contact) setCvContact(s.contact); if (s.summary) setCvSummary(s.summary); if (s.skills) setCvSkills(s.skills); if (s.exp) setCvExp(s.exp); } catch {} }, []); React.useEffect(() => { try { localStorage.setItem("omni-cv", JSON.stringify({ name: cvName, title: cvTitle, contact: cvContact, summary: cvSummary, skills: cvSkills, exp: cvExp })); } catch {} }, [cvName, cvTitle, cvContact, cvSummary, cvSkills, cvExp]); const copyText = async (txt: string) => {
     try {
       await navigator.clipboard.writeText(txt);
       setCopied(true);
@@ -193,8 +193,8 @@ export function SmartToolsView({
 
   const priceNum = parseFloat(origPrice) || 0;
   const discNum = parseFloat(discPct) || 0;
-  const savedAmt = priceNum * (discNum / 100);
-  const finalPrice = priceNum - savedAmt;
+  const discClamped = Math.min(100, Math.max(0, discNum)); const priceClamped = Math.max(0, priceNum); const savedAmt = priceClamped * (discClamped / 100);
+  const finalPrice = Math.max(0, priceClamped - savedAmt);
 
   const lossRecoveryResult = useMemo(
     () =>
@@ -220,7 +220,7 @@ export function SmartToolsView({
   const tolaNum = parseFloat(tolaVal) || 0;
   const marlaNum = parseFloat(marlaVal) || 0;
 
-  const cleanWaPhone = waPhone.replace(/[^\d]/g, "");
+  const waDigits = waPhone.replace(/[^\d]/g, ""); const cleanWaPhone = waDigits.startsWith("0092") ? waDigits.slice(2) : waDigits.startsWith("0") ? `92${waDigits.slice(1)}` : waDigits;
   const waUrl = `https://wa.me/${cleanWaPhone}?text=${encodeURIComponent(waText)}`;
 
   const aiShortcuts = [
@@ -653,7 +653,7 @@ export function SmartToolsView({
               </div>
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              For multiple sequential discounts (e.g., 10% then 5%), apply each step to the new reduced price — never add discount percentages together.
+              {discNum > 100 ? "Discount capped at 100% — more than 100% is not valid, final price never below 0. " : ""}For multiple sequential discounts (e.g., 10% then 5%), apply each step to the new reduced price — never add discount percentages together.
             </p>
           </div>
         )}
@@ -733,7 +733,7 @@ export function SmartToolsView({
         {active === "whatsapp" && (
           <div className="space-y-4">
             <div>
-              <label className={labelClass}>Phone number (with country code)</label>
+              <label className={labelClass}>Phone number (0300… or +92 300… — local numbers auto-convert to 92)</label>
               <input type="text" className={inputClass} value={waPhone} onChange={(e) => setWaPhone(e.target.value)} placeholder="923001234567" />
             </div>
             <div>

@@ -307,7 +307,7 @@ export default function App() {
     mergeLibraryItems(loadJson<LibraryItem[]>(STORAGE_KEYS.library, []), [])
   );
 
-  const [activeView, setActiveView] = useState<AppView>("chat");
+  const [activeView, setActiveView] = useState<AppView>(() => { try { const v = localStorage.getItem("omni-active-view"); return v && ["chat","images","websiteBuilder","library","plugins","tools","settings"].includes(v) ? (v as AppView) : "chat"; } catch { return "chat"; } });
   const [imagesInitialPreset, setImagesInitialPreset] = useState<string | null>(null);
   const [websiteBuilderRequest, setWebsiteBuilderRequest] = useState<{
     prompt: string;
@@ -315,7 +315,7 @@ export default function App() {
     buildMode: WebsiteBuildMode;
     research?: WebsiteIncomeResearch | null;
   } | null>(null);
-  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [activeChatId, setActiveChatId] = useState<string | null>(() => { try { const id = localStorage.getItem("omni-current-chat"); return id && chats.some((c) => c.id === id) ? id : null; } catch { return null; } });
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -530,7 +530,7 @@ export default function App() {
   const [explicitMediaLimitJustHit, setExplicitMediaLimitJustHit] = useState(false);
   const [activeTool, setActiveTool] = useState<OmniBrainTool | null>(null);
   const [smartToolsTab, setSmartToolsTab] = useState<"brain" | "video" | "bmi" | "zakat" | "percentage" | "discount" | "units" | "whatsapp" | "cv" | "ai">("brain");
-  const [pendingVideoPrompt, setPendingVideoPrompt] = useState<string | null>(null);
+  const [pendingVideoPrompt, setPendingVideoPrompt] = useState<string | null>(null); useEffect(() => { try { if (activeView !== "share") localStorage.setItem("omni-active-view", activeView); if (activeChatId) localStorage.setItem("omni-current-chat", activeChatId); else localStorage.removeItem("omni-current-chat"); if (smartToolsTab !== "brain") localStorage.setItem("omni-smart-tab", smartToolsTab); } catch {} }, [activeView, activeChatId, smartToolsTab]);
 
   // Sync per-user image limit and allowance pools on login/logout
   useEffect(() => {
@@ -3253,7 +3253,7 @@ export default function App() {
 
   const handleShareLink = async () => {
     setDotsOpen(false);
-    let url = window.location.origin + window.location.pathname;
+    let url = window.location.origin + window.location.pathname; 
     if (activeChat && activeChat.messages.length > 0) {
       try {
         const resp = await fetch("/api/share", {
@@ -3285,7 +3285,7 @@ export default function App() {
       document.body.removeChild(ta);
     }
     setShareCopied(true);
-    showToast("Share link copied");
+    showToast(!activeChat?.messages.length || url.includes("share=") ? "Share link copied" : "Share failed — copied app link only, please retry");
     setTimeout(() => setShareCopied(false), 1800);
   };
 

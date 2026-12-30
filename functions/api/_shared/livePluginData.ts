@@ -128,7 +128,7 @@ export function extractWeatherPlace(prompt: string): string | null {
 
   // Pattern 2: "<place> ka/ki mausam/weather"
   const romanUrduMatch = clean.match(
-    /^(.+?)\s+(?:ka|ki|ke|mein|main|me)\s+(?:weather|forecast|temperature|temp|mausam|mosam)\b/i
+    /^(.+?)\s+(?:ka|ki|ke|mein|main|me)(?:\s+(?:aaj|abhi|kal|ka|ki|ke))*\s+(?:weather|forecast|temperature|temp|mausam|mosam)\b/i
   );
   if (romanUrduMatch && romanUrduMatch[1]) {
     const place = romanUrduMatch[1]

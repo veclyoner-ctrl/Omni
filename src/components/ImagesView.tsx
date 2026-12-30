@@ -369,8 +369,8 @@ export function ImagesView({
     );
   };
 
-  const handleEnhancePrompt = () => {
-    const source = prompt.trim();
+  const [createPrompt, setCreatePrompt] = useState(""); const [editPrompt, setEditPrompt] = useState(""); const switchMode = (next: "create" | "edit") => { if (next === mode) return; if (mode === "create") { setCreatePrompt(prompt); setPrompt(editPrompt); } else { setEditPrompt(prompt); setPrompt(createPrompt); } setMode(next); setNotice(""); }; const handleEnhancePrompt = () => {
+    const source = prompt.trim(); if (/professional lighting, crisp details/i.test(source)) { setNotice("Prompt already enhanced — generate now or edit the prompt first."); return; }
     if (!source) {
       setNotice("Type your command first (English, Roman Urdu, or Urdu).");
       return;
@@ -662,7 +662,7 @@ export function ImagesView({
         <div className="inline-flex rounded-xl border border-zinc-200 dark:border-zinc-800 p-1 mb-6">
           <button
             type="button"
-            onClick={() => setMode("create")}
+            onClick={() => switchMode("create")}
             className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
               mode === "create"
                 ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
@@ -673,7 +673,7 @@ export function ImagesView({
           </button>
           <button
             type="button"
-            onClick={() => setMode("edit")}
+            onClick={() => switchMode("edit")}
             className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
               mode === "edit"
                 ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
@@ -1055,7 +1055,7 @@ export function ImagesView({
               )}
               <button
                 type="submit"
-                disabled={loading || preparingUpload}
+                disabled={loading || preparingUpload || (mode === "edit" && !sourceImage)}
                 className="px-5 py-2.5 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
               >
                 {loading
