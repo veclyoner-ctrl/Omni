@@ -48,7 +48,7 @@ describe("Website Builder Daily Quota (10 websites/day)", () => {
     assert.equal(snap.remaining, 10);
     assert.equal(snap.exhausted, false);
     assert.equal(snap.label, "10 of 10 websites left today · resets at local midnight");
-    assert.equal(formatWebsiteQuotaLabel(3, 10), "3 of 5 websites left today · resets at local midnight");
+    assert.equal(formatWebsiteQuotaLabel(3, 10), "3 of 10 websites left today · resets at local midnight");
   });
 
   it("consumes up to 10 distinct websites per calendar day and blocks the 6th", () => {
@@ -69,7 +69,7 @@ describe("Website Builder Daily Quota (10 websites/day)", () => {
     assert.equal(sixth.consumed, false);
     assert.equal(sixth.snapshot.exhausted, true);
     assert.equal(sixth.snapshot.remaining, 0);
-    assert.match(sixth.snapshot.exhaustedMessage, /5 website builds for today/i);
+    assert.match(sixth.snapshot.exhaustedMessage, /10 website builds for today/i);
   });
 
   it("allows unlimited refinements and repeat phase builds on the same siteId without consuming slots", () => {
@@ -100,7 +100,7 @@ describe("Website Builder Daily Quota (10 websites/day)", () => {
     });
     assert.equal(refineRes.allowed, true);
     assert.equal(refineRes.consumed, false);
-    assert.equal(refineRes.snapshot.used, 5);
+    assert.equal(refineRes.snapshot.used, 10);
   });
 
   it("resets allowance automatically on the next local calendar day", () => {
@@ -772,7 +772,7 @@ describe("Server API Handlers (/api/websites/quota and /api/websites/generate)",
     assert.equal(blockedResp.status, 429);
     const blockedJson = (await blockedResp.json()) as { limitReached: boolean; error: string };
     assert.equal(blockedJson.limitReached, true);
-    assert.match(blockedJson.error, /5 website builds for today/i);
+    assert.match(blockedJson.error, /10 website builds for today/i);
 
     // Free refinement even after hitting daily limit succeeds (200)
     const refineReq = new Request("https://example.com/api/websites/generate", {
