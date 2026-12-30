@@ -19,6 +19,7 @@ import {
   executeOmniImageRequest,
 } from "./functions/api/_shared/imageRoute.ts";
 import { getGeminiKeySlots } from "./functions/api/_shared/geminiKeyRotation.ts";
+import { CHAT_MODELS } from "./functions/api/_shared/modelConfig.ts";
 import {
   buildDeterministicPosterDataUrl,
   extractPosterTextPlan,
