@@ -143,7 +143,7 @@ export async function runCustomApiTool(
     headers["Authorization"] = `Bearer ${tool.apiKeyLocal}`;
   }
 
-  const init: RequestInit = { method: tool.method, headers };
+  const init: RequestInit = { method: tool.method, headers, signal: AbortSignal.timeout(15000) };
   if (tool.method !== "GET" && tool.bodyTemplate.trim()) {
     if (!Object.keys(headers).some((h) => h.toLowerCase() === "content-type")) {
       headers["Content-Type"] = "application/json";

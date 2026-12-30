@@ -1204,7 +1204,9 @@ export function togglePluginEnabled(
   if (isEnabled) {
     return disconnectPluginState(state, pluginId);
   }
-  return confirmPluginConnected(state, pluginId);
+  const current = state;
+  if (!isBuiltInPlugin(pluginId) && !current.connectedIds.includes(pluginId)) return current;
+  return confirmPluginConnected(current, pluginId);
 }
 
 export function buildConnectAllQueue(
