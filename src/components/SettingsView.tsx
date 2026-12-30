@@ -1505,7 +1505,7 @@ export function SettingsView({
                       </span>
                     </div>
                     <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Rs 500 per month (PKR) for local professional users. When payment opens and your payment is confirmed, your full Pro user limit will unlock immediately. Starting limits are reasonable, not unlimited, and Pro benefits will be increased over time. Payment opening soon, no payment will be taken yet. <a href="https://github.com/veclyoner-ctrl/Omni/issues/new?title=Omni%20Pro%20waitlist" target="_blank" rel="noreferrer" className="underline font-medium">Join the Pro waitlist</a>.
+                      Rs 500 per month (PKR) for local professional users. When payment opens and your payment is confirmed, your full Pro user limit will unlock immediately. Starting limits are reasonable, not unlimited, and Pro benefits will be increased over time. Paid token limit will be higher than Free and will cover the full paid month. Image model: short prompts get helpful detail added automatically, and long detailed prompts keep your details, so both small and large prompts work. Payment opening soon, no payment will be taken yet. <a href="https://github.com/veclyoner-ctrl/Omni/issues/new?title=Omni%20Pro%20waitlist" target="_blank" rel="noreferrer" className="underline font-medium">Join the Pro waitlist</a>.
                     </p>
                   </section>
                 </div>
