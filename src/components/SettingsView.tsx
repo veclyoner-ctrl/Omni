@@ -1460,7 +1460,7 @@ export function SettingsView({
                     Plans &amp; allowances
                   </h2>
                   <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                    Free vs Omni Pro at Rs 500 per month for local professional users in Pakistan. Payment is opening soon, join the waitlist below. No checkout yet, so no payment will be taken and there is no auto-renewal.
+                    Free vs Omni Pro at Rs 500 per month for local professional users in Pakistan. JazzCash se asaan payment, join the waitlist below. No checkout yet, so no payment will be taken and there is no auto-renewal.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1487,7 +1487,7 @@ export function SettingsView({
                       </li>
                     </ul>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-zinc-800 pt-3">
-                      Omni Pro is Rs 500 per month. Paid plan, no checkout yet.
+                      Omni Pro Rs 500 per month hai. Ye paid plan hai.
                     </p>
                   </section>
                   <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-5 space-y-3">
