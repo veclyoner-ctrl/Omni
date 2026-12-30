@@ -20,7 +20,7 @@ export default function JazzCashPayment() {
     setLoading(true);
     setError("");
     try {
-      const token = loadPersistedSession()?.idToken;
+      const token = loadPersistedSession().session?.idToken;
       const res = await fetch("/api/jazzcash-payment", {
         method: "POST",
         credentials: "same-origin",
