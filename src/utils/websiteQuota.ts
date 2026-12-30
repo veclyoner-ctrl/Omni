@@ -1,6 +1,6 @@
 import type { WebsiteQuotaSnapshot } from "../types.ts";
 
-export const DAILY_WEBSITE_LIMIT = 5;
+export const DAILY_WEBSITE_LIMIT = 10; // Free plan, resets at local midnight
 
 export interface StoredWebsiteQuotaRecord {
   dayKey: string;
