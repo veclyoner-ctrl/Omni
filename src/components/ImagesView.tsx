@@ -28,7 +28,6 @@ import {
 import { translateRomanUrduVisualCommand } from "../utils/romanUrduVisualTranslator";
 import {
   buildPosterPromptFromTemplateFields,
-  FREE_IMAGE_BADGE_LABEL,
   migrateAndClearLegacyImageState,
   POSTER_SIZE_PRESETS,
   POSTER_TEMPLATES,
@@ -122,7 +121,7 @@ export function ImagesView({
   const [mode, setMode] = useState<"create" | "edit">("create");
   const [prompt, setPrompt] = useState("");
   const [sizePresetId, setSizePresetId] = useState<PosterSizePresetId>("poster_default");
-  const [aspectRatio, setAspectRatio] = useState("4:5");
+  const [aspectRatio, setAspectRatio] = useState("1:1");
   const [selectedStyleId, setSelectedStyleId] = useState<string>(() => {
     return migrateAndClearLegacyImageState().selectedStyleId;
   });
@@ -633,13 +632,7 @@ export function ImagesView({
             <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
               Images
             </h1>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-              Create crisp posters, scenic art, or edit uploaded photos with exact text safety.
-            </p>
-          </div>
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
-            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span>{FREE_IMAGE_BADGE_LABEL}</span>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Describe an image, or upload a photo to edit it.</p>
           </div>
         </div>
 
@@ -651,7 +644,7 @@ export function ImagesView({
             <button
               type="button"
               onClick={() => onRequireAuth("Sign in with Google to create or edit images.")}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white text-xs font-medium hover:bg-zinc-700 dark:hover:bg-zinc-300 transition-colors cursor-pointer"
             >
               <GoogleGIcon className="w-3.5 h-3.5 bg-white rounded-full p-0.5 shrink-0" />
               <span>Continue with Google</span>
@@ -684,7 +677,7 @@ export function ImagesView({
           </button>
         </div>
 
-        <form ref={formRef} onSubmit={handleGenerate} className="space-y-5">
+        <form ref={formRef} onSubmit={handleGenerate} className="flex flex-col gap-5">
           {mode === "create" ? (
             <div className="space-y-4">
               <div>
@@ -931,14 +924,14 @@ export function ImagesView({
             </div>
           )}
 
-          <div>
+          <div className="order-first">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <label
                 htmlFor="omni-image-prompt"
                 className="block text-xs font-medium text-zinc-500 dark:text-zinc-400"
               >
                 {mode === "create"
-                  ? "Describe your image (English or Roman Urdu)"
+                  ? "Describe an image"
                   : "Describe your edit"}
               </label>
               {mode === "create" && (
@@ -954,12 +947,13 @@ export function ImagesView({
             </div>
             <textarea
               id="omni-image-prompt"
-              rows={useExactFields ? 6 : 3}
+              rows={useExactFields ? 6 : 2}
               value={prompt}
               onChange={(e) => handlePromptChange(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
               placeholder={
                 mode === "create"
-                  ? "Describe exactly what you want (English, Roman Urdu, or Urdu) — include quotes for exact text, or 'no text' / 'bina logo'..."
+                  ? "Describe an image..."
                   : editMode === "background"
                   ? "Modern sunlit office interior with soft bokeh..."
                   : editMode === "outfit"
@@ -972,9 +966,7 @@ export function ImagesView({
               <p className="mt-1.5 text-xs text-blue-600 dark:text-blue-400">{enhancedNote}</p>
             )}
             {mode === "create" && finalPromptPreview && (
-              <details
-                open
-                className="mt-2.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3.5 py-2.5 space-y-2"
+              <details className="mt-2.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3.5 py-2.5 space-y-2"
               >
                 <summary className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer select-none">
                   <span>Final prompt preview</span>
@@ -1056,7 +1048,7 @@ export function ImagesView({
               <button
                 type="submit"
                 disabled={loading || preparingUpload || (mode === "edit" && !sourceImage)}
-                className="px-5 py-2.5 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
+          className="px-5 py-2.5 rounded-xl text-sm font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-zinc-700 dark:hover:bg-zinc-300 disabled:opacity-60 transition-colors cursor-pointer"
               >
                 {loading
                   ? statusText || (mode === "edit" ? "Editing your image..." : "Creating your image...")
@@ -1100,7 +1092,7 @@ export function ImagesView({
               <button
                 type="button"
                 onClick={(e) => void handleGenerate(e as unknown as React.FormEvent)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-zinc-700 dark:hover:bg-zinc-300 shrink-0 cursor-pointer"
               >
                 <RotateCw className="w-3.5 h-3.5" />
                 <span>Try edit again</span>
@@ -1194,10 +1186,10 @@ export function ImagesView({
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
                 <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-                  Poster &amp; Scenery Templates
+                  Try an idea
                 </h2>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Click any template to load its prompt, style, size, and editable exact-text fields.
+                  Pick an idea to load its prompt, style, and size.
                 </p>
               </div>
               <div className="inline-flex rounded-xl border border-zinc-200 dark:border-zinc-800 p-1">
