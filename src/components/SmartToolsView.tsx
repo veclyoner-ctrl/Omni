@@ -10,7 +10,7 @@ import {
   Film,
   Image as ImageIcon,
   Volume2,
-  Calculator,
+  Calculator, PenLine, GraduationCap, Briefcase, Code, HeartPulse, Wallet, Scale, MapPin, MessageCircle, Palette, Database, ShieldCheck, CalendarCheck, Languages, Megaphone, ShoppingBag, ChefHat,
 } from "lucide-react";
 import {
   OMNI_BRAIN_CATEGORIES,
@@ -27,7 +27,7 @@ import {
   type RecoveryMode,
 } from "../utils/sequentialPercent";
 
-interface SmartToolsViewProps {
+const CATEGORY_ICONS: Record<string, React.ElementType> = { "Writing & Content": PenLine, "Study & Education": GraduationCap, "Business & Office": Briefcase, "Coding & Tech": Code, "Health & Fitness": HeartPulse, "Money & Finance": Wallet, "Legal & Documents": Scale, "Travel & Local": MapPin, "Social Media": MessageCircle, "Image & Design": Palette, "Data & Research": Database, "Safety & Privacy": ShieldCheck, "Daily Life": CalendarCheck, "Urdu & Pakistan": Languages, "Marketing & Sales": Megaphone, "Ecommerce & Shops": ShoppingBag, "Food & Home": ChefHat }; const CATEGORY_TONES: Record<string, string> = { "Writing & Content": "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300", "Study & Education": "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300", "Business & Office": "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300", "Coding & Tech": "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300", "Health & Fitness": "bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300", "Money & Finance": "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300", "Legal & Documents": "bg-slate-200 text-slate-600 dark:bg-slate-500/20 dark:text-slate-300", "Travel & Local": "bg-teal-100 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300", "Social Media": "bg-pink-100 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300", "Image & Design": "bg-fuchsia-100 text-fuchsia-600 dark:bg-fuchsia-500/15 dark:text-fuchsia-300", "Data & Research": "bg-cyan-100 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300", "Safety & Privacy": "bg-green-100 text-green-600 dark:bg-green-500/15 dark:text-green-300", "Daily Life": "bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300", "Urdu & Pakistan": "bg-lime-100 text-lime-700 dark:bg-lime-500/15 dark:text-lime-300", "Marketing & Sales": "bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-300", "Ecommerce & Shops": "bg-blue-100 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300", "Food & Home": "bg-yellow-100 text-yellow-700 dark:bg-yellow-500/15 dark:text-yellow-300" };  interface SmartToolsViewProps {
   onAskOmni: (prompt: string) => void;
   onSelectBrainTool?: (tool: OmniBrainTool) => void;
   onOpenImages?: () => void;
@@ -127,17 +127,17 @@ export function SmartToolsView({
     }
   };
 
-  const tabs: Array<{ id: ToolId; label: string }> = [
-    { id: "brain", label: `Omni Brain (${brainStats.totalTools})` },
-    { id: "video", label: "Video Studio" },
-    { id: "bmi", label: "BMI" },
-    { id: "zakat", label: "Zakat" },
-    { id: "percentage", label: "Percentage" },
-    { id: "discount", label: "Discount" },
-    { id: "units", label: "Tola / Marla" },
-    { id: "whatsapp", label: "WhatsApp Link" },
-    { id: "cv", label: "CV Builder" },
-    { id: "ai", label: "Quick Prompts" },
+  const tabs: Array<{ id: ToolId; label: string; icon: React.ElementType }> = [
+    { id: "brain", label: `Omni Brain (${brainStats.totalTools})`, icon: Sparkles },
+    { id: "video", label: "Video Studio", icon: Video },
+    { id: "bmi", label: "BMI", icon: HeartPulse },
+    { id: "zakat", label: "Zakat", icon: Wallet },
+    { id: "percentage", label: "Percentage", icon: Percent },
+    { id: "discount", label: "Discount", icon: BadgePercent },
+    { id: "units", label: "Tola / Marla", icon: Scale },
+    { id: "whatsapp", label: "WhatsApp Link", icon: MessageCircle },
+    { id: "cv", label: "CV Builder", icon: FileText },
+    { id: "ai", label: "Quick Prompts", icon: Zap },
   ];
 
   const handleUseTool = (tool: OmniBrainTool) => {
@@ -261,7 +261,7 @@ export function SmartToolsView({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
           <div>
             <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
@@ -274,19 +274,19 @@ export function SmartToolsView({
         </div>
 
         {/* Tabs */}
-        <div className="flex flex-wrap gap-1.5 pb-4 mb-6 border-b border-zinc-200 dark:border-zinc-800">
+        <div className="flex gap-1 overflow-x-auto pb-3 mb-5 border-b border-zinc-200 dark:border-zinc-800 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setActive(t.id)}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              className={`inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
                 active === t.id
                   ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
                   : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               }`}
             >
-              {t.label}
+              {React.createElement(t.icon, { className: "w-3.5 h-3.5 shrink-0", "aria-hidden": true })}{t.label}
             </button>
           ))}
         </div>
@@ -344,9 +344,9 @@ export function SmartToolsView({
                 No tools matched &ldquo;{brainQuery}&rdquo;. Try another keyword or clear filters.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
                 {filteredBrainTools.map((tool) => {
-                  const ModeIcon =
+                  const ModeIcon = CATEGORY_ICONS[tool.category] ?? (
                     tool.executionMode === "video_studio"
                       ? Film
                       : tool.executionMode === "image_create" || tool.executionMode === "image_edit"
@@ -355,23 +355,23 @@ export function SmartToolsView({
                       ? Volume2
                       : tool.executionMode === "local_utility"
                       ? Calculator
-                      : Sparkles;
+                      : Sparkles);
                   return (
                     <div
                       key={tool.id}
-                      className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-4 flex flex-col justify-between gap-3 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
+                      className="group rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-3 flex flex-col justify-between gap-2.5 transition-all hover:-translate-y-0.5 hover:shadow-md hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
-                          <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-600 dark:text-blue-400">
-                            <ModeIcon className="w-3.5 h-3.5 shrink-0" />
+                          <div className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                            <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${CATEGORY_TONES[tool.category] ?? "bg-blue-100 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300"}`}><ModeIcon className="w-3.5 h-3.5" /></span>
                             <span className="truncate">{tool.category}</span>
                           </div>
                         </div>
-                        <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mt-1.5">
+                        <h3 className="text-[13px] leading-snug font-semibold text-zinc-900 dark:text-zinc-100 mt-2">
                           {tool.name}
                         </h3>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed line-clamp-3">
                           {tool.description}
                         </p>
                         <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-2">
@@ -381,7 +381,7 @@ export function SmartToolsView({
                       <button
                         type="button"
                         onClick={() => handleUseTool(tool)}
-                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity cursor-pointer"
+                        className="w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity cursor-pointer"
                       >
                         <span>
                           {tool.executionMode === "video_studio"
@@ -390,7 +390,7 @@ export function SmartToolsView({
                             ? "Open calculator"
                             : "Use tool"}
                         </span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        <ArrowUpRight className="w-3 h-3" />
                       </button>
                     </div>
                   );
@@ -505,7 +505,7 @@ export function SmartToolsView({
 
             <div className="pt-6 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
               <div>
-                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                <h3 className="text-[13px] leading-snug font-semibold text-zinc-900 dark:text-zinc-100">
                   Loss &amp; Recovery (Step-by-Step, Explicit Base)
                 </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
@@ -659,7 +659,7 @@ export function SmartToolsView({
         {active === "units" && (
           <div className="space-y-8">
             <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              <h3 className="text-[13px] leading-snug font-semibold text-zinc-900 dark:text-zinc-100">
                 Gold Weight (Tola)
               </h3>
               <div>
@@ -689,7 +689,7 @@ export function SmartToolsView({
             </div>
 
             <div className="space-y-3 pt-6 border-t border-zinc-200 dark:border-zinc-800">
-              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              <h3 className="text-[13px] leading-snug font-semibold text-zinc-900 dark:text-zinc-100">
                 Land Area (Marla — 272.25 sq ft standard)
               </h3>
               <div>
