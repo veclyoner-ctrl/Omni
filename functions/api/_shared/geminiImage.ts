@@ -11,6 +11,7 @@ import {
   type GeminiKeySlot,
 } from "./geminiKeyRotation.ts";
 import { FREE_IMAGE_MODELS, IMAGE_MODELS } from "./modelConfig.ts";
+import { GEMINI_INTERACTIONS_ENDPOINT, POLLINATIONS_IMAGE_BASE_URL } from "../../../src/utils/modelConfig.ts";
 
 // Ordered strictly using documented Gemini Interactions image generation & editing models.
 // Note: "gemini-3.1-flash-lite-image" is the default general generation/editing model;
@@ -143,6 +144,7 @@ export interface GeminiImageResult {
 export interface GeminiImageFailure {
   ok: false;
   status: number;
+  model?: string;
   errorStatus: string;
   rawText: string;
   retryAfterHeader: string | null;
@@ -528,6 +530,8 @@ export async function generateGeminiImage(
     onProgress?: (statusText: string) => void;
     isEdit?: boolean;
     keySlots?: GeminiKeySlot[];
+    models?: readonly string[];
+    endpoint?: string;
   },
 ): Promise<GeminiImageOutcome> {
   const isEdit = options?.isEdit ?? hasInlineImagePart(parts);
@@ -565,6 +569,8 @@ export async function generateGeminiImage(
   const sleepFn = options?.sleepFn ?? DEFAULT_SLEEP;
   const randomFn = options?.randomFn ?? Math.random;
   const startedAt = Date.now();
+  const modelsToTry = options?.models && options.models.length > 0 ? options.models : PUBLIC_IMAGE_MODELS;
+  let lastModel = modelsToTry[0] || PUBLIC_IMAGE_MODELS[0];
   const keySlotsTried = new Set<number>();
   // Slots that failed with billing/auth/invalid-key or zero free-tier quota
   // for this request are skipped on subsequent models.
@@ -625,7 +631,7 @@ export async function generateGeminiImage(
     try {
       const controller = new AbortController();
       timeout = setTimeout(() => controller.abort(), effectiveTimeoutMs);
-      const response = await fetchFn("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      const response = await fetchFn(options?.endpoint || GEMINI_INTERACTIONS_ENDPOINT, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -803,13 +809,14 @@ export async function generateGeminiImage(
     }
   };
 
-  for (let i = 0; i < PUBLIC_IMAGE_MODELS.length; i++) {
+  for (let i = 0; i < modelsToTry.length; i++) {
     if (totalBudgetMs - (Date.now() - startedAt) <= 500) break;
 
     const liveSlots = orderedSlots.filter((s) => !deadSlotsForRequest.has(s.slot));
     if (liveSlots.length === 0) break;
 
-    const model = PUBLIC_IMAGE_MODELS[i];
+    const model = modelsToTry[i];
+    lastModel = model;
     if (i > 0) {
       options?.onProgress?.(
         isEdit
@@ -1006,6 +1013,7 @@ export async function generateGeminiImage(
       freeTierZeroQuota: quotaFailure.freeTierZeroQuota,
       keySlotsTried: Array.from(keySlotsTried),
       attempts: totalAttempts,
+      model: lastModel,
     };
   }
 
@@ -1019,6 +1027,7 @@ export async function generateGeminiImage(
     freeTierZeroQuota: false,
     keySlotsTried: Array.from(keySlotsTried),
     attempts: totalAttempts,
+    model: lastModel,
   };
 }
 
@@ -1988,6 +1997,8 @@ export async function generateFallbackImage(
     height?: number;
     seed?: number;
     models?: readonly string[];
+    pollinationsEndpoint?: string;
+    pollinationsApiKey?: string;
     skipEnrich?: boolean;
   },
 ): Promise<GeminiImageOutcome> {
@@ -2039,6 +2050,7 @@ export async function generateFallbackImage(
       : defaultDims.height;
   const modelsToTry =
     options?.models && options.models.length > 0 ? options.models : IMAGE_FALLBACK_MODELS;
+  const pollinationsEndpoint = (options?.pollinationsEndpoint || POLLINATIONS_IMAGE_BASE_URL).replace(/\\/+$/, "");
 
   let lastStatus = 0;
   let lastErrorStatus = "FALLBACK_IMAGE_FAILED";
@@ -2078,7 +2090,7 @@ export async function generateFallbackImage(
     const encodedPrompt = encodeURIComponent(attemptPrompt || enrichedPrompt);
     const modelParam = model ? `&model=${model}` : "";
     const requestHeight = computeWatermarkFreeRequestHeight(height);
-    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${requestHeight}&seed=${seed}${modelParam}&nologo=true`;
+    const url = `${pollinationsEndpoint}/${encodedPrompt}?width=${width}&height=${requestHeight}&seed=${seed}${modelParam}&nologo=true`;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const response = await enqueuePollinationsTask(async () => {
@@ -2092,6 +2104,7 @@ export async function generateFallbackImage(
             "User-Agent": "OmniStudio/1.0",
             "Cache-Control": "no-store",
             Pragma: "no-cache",
+            ...(options?.pollinationsApiKey ? { Authorization: `Bearer ${options.pollinationsApiKey}` } : {}),
           },
           signal: controller.signal,
         });
@@ -2200,6 +2213,9 @@ export async function generatePollinationsFluxBackground(
     width?: number;
     height?: number;
     seed?: number;
+    models?: readonly string[];
+    pollinationsEndpoint?: string;
+    pollinationsApiKey?: string;
   },
 ): Promise<GeminiImageOutcome & { seed?: number }> {
   const cleanBg = (backgroundPrompt || "")
@@ -2232,7 +2248,9 @@ export async function generatePollinationsFluxBackground(
       ),
     width: options?.width,
     height: options?.height,
-    models: ["flux", "flux"],
+    models: options?.models && options.models.length > 0 ? options.models : ["flux", "flux"],
+    pollinationsEndpoint: options?.pollinationsEndpoint,
+    pollinationsApiKey: options?.pollinationsApiKey,
     seedGenerator: (attempt) => {
       const next = attempt === 0 ? baseSeed : (baseSeed + 7919) % 1_000_000_000;
       usedSeed = next;
@@ -2274,6 +2292,11 @@ export async function generateOmniImage(
     cloudflareAccountId?: string;
     cloudflareApiToken?: string;
     aiHordeApiKey?: string;
+    pollinationsApiKey?: string;
+    pollinationsEndpoint?: string;
+    pollinationsModels?: readonly string[];
+    imageModels?: readonly string[];
+    imageEndpoint?: string;
     enablePublicImg2ImgFallback?: boolean;
     width?: number;
     height?: number;
@@ -2314,6 +2337,9 @@ export async function generateOmniImage(
         width: options?.width,
         height: options?.height,
         seed: options?.seed,
+        models: options?.pollinationsModels,
+        pollinationsEndpoint: options?.pollinationsEndpoint,
+        pollinationsApiKey: options?.pollinationsApiKey,
       });
       if (freeRes.ok) {
         return freeRes;
@@ -2333,6 +2359,8 @@ export async function generateOmniImage(
       onProgress: options?.onProgress,
       isEdit,
       keySlots: effectiveSlots,
+      models: options?.imageModels,
+      endpoint: options?.imageEndpoint,
     });
     if (geminiResult.ok) {
       return geminiResult;
@@ -2486,6 +2514,9 @@ export async function generateOmniImage(
       width: options?.width,
       height: options?.height,
       seed: options?.seed,
+      models: options?.pollinationsModels,
+      pollinationsEndpoint: options?.pollinationsEndpoint,
+      pollinationsApiKey: options?.pollinationsApiKey,
     }));
 
   if (fallbackResult.ok) {
