@@ -3787,7 +3787,7 @@ export default function App() {
                         ? msgs[idx - 1].attachments
                         : undefined;
                     const freshSeed = Math.floor(100_000 + Math.random() * 899_999_999);
-                    void triggerInlineImage(activeChatId, msgId, imgPrompt, undefined, prevUserAtts, undefined, ratio, freshSeed);
+                    const sameImageAtts = imgPrompt.startsWith("Edit this same image") && msgs[idx]?.image ? [{ id: "same-" + msgId, type: "image" as const, name: "same-image.png", mimeType: msgs[idx]?.image?.mimeType || "image/png", dataUrl: msgs[idx]?.image?.dataUrl || "" }] : prevUserAtts; void triggerInlineImage(activeChatId, msgId, imgPrompt, undefined, sameImageAtts, undefined, ratio, freshSeed);
                   }}
                   onRetryChat={(msgId, retryPrompt) => {
                     if (activeChatId && retryPrompt.trim()) {
