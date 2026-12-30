@@ -706,7 +706,7 @@ export default function App() {
   // Check URL for ?share=<id> and ?view=<view> (including ?view=poster -> Images Poster preset)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (window.location.hash.startsWith("#share=")) { try { const raw = window.location.hash.slice(7).replace(/-/g, "+").replace(/_/g, "/"); const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); const parsed = JSON.parse(new TextDecoder().decode(bytes)); if (Array.isArray(parsed?.messages) && parsed.messages.length) { setSharedChat({ title: String(parsed.title || "Shared chat"), messages: parsed.messages }); setActiveView("share"); } } catch {} } const shareId = params.get("share");
+    if (window.location.hash.startsWith("#share=")) { try { const raw = window.location.hash.slice(7).replace(/-/g, "+").replace(/_/g, "/"); const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); const parsed = JSON.parse(new TextDecoder().decode(bytes)); if (Array.isArray(parsed?.messages) && parsed.messages.length) { setSharedSnapshot({ title: String(parsed.title || "Shared chat"), messages: parsed.messages }); setActiveView("share"); } } catch {} } const shareId = params.get("share");
     if (shareId) {
       fetch(`/api/share/${encodeURIComponent(shareId)}`)
         .then((r) => (r.ok ? r.json() : null))
@@ -3275,7 +3275,7 @@ export default function App() {
       }
     }
     try {
-      await navigator.clipboard.writeText(url);
+      if (!url.includes("share=") && activeChat?.messages.length) { try { const payload = JSON.stringify({ title: activeChat.title, messages: activeChat.messages.slice(-20).map((m) => ({ role: m.role, content: String(m.content || "").slice(0, 2000) })) }); if (payload.length < 12000) { const bytes = new TextEncoder().encode(payload); let bin = ""; bytes.forEach((b) => { bin += String.fromCharCode(b); }); const encoded = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); url = `${window.location.origin}${window.location.pathname}#share=${encoded}`; } } catch {} } await navigator.clipboard.writeText(url);
     } catch {
       const ta = document.createElement("textarea");
       ta.value = url;
