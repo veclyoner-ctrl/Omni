@@ -2,6 +2,11 @@
 
 Omni is an AI workspace with streaming chat, multilingual support (English, Roman Urdu, Urdu script, and more), natural cloud TTS voice, image generation/editing, an in-browser Video Studio, a 100-tool Omni Brain registry, and Cloudflare Pages + Express parity.
 
+## Plans (Settings > Plans)
+
+- **Free (Rs 0, hamesha free, card nahi chahiye):** unlimited chat, images, posters aur video; roz **10 websites** banana (limit raat 12 baje reset); voice chat aur voice replies; photo 25 MB, file 10 MB, audio 8 MB tak upload; 120 saved chats, 100 library items, 50 memories. Koi achanak block nahi hota aur chats safe rehti hain — user ko koi pareshani nahi.
+- **Omni Pro (paid plan, Rs 500/month):** free ki har cheez, unlimited websites, advanced models, lambi memory aur priority access. Payment Settings > Plans mein seedha **JazzCash** se hota hai (QR scan ya number copy, phir screenshot bhejein, Pro activate ho jayega). Pro lena lazmi nahi hai.
+
 ## Key Features
 - **Omni Brain (`src/utils/omniBrain.ts`)**: **100** distinct, searchable tools across 19 categories. Selecting a tool activates it in the composer and routes its system context and credit cost through `/api/chat`, or opens the relevant workflow (`Video Studio`, `Images`, `TTS`, or `Smart Tools`).
 - **Usage & refills**: The Supabase allowance schema is configured for `30` images/posters, `4` videos, and `200` chat messages per rolling 10 hours. The current client allowance helper reports these pools as **Unlimited**, so those database limits and the countdown are not currently enforced or shown in the app. Website builds have a separate daily quota that resets at local midnight.
