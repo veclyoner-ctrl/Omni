@@ -71,7 +71,7 @@ interface SpeechRecognitionInstance {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
-  onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string }; isFinal?: boolean }> }) => void) | null;
   onerror: ((ev?: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -156,7 +156,7 @@ export function ComposerBar({
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const speechAbortedBySendRef = useRef(false);
+  const speechAbortedBySendRef = useRef(false); const micWantedRef = useRef(false); const micCommittedRef = useRef(""); const micSessionFinalRef = useRef("");
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -180,7 +180,7 @@ export function ComposerBar({
 
   useEffect(() => {
     return () => {
-      recognitionRef.current?.stop();
+      micWantedRef.current = false; recognitionRef.current?.stop();
       if (mediaRecorderRef.current?.state === "recording") {
         mediaRecorderRef.current.stop();
       }
@@ -209,7 +209,7 @@ export function ComposerBar({
 
   const toggleMic = async () => {
     if (listening) {
-      recognitionRef.current?.stop();
+      micWantedRef.current = false; recognitionRef.current?.stop();
       if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
         mediaRecorderRef.current.stop();
       }
@@ -227,26 +227,26 @@ export function ComposerBar({
       try {
         const rec = new SpeechCtor();
         rec.lang = voiceCallLanguageOption(resolveInitialVoiceCallLanguage(typeof window !== "undefined" ? window.localStorage.getItem("omni-voice-call-language") : null, voiceLang, undefined)).recognitionLang;
-        rec.continuous = false;
+        rec.continuous = true; micWantedRef.current = true; setListening(true);
         rec.interimResults = true;
         speechAbortedBySendRef.current = false;
-        const baseText = value ? value + " " : "";
+        micCommittedRef.current = value ? value + " " : ""; micSessionFinalRef.current = ""; const baseText = micCommittedRef.current;
         rec.onresult = (ev) => {
           if (speechAbortedBySendRef.current) return;
-          let transcript = "";
+          let transcript = ""; let finalTranscript = "";
           for (let i = 0; i < ev.results.length; i++) {
-            transcript += ev.results[i][0].transcript;
+            transcript += ev.results[i][0].transcript; if (ev.results[i].isFinal) finalTranscript += ev.results[i][0].transcript;
           }
-          onChange(baseText + transcript);
+          micSessionFinalRef.current = finalTranscript; onChange((micCommittedRef.current || baseText) + transcript);
         };
-        rec.onerror = (ev) => {
+        rec.onerror = (ev) => { if (ev?.error !== "not-allowed" && ev?.error !== "service-not-allowed") return; micWantedRef.current = false;
           setListening(false);
           if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
             onFileError?.("Microphone permission blocked. Allow mic access in browser settings.");
           }
         };
-        rec.onend = () => setListening(false);
-        recognitionRef.current = rec;
+        rec.onend = () => { if (micWantedRef.current && !speechAbortedBySendRef.current) { micCommittedRef.current += micSessionFinalRef.current; micSessionFinalRef.current = ""; try { rec.start(); } catch { window.setTimeout(() => { if (micWantedRef.current) { try { rec.start(); } catch { /* user can still stop */ } } }, 60); } return; } setListening(false); };
+        recognitionRef.current = rec; setListening(true);
         rec.start();
         setListening(true);
         return;
@@ -262,7 +262,7 @@ export function ComposerBar({
         setListening(false);
         return;
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setListening(true); const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mr = new MediaRecorder(stream);
       chunksRef.current = [];
       mr.ondataavailable = (e) => {
@@ -311,7 +311,7 @@ export function ComposerBar({
     const attsToSend = attachments;
     if (listening) {
       speechAbortedBySendRef.current = true;
-      recognitionRef.current?.stop();
+      micWantedRef.current = false; recognitionRef.current?.stop();
       setListening(false);
     }
     onChange("");
