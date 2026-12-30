@@ -10,7 +10,7 @@ import {
   Film,
   Image as ImageIcon,
   Volume2,
-  Calculator, PenLine, GraduationCap, Briefcase, Code, HeartPulse, Wallet, Scale, MapPin, MessageCircle, Palette, Database, ShieldCheck, CalendarCheck, Languages, Megaphone, ShoppingBag, ChefHat,
+  Calculator, PenLine, GraduationCap, Briefcase, Code, HeartPulse, Wallet, Scale, MapPin, MessageCircle, Palette, Database, ShieldCheck, CalendarCheck, Languages, Megaphone, ShoppingBag, ChefHat, Video, Percent, BadgePercent, FileText, Zap,
 } from "lucide-react";
 import {
   OMNI_BRAIN_CATEGORIES,
