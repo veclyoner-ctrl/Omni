@@ -2050,7 +2050,7 @@ export async function generateFallbackImage(
       : defaultDims.height;
   const modelsToTry =
     options?.models && options.models.length > 0 ? options.models : IMAGE_FALLBACK_MODELS;
-  const pollinationsEndpoint = (options?.pollinationsEndpoint || POLLINATIONS_IMAGE_BASE_URL).replace(/\\/+$/, "");
+  const pollinationsEndpoint = (options?.pollinationsEndpoint || POLLINATIONS_IMAGE_BASE_URL).replace(/\/+$/, "");
 
   let lastStatus = 0;
   let lastErrorStatus = "FALLBACK_IMAGE_FAILED";
