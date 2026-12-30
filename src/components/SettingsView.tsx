@@ -1480,14 +1480,19 @@ export function SettingsView({
                     </div>
                     <ul className="space-y-2 text-sm text-zinc-700 dark:text-zinc-300">
                       <li>
-                        Images, posters, video, and chat: <strong>{freeAllowanceSummary}</strong> (current app allowance)
+                        Unlimited chat, images, posters aur video: <strong>{freeAllowanceSummary}</strong> (current app allowance)
                       </li>
                       <li>
-                        <strong>{DAILY_WEBSITE_LIMIT}</strong> website builds per local calendar day
+                        <strong>{DAILY_WEBSITE_LIMIT}</strong> websites roz banana (limit raat 12 baje reset)
+                    </li>
+                    <li>Voice chat aur voice replies included</li>
+                    <li>Photo 25 MB, file 10 MB, audio 8 MB tak upload</li>
+                    <li>120 saved chats, 100 library items, 50 memories</li>
+                    <li>Card nahi chahiye — hamesha free, koi achanak block nahi, chats safe rehti hain
                       </li>
                     </ul>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-zinc-800 pt-3">
-                      Omni Pro Rs 500 per month hai. Ye paid plan hai.
+                      Free plan hamesha free rahega. Pro (Rs 500/month) sirf un ke liye hai jin ko advanced models aur priority chahiye — lena lazmi nahi, koi pareshani nahi hogi.
                     </p>
                   </section>
                   <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-5 space-y-3">
@@ -1505,10 +1510,11 @@ export function SettingsView({
                       </span>
                     </div>
                     <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Ye paid plan hai. Neeche JazzCash se payment karein, phir screenshot bhej dein. Pro activate ho jayega.</p><JazzCashPayment /><p className="text-base font-bold text-zinc-900 dark:text-zinc-100">Omni Pro sirf Rs 500 per month (PKR), 2 mahine Rs 1000 (double)</p><p className="text-sm text-zinc-600 dark:text-zinc-400">Local professional users ke liye kam price.</p><div className="text-sm text-zinc-700 dark:text-zinc-300 space-y-2"><p className="font-semibold">Payment ka tareeqa:</p><ul className="flex flex-wrap gap-1.5">{['JazzCash'].map((m)=>(<li key={m} className="px-2 py-1 rounded-full bg-zinc-200 dark:bg-zinc-800 text-xs font-medium">{m}</li>))}</ul><p className="font-semibold">Roman Urdu steps, tartib se:</p><ol className="list-decimal pl-5 space-y-1"><li>Pehle Omni Pro plan chunein.</li><li>Phir payment par click karke JazzCash choose karein aur payment send karein. Filhal EasyPaisa nahi hai.</li><li>Us ke baad duration choose karein: 1 mahina Rs 500, ya 2 mahine double Rs 1000, phir payment confirm karein.</li><li>Aakhir mein payment confirm hote hi Pro allowance activate ho jayega.</li></ol><button type="button" onClick={()=>{void speakOmniText('Omni Pro sirf paanch sau rupay mahina hai. Steps tartib se sunain. Pehla step: Omni Pro plan chunein. Doosra step: payment par click karke JazzCash choose karein aur payment send karein. Filhal EasyPaisa nahi hai. Teesra step: duration choose karein, aik mahina paanch sau rupay, ya do mahine double aik hazaar rupay, phir payment confirm karein. Owner sirf user hai aur personal number publish nahi hoga. Pro limit baad mein barhai jayegi. Chautha step: payment confirm hote hi Pro allowance activate ho jayega.',{voiceLang:'ur-PK',voiceType:settings.voiceType,voiceRate:settings.voiceRate,voiceRateCustomized:settings.voiceRateCustomized});}} className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold">Steps sunain</button><div><p className="font-semibold">Saaf aur asaan payment:</p><ul className="list-disc pl-5 space-y-1"><li>Saaf price, koi hidden charges nahi</li><li>Payment ki digital receipt</li><li>Renewal se pehle reminder</li><li>Plan kabhi bhi cancel karne ki sahulat</li><li>Privacy aur account security ki hifazat</li><li>Professional support aur clear billing history</li></ul></div><p>Owner sirf user hai. Personal number publish nahi hoga, payment details privately di jayengi. Yeh fake plan nahi hai, payment confirm honay par hi Pro activate hoga, aur Pro limit baad mein barhai jayegi.</p></div><p className="text-sm text-zinc-600 dark:text-zinc-400"> Payment confirm hote hi Pro unlock ho jayega. Starting limits are reasonable, not unlimited, and Pro benefits will be increased over time. Paid token limit will be higher than Free and will cover the full paid month. Image model: short prompts get helpful detail added automatically, and long detailed prompts keep your details, so both small and large prompts work. Ye paid plan hai. <a href="https://github.com/veclyoner-ctrl/Omni/issues/new?title=Omni%20Pro%20waitlist" target="_blank" rel="noreferrer" className="underline font-medium">Pro payment upar hai</a>.
-                    </p>
-                  </section>
-                </div>
+                      Ye paid plan hai. Neeche JazzCash se payment karein, phir screenshot bhej dein. Pro activate ho jayega. Free plan par rehne se koi pareshani nahi hogi.
+                  </p>
+                </section>
+              </div>
+              <JazzCashPayment />
               </div>
             )}
 
