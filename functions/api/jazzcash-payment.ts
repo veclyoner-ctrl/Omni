@@ -1,4 +1,4 @@
-import { verifyOmniGoogleRequest } from "./_shared/google";
+import { verifyOmniGoogleRequest } from "./_shared/google.ts";
 
 // POST /api/jazzcash-payment
 // Reveals the JazzCash receiving details only to a signed-in user who
