@@ -476,6 +476,9 @@ export const OMNI_MODELS: OmniModelOption[] = [
   },
 ];
 
+/** Single fallback for unknown/stale model ids (Omni 0.5). */
+export function resolveOmniModel(id: string | undefined | null) { return OMNI_MODELS.find((m) => m.id === id) ?? OMNI_MODELS[1]; }
+
 export const COLOR_THEMES: Array<{
   id: ColorTheme;
   label: string;

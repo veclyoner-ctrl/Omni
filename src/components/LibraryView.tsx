@@ -108,7 +108,7 @@ export function LibraryView({
 
   const handleCopy = async (item: LibraryItem) => {
     try {
-      await navigator.clipboard.writeText(item.content || item.prompt || item.title);
+      if (item.type === "image" && item.dataUrl && "ClipboardItem" in window && navigator.clipboard?.write) { const blob = await (await fetch(item.dataUrl)).blob(); await navigator.clipboard.write([new ClipboardItem({ [blob.type || "image/png"]: blob })]); } else { await navigator.clipboard.writeText(item.content || item.prompt || item.title); }
       setCopiedId(item.id);
       setTimeout(() => setCopiedId(null), 1500);
     } catch {

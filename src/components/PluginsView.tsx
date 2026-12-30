@@ -643,15 +643,17 @@ export function PluginsView({
                   id="account-integrations-heading"
                   className="text-sm font-semibold text-zinc-900 dark:text-zinc-100"
                 >
-                  Coming soon · Account integrations <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400 tabular-nums">{externalFiltered.length}</span>
+                  Coming soon · Account integrations (not connected yet) <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400 tabular-nums">{externalFiltered.length}</span>
                 </h2>
                 <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                   Require external OAuth app credentials or Google account scopes not yet configured on the server.
                 </p>
               </div>
+              <details><summary className="cursor-pointer text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100">Show {externalFiltered.length} coming-soon integrations</summary>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {externalFiltered.map((plugin) => renderCard(plugin, "oauth"))}
               </div>
+              </details>
             </section>
           </div>
         ) : (

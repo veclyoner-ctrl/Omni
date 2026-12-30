@@ -164,6 +164,7 @@ export function SettingsView({
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [cleared, setCleared] = useState(false);
+  const [confirmDeleteHistory, setConfirmDeleteHistory] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   const [testingVoice, setTestingVoice] = useState(false);
   const [voiceTestStatus, setVoiceTestStatus] = useState("");
@@ -1399,8 +1400,7 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() => {
-                      onClearHistory();
-                      setCleared(true);
+                      if (!confirmDeleteHistory) { setConfirmDeleteHistory(true); return; } onClearHistory(); setConfirmDeleteHistory(false); setCleared(true);
                       setTimeout(() => setCleared(false), 1800);
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 cursor-pointer"
@@ -1413,7 +1413,7 @@ export function SettingsView({
                     ) : (
                       <>
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete all</span>
+                        <span>{confirmDeleteHistory ? "Tap again to confirm" : "Delete all"}</span>
                       </>
                     )}
                   </button>
@@ -1492,8 +1492,7 @@ export function SettingsView({
                       </li>
                     </ul>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-zinc-800 pt-3">
-                      Free plan hamesha free rahega. Pro (Rs 500/month) sirf un ke liye hai jin ko advanced models aur priority chahiye — lena lazmi nahi, koi pareshani nahi hogi.
-                    </p>
+                      </p>
                   </section>
                   <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-5 space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -1510,7 +1509,7 @@ export function SettingsView({
                       </span>
                     </div>
                     <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Ye paid plan hai. Neeche JazzCash se payment karein, phir screenshot bhej dein. Pro activate ho jayega. Pro payment neeche hai — Pricing mein Get Pro dabayein. Paid token limit will be higher than Free, aur free plan par rehne se koi pareshani nahi hogi. Neeche full JazzCash payment flow hai, aur both small and large prompts work karte hain. Pro full paid month ke liye activate hota hai. Free plan par rehne se koi pareshani nahi hogi.
+                      Pro is Rs 500/month via JazzCash below; Free stays free with no card required. Paid token limit will be higher than Free for the full paid month, and both small and large prompts work.
                   </p>
                 </section>
               </div>
