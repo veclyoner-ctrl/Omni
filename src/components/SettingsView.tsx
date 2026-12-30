@@ -1460,7 +1460,7 @@ export function SettingsView({
                     Plans &amp; allowances
                   </h2>
                   <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                    Compare the current Free plan with the planned Pro tier. No payment or checkout is available.
+                    Free vs Omni Pro at Rs 500 per month for local professional users in Pakistan. Payment is opening soon, join the waitlist below. No checkout yet, so no payment will be taken and there is no auto-renewal.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1487,7 +1487,7 @@ export function SettingsView({
                       </li>
                     </ul>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-zinc-800 pt-3">
-                      There is no Pro price or checkout yet; paid-plan details will be announced later.
+                      Omni Pro is Rs 500 per month. Payment opening soon, no checkout yet.
                     </p>
                   </section>
                   <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-5 space-y-3">
@@ -1501,11 +1501,11 @@ export function SettingsView({
                         </p>
                       </div>
                       <span className="px-2.5 py-1 rounded-full bg-zinc-200 dark:bg-zinc-800 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
-                        Coming soon
+                        Payment opening soon
                       </span>
                     </div>
                     <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Pro features and pricing have not been announced yet. Price to be announced.
+                      Rs 500 per month (PKR) for local professional users. When payment opens and your payment is confirmed, your full Pro user limit will unlock immediately. Starting limits are reasonable, not unlimited, and Pro benefits will be increased over time. Payment opening soon, no payment will be taken yet. <a href="https://github.com/veclyoner-ctrl/Omni/issues/new?title=Omni%20Pro%20waitlist" target="_blank" rel="noreferrer" className="underline font-medium">Join the Pro waitlist</a>.
                     </p>
                   </section>
                 </div>
