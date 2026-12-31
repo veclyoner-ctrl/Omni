@@ -5,7 +5,7 @@ export type VoiceCallLanguage = "ur" | "roman-urdu" | "hi" | "ar" | "pa" | "sara
 export const VOICE_CALL_LANGUAGES: Array<{
   code: VoiceCallLanguage;
   label: string;
-  recognitionLang: string;
+  recognitionLang: "ur-PK" | "hi-IN" | "ar-SA" | "pa-PK" | "en-US" | "ja-JP" | "zh-CN";
   languageName: string;
   preferenceLabel: string;
 }> = [
@@ -13,7 +13,7 @@ export const VOICE_CALL_LANGUAGES: Array<{
   { code: "roman-urdu", label: "Roman Urdu", recognitionLang: "ur-PK", languageName: "Roman Urdu", preferenceLabel: "Roman Urdu" },
   { code: "hi", label: "Hindi", recognitionLang: "hi-IN", languageName: "Hindi", preferenceLabel: "Hindi (हिन्दी)" },
   { code: "ar", label: "Arabic", recognitionLang: "ar-SA", languageName: "Arabic", preferenceLabel: "Arabic (العربية)" },
-  { code: "pa", label: "Punjabi", recognitionLang: "pa-IN", languageName: "Punjabi", preferenceLabel: "Punjabi" },
+  { code: "pa", label: "Punjabi", recognitionLang: "pa-PK", languageName: "Punjabi", preferenceLabel: "Punjabi" },
   { code: "saraiki", label: "Saraiki", recognitionLang: "ur-PK", languageName: "Saraiki", preferenceLabel: "Saraiki" },
   { code: "en", label: "English", recognitionLang: "en-US", languageName: "English", preferenceLabel: "English" },
   { code: "ja", label: "Japanese", recognitionLang: "ja-JP", languageName: "Japanese", preferenceLabel: "Japanese" },
