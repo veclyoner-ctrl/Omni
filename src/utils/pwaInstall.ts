@@ -62,12 +62,12 @@ export type StorageWriteLike = Pick<Storage, "setItem" | "removeItem">;
 
 /**
  * Top blue "Install" button visibility rule:
- * - Hamesha HIDDEN (false): Install sirf sidebar + Settings mein, duplicate top button nahi
+ * - Logged-in + NOT installed => VISIBLE (true)
  * - Logged-in + installed / standalone => HIDDEN (false)
  * - Logged-out => HIDDEN (false)
  */
 export function shouldShowTopInstallButton(state: InstallVisibilityState): boolean {
-  void state; return false; // duplicate: Install sidebar + Settings mein hai
+  return state.isLoggedIn && !state.isInstalled;
 }
 
 /**
