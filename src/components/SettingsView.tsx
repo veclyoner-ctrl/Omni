@@ -225,7 +225,7 @@ export function SettingsView({
   const rowClass =
     "flex items-center justify-between gap-4 py-3.5 border-b border-zinc-200/70 dark:border-zinc-800/80 last:border-b-0";
   const selectClass =
-    "max-w-[58vw] sm:max-w-[280px] bg-transparent text-sm text-zinc-800 dark:text-zinc-200 py-1.5 pl-2 pr-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 focus:outline-none cursor-pointer text-right max-w-[200px]";
+    "max-w-[58vw] sm:max-w-[280px] bg-transparent text-sm text-zinc-800 dark:text-zinc-200 py-1.5 pl-2 pr-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 focus:outline-none cursor-pointer text-right";
 
   const handleTestVoice = () => {
     if (testingVoice) {
