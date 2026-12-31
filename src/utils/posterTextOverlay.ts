@@ -127,7 +127,7 @@ const FAST_FOOD_RE =
   /\b(fast\s*food|burgers?|pizzas?|fries|french\s*fries|combo(?:\s+deal)?|shawarma|biryani|wraps?|sandwiches?|nuggets|wings|tacos?|hot\s*dogs?|zinger|broast|crispy\s+chicken|meal\s+deal|food\s+deal|food\s+poster)\b/i;
 
 const EXACT_TEXT_DIRECTIVE_RE =
-  /\b(?:exact(?:ly)?\s+this\s+text|with\s+exact(?:ly)?\s+text|following\s+text|sirf\s+exact\s+text)\b/i;
+  /\b(?:exact(?:ly)?\s+this\s+text|with\s+exact(?:ly)?\s+text|following\s+text|sirf\s+exact\s+text|text\s+sirf|sirf\s+text)\b/i;
 
 function clean(value: string): string {
   return value
@@ -702,7 +702,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     if (labelled) pushOrdered(labelled[1]);
   }
 
-  const inlineText = raw.match(/\btext\s*:\s*([^,;]+?)(?=,\s*(?:size|ratio|background|colors?|style)\b|[,;]|$)/i); if (inlineText?.[1]) pushOrdered(inlineText[1]); if (isPizzaPress && fields.brand && fields.headline && fields.brand.toLowerCase() === fields.headline.toLowerCase()) {
+  const inlineText = raw.match(/\b(?:text\s*(?:sirf|only|exact(?:ly)?)?|sirf\s+text)\s*:\s*([^,;]+?)(?=,\s*(?:size|ratio|background|colors?|style)\b|[,;]|$)/i); if (inlineText?.[1]) pushOrdered(inlineText[1]); if (isPizzaPress && fields.brand && fields.headline && fields.brand.toLowerCase() === fields.headline.toLowerCase()) {
     fields.headline = undefined;
   }
 

@@ -630,7 +630,7 @@ export const POSTER_TEMPLATES: PosterTemplateItem[] = [
   {
     id: "acad-admissions-open",
     category: "academy",
-    title: "Admissions Open 2026",
+    title: "Admissions Open",
     description: "All-purpose school or college admissions poster.",
     prompt:
       "Inspiring modern campus atmosphere with golden morning sunlight and clean deep blue editorial tone",
