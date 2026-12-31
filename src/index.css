@@ -128,12 +128,11 @@
   font-family: var(--font-mono);
 }
 
-.font-urdu {
-  font-family: var(--font-urdu); line-height: 2.1; } textarea[lang="ur"] { font-family: var(--font-urdu); font-size: 17px; line-height: 2.1; text-align: right;
-  line-height: 2;
-}
+.font-urdu,:lang(ur),[dir=rtl]{font-family:var(--font-urdu);font-size:1.1em;line-height:2.2;letter-spacing:0
+                              }
+textarea[lang=ur],input[lang=ur]{font-family:var(--font-urdu);font-size:18px;line-height:2.2;text-align:right}
 
-.tabular-nums {
+                               .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
