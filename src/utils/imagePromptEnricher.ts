@@ -183,7 +183,7 @@ export function buildEnrichedImagePrompt(
     : PHOTOREALISTIC_BAN_CLAUSE;
 
   const nonPhotoRequested = hasExplicitNonPhotoStyle(clean);
-  const suppress3dStyle = nonPhotoRequested || FLAT_OR_MINIMAL_SUPPRESS_3D_RE.test(clean);
+  const suppress3dStyle = nonPhotoRequested || FLAT_OR_MINIMAL_SUPPRESS_3D_RE.test(clean) || !/3d|three dimensional/i.test(clean);
   const isFoodScene = !nonPhotoRequested && FOOD_OR_RESTAURANT_RE.test(clean);
   const isPizzaPressLayout =
     /\bpizza\s+press\b/i.test(clean) ||
@@ -291,10 +291,10 @@ export function buildEnrichedImagePrompt(
   const foodSpecFull = isFoodScene && !suppress3dStyle ? `${FOOD_3D_QUALITY_CLAUSE}. ` : "";
   const foodSpecConcise = isFoodScene && !suppress3dStyle ? `, ${FOOD_3D_QUALITY_CLAUSE}` : "";
   const pizzaPressSpecFull = isPizzaPressLayout
-    ? "Hero restaurant layout: clean top header area reserved for big 3D brand headline; center studio showcase featuring all five items clearly arranged together — large gourmet melted-cheese pizza in the center surrounded by crispy golden cheese fries, juicy gourmet burger, toasted shawarma wrap, and chilled cold drink bottle/glass with condensation droplets (show all 5 items clearly, no extra unrelated dishes); clean bottom footer zone. "
+    ? "Hero restaurant layout: clean top header area reserved for big brand headline; center studio showcase featuring all five items clearly arranged together — large gourmet melted-cheese pizza in the center surrounded by crispy golden cheese fries, juicy gourmet burger, toasted shawarma wrap, and chilled cold drink bottle/glass with condensation droplets (show all 5 items clearly, no extra unrelated dishes); clean bottom footer zone. "
     : "";
   const pizzaPressSpecConcise = isPizzaPressLayout
-    ? ", top header space for brand title, center 3D food showcase with large pizza in center, cheese fries, burger, shawarma, and chilled cold drink, bottom footer space"
+    ? ", top header space for brand title, center food showcase with large pizza in center, cheese fries, burger, shawarma, and chilled cold drink, bottom footer space"
     : "";
 
   const posterSpecFull =
@@ -335,7 +335,7 @@ export function buildEnrichedImagePrompt(
     : "natural cinematic lighting, studio highlights";
 
   const qualityBlock = suppress3dStyle
-    ? `Crisp clean editorial quality, ${lightingClause}, sharp focus, authentic textures, rich color grading.`
+    ? `Crisp clean photorealistic DSLR photo quality, soft shadows, depth of field, sharp focus, realistic materials and textures, studio lighting, premium advertising quality, ${lightingClause}, sharp focus, authentic textures, rich color grading.`
     : `Photorealistic, ultra-detailed DSLR photo quality, ${DEFAULT_3D_QUALITY_CLAUSE}, ${lightingClause}, rich color grading.`;
 
   return (
@@ -366,7 +366,7 @@ export function enhanceLocalPrompt(
 
   const lower = clean.toLowerCase();
   const nonPhotoRequested = hasExplicitNonPhotoStyle(clean);
-  const suppress3dStyle = nonPhotoRequested || FLAT_OR_MINIMAL_SUPPRESS_3D_RE.test(clean);
+  const suppress3dStyle = nonPhotoRequested || FLAT_OR_MINIMAL_SUPPRESS_3D_RE.test(clean) || !/3d|three dimensional/i.test(clean);
   const isFoodScene = !nonPhotoRequested && FOOD_OR_RESTAURANT_RE.test(clean);
   const noTextRequested = Boolean(options.backgroundOnly) || hasNoTextDirective(clean);
   const noLogoRequested = hasNoLogoDirective(clean);
@@ -448,7 +448,7 @@ export function enhanceLocalPrompt(
 
   // Non-contradictory technical quality terms only.
   const qualityParts: string[] = suppress3dStyle
-    ? ["high-resolution crisp detail", "clean balanced composition", "rich color fidelity"]
+    ? ["photorealistic DSLR photo quality", "high-resolution crisp detail", "clean balanced composition", "rich color fidelity"]
     : [
         DEFAULT_3D_QUALITY_CLAUSE,
         ...(isFoodScene ? [FOOD_3D_QUALITY_CLAUSE] : []),

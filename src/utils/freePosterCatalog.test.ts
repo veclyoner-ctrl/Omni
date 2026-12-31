@@ -914,12 +914,12 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
   });
 
   it("applies default 3D professional render & food photography quality while honoring flat/minimal/vector/cartoon exclusions", () => {
-    const redCar = buildEnrichedImagePrompt("a luxury red sports car on a wet street");
+    const redCar = buildEnrichedImagePrompt("3D a luxury red sports car on a wet street");
     assert.match(redCar, /ultra-detailed 3D professional render/i);
     assert.match(redCar, /photorealistic, realistic materials and textures, studio lighting/i);
     assert.match(redCar, /premium advertising quality/i);
 
-    const food = enhanceLocalPrompt("Pizza Press burger pizza fries shawarma cold drink");
+    const food = enhanceLocalPrompt("3D Pizza Press burger pizza fries shawarma cold drink");
     assert.match(food, /mouth-watering photorealistic 3D food photography/i);
     assert.match(food, /melted cheese pull/i);
 

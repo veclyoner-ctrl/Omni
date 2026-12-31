@@ -835,7 +835,7 @@ export function isImageCreateIntent(text: string): boolean {
   const trimmed = (text || "").trim();
   if (!trimmed) return false;
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
-  if (isCvPosterRequest(trimmed)) return true;
+  if (/profile pic|profile picture|display picture|avatar/.test(trimmed.toLowerCase()) && /banao|banwani|banwana|banwa|make|create|chahiye/.test(trimmed.toLowerCase())) return true; if (isCvPosterRequest(trimmed)) return true;
   if (/\b(poster|image|tasveer|banner|thumbnail|logo|flyer)\b[^.!?\n]{0,40}\b(generate\s*(karo|karke|kar\s*do|kar\s*dein))\b/i.test(trimmed) && !/\b(do not|don't|never|mat|nahi|nahin|nhi)\s+(?:\w+\s+){0,2}(generate|banao|bana)\b/i.test(trimmed)) return true;
   if (isVagueBusinessCreationRequest(trimmed)) return true;
   if (isSpecificNatureScenePrompt(trimmed)) return true;
@@ -1071,7 +1071,7 @@ export function inferImageAspectRatio(prompt: string): string {
   if (/(wallpaper|phone\s+wallpaper|mobile\s+wallpaper|story|reel\s+cover|وال پیپر)/.test(lower)) {
     return "9:16";
   }
-  if (/(poster|flyer|brochure|پوسٹر|فلائر)/.test(lower)) {
+  if (/profile pic|profile picture|display picture|avatar/.test(lower)) return "1:1"; if (/(poster|flyer|brochure|پوسٹر|فلائر)/.test(lower)) {
     return "3:4";
   }
   if (/(product\s+photo|product\s+shot)/.test(lower)) {
