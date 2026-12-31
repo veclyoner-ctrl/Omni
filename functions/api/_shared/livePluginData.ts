@@ -711,7 +711,7 @@ export async function gatherLivePluginData(
   const tasks: Array<Promise<LivePluginDataResult>> = [];
   let weatherTriggered = false;
 
-  if (activeBuiltIns.has("weather")) {
+  if (activeBuiltIns.has("weather") || isWeatherQuery(prompt)) {
     if (isWeatherQuery(prompt) || Boolean(extractWeatherPlace(prompt))) {
       weatherTriggered = true;
       tasks.push(fetchOpenMeteoWeather(prompt, deps));
