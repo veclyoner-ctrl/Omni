@@ -3378,7 +3378,7 @@ export default function App() {
     if (!rec || !rec.available) {
       setPluginErrors((prev) => ({
         ...prev,
-        [pluginId]: `${name} is coming soon — external account OAuth isn't configured yet.`,
+        [pluginId]: `${name} abhi connect nahi ho sakta — account setup baaki hai. Doosra plugin try karein.`,
       }));
       return;
     }
