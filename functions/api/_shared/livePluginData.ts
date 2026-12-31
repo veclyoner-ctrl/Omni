@@ -761,7 +761,7 @@ export async function gatherLivePluginData(
 }
 
 /** Detects when a model mistakenly claims its search/weather tool is disconnected. */
-export function looksLikeDisconnectedSearchRefusal(text: string): boolean {
+export function looksLikeDisconnectedSearchRefusal(text: string): boolean {  if (/live[^.]{0,50}(nahi|nahin)|mere paas[^.]{0,60}live|live (data|weather|search)[^.]{0,40}(nahi|nahin|check karna)/i.test(text || "")) return true;
   return /\b(search\s+tool\s+is\s+(?:currently\s+)?disconnected|don'?t\s+have\s+(?:access\s+to\s+)?(?:live|real-?time)\s+(?:weather|data)|cannot\s+(?:retrieve|access)\s+(?:live|real-?time)\s+weather|unable\s+to\s+(?:retrieve|access)\s+(?:live|real-?time)\s+weather)\b/i.test(
     text || ""
   );
