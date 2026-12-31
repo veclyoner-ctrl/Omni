@@ -645,9 +645,9 @@ async function runTtsTests() {
   spoken.length = 0;
   cloudRequests.length = 0;
   speakOmniText("Hello, this must start at once.", { voiceLang: "auto", voiceType: "default", voiceRate: 0.9, instant: true });
-  assert.equal(spoken.length, 1, "Instant first sentence must queue immediately");
-  assert.equal(cloudRequests.length, 0, "Instant speech must not wait for cloud TTS");
-  spoken[0].onstart?.();
+  assert.equal(spoken.length, 0, "Instant must keep the same cloud voice, not browser voice");
+  assert.equal(cloudRequests.length, 1, "Instant starts the same cloud voice right away with a small first chunk");
+
   stopOmniSpeech();
 
   // Case I: stopOmniSpeech during Cloud TTS playback aborts fetches, pauses audio, fires onCancel, never triggers fallback

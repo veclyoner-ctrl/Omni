@@ -295,7 +295,7 @@ export function VoiceCallModal({
         const blob = new Blob(mediaChunksRef.current, {
           type: mr.mimeType || mediaChunksRef.current[0]?.type || "audio/webm",
         });
-        if (blob.size < 300) {
+        if (blob.size < 300) { window.setTimeout(() => { if (activeRef.current && !mutedRef.current) startListening(); }, 400);
           setStatus("Ready");
           return;
         }
@@ -325,14 +325,14 @@ export function VoiceCallModal({
           // fall through cleanly
         }
         if (activeRef.current) {
-          setMicHint("Could not transcribe that recording. Check your connection and tap the orb to try again.");
+          setMicHint(""); window.setTimeout(() => { if (activeRef.current && !mutedRef.current) startListening(); }, 600);
           setStatus("Ready");
         }
       };
       mediaRecorderRef.current = mr;
-      mr.start();
+      mr.start(); void (async () => { try { const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext; if (!AC) return; const ctx = new AC(); const an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an); const buf = new Uint8Array(an.frequencyBinCount); let heard = false; let quietSince = Date.now(); const startedAt = Date.now(); while (activeRef.current && mediaRecorderRef.current === mr && mr.state === "recording") { an.getByteTimeDomainData(buf); let sum = 0; for (const v of buf) { const d = (v - 128) / 128; sum += d * d; } const rms = Math.sqrt(sum / buf.length); if (rms > 0.035) { heard = true; quietSince = Date.now(); } else if (heard && Date.now() - quietSince > 1400) { try { mr.stop(); } catch { /* already stopped */ } break; } else if (!heard && Date.now() - startedAt > 15000) { try { mr.stop(); } catch { /* already stopped */ } break; } await new Promise((r) => setTimeout(r, 120)); } void ctx.close().catch(() => {}); } catch { /* VAD is best-effort; orb tap still works */ } })();
       setStatus("Listening");
-      setMicHint("Recording — tap the orb when finished speaking.");
+      setMicHint("Recording — just speak, I will answer when you pause.");
     } catch (err: unknown) {
       const name = (err as { name?: string })?.name || "";
       if (name === "NotAllowedError" || name === "PermissionDeniedError") {
@@ -399,7 +399,7 @@ export function VoiceCallModal({
         }
         userStopRef.current = true;
         if (activeRef.current) {
-          setMicHint("Speech recognition stopped. Tap the orb to try recording again.");
+          setMicHint(""); window.setTimeout(() => { if (activeRef.current && !mutedRef.current) void startMediaRecorderFallback(); }, 500);
           setStatus("Ready");
         }
       };
@@ -590,12 +590,6 @@ export function VoiceCallModal({
           {videoOn ? <Video className="w-6 h-6" /> : <VideoOff className="w-6 h-6" />}
         </button>
 
-
-        <div className="order-4 flex w-full items-center justify-center gap-1.5" role="group" aria-label="Voice call language">
-          {[].map((option: any) => (
-            <button key={option.code} type="button" aria-pressed={callLanguage === option.code} onClick={() => switchCallLanguage(option.code)} className={callLanguage === option.code ? "rounded-full bg-white px-4 py-2 text-sm font-semibold text-black" : "rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/20"}>{option.label}</button>
-          ))}
-        </div>
         <button
           type="button"
           onClick={() => {

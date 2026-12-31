@@ -1478,7 +1478,7 @@ function safeCancelSynthesis(): void {
 }
 
 export function speakOmniText(rawText: string, options: SpeakOmniOptions): boolean {
-  const cloudPrepared = prepareCloudSpeechChunks(rawText, options.voiceLang, 420);
+  const cloudPrepared = prepareCloudSpeechChunks(rawText, options.voiceLang, options.instant ? 90 : 420);
   if (!cloudPrepared.chunks.length) {
     options.onEnd?.();
     return false;
@@ -1760,7 +1760,7 @@ export function speakOmniText(rawText: string, options: SpeakOmniOptions): boole
   };
 
   // --- Primary: Cloud TTS (/api/tts) with prefetching & seamless browser fallback ---
-  const canUseCloudAudio = !options.instant &&
+  const canUseCloudAudio =
     typeof fetch === "function" &&
     typeof Audio !== "undefined" &&
     typeof URL !== "undefined" &&
@@ -1786,7 +1786,7 @@ export function speakOmniText(rawText: string, options: SpeakOmniOptions): boole
     const promise = (async () => {
       const ctrl = new AbortController();
       activeFetchControllers.add(ctrl);
-      const timer = setTimeout(() => ctrl.abort(), 16000);
+      const timer = setTimeout(() => ctrl.abort(), options.instant && idx === 0 ? 7000 : 16000);
       try {
         const resp = await fetch("/api/tts", {
           method: "POST",

@@ -604,13 +604,13 @@ export function createPWAInstallStore(deps?: PWAInstallStoreDeps): PWAInstallSto
     }
 
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-      navigator.serviceWorker
+      const hadSwController = !!navigator.serviceWorker.controller; let swReloaded = false; navigator.serviceWorker.addEventListener?.("controllerchange", () => { if (!hadSwController || swReloaded) return; swReloaded = true; window.location.reload(); }); navigator.serviceWorker
         .register("/sw.js", { scope: "/", updateViaCache: "none" })
         .then((reg) => {
           if (reg && typeof reg.update === "function") {
             reg.update().catch(() => {});
           }
-          updateState({ serviceWorkerReady: true });
+          updateState({ serviceWorkerReady: true }); if (typeof document !== "undefined" && typeof document.addEventListener === "function") { document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); }); }
         })
         .catch(() => {
           // ignore SW registration failure in unsupported/restricted environments
