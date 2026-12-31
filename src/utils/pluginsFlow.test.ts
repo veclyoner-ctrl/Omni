@@ -65,7 +65,7 @@ describe("Omni Plugins — built-in working plugins + honest OAuth coming-soon",
   it("splits plugins cleanly into 5 working built-in plugins and honest coming-soon OAuth plugins", async () => {
     assert.deepEqual(
       [...BUILTIN_PLUGIN_IDS].sort(),
-      ["books", "countries", "crypto", "currency", "dictionary", "google-maps", "hacker-news", "news", "translate", "weather", "wikipedia"]
+      ["books", "countries", "crypto", "currency", "dictionary", "google-maps", "hacker-news", "news", "poster-text", "roman-urdu", "tasveer-text", "translate", "weather", "wikipedia"]
     );
 
     const defaults = buildDefaultPluginRecords();
