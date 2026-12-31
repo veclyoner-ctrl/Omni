@@ -161,7 +161,7 @@ export function VoiceCallModal({
   }, [videoOn, facingMode, open]);
 
   const finishListening = () => { if (activeRef.current && !mutedRef.current) { setStatus("Listening"); startListening(); } else if (activeRef.current) setStatus("Ready"); };
-  const speakText = (text: string, onDone: () => void = finishListening, instant = false) => {
+  const speakText = (text: string, onDone: () => void = finishListening, instant = true) => {
     if (!activeRef.current) return;
     setStatus("Speaking");
     speakOmniText(text, {

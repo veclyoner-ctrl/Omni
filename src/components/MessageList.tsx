@@ -150,6 +150,7 @@ function ReactionButtons({ msgId, onShowToast }: { msgId: string; onShowToast?: 
         voiceType,
         voiceRate,
         voiceRateCustomized,
+        instant: true,
         onEnd: () => setSpeaking(false),
         onCancel: () => setSpeaking(false),
         onError: () => speakBrowserImmediate(text),

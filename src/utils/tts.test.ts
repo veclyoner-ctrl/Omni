@@ -640,7 +640,17 @@ async function runTtsTests() {
     assert.equal(cloudEnded, true);
     assert.equal(revokedUrls.length, 2);
 
-    // Case I: stopOmniSpeech during Cloud TTS playback aborts fetches, pauses audio, fires onCancel, never triggers fallback
+    // Case H2: instant (volume/call) queues browser speech synchronously, no cloud wait/fetch
+  activeMockVoices = [{ name: "Google US English", lang: "en-US" }];
+  spoken.length = 0;
+  cloudRequests.length = 0;
+  speakOmniText("Hello, this must start at once.", { voiceLang: "auto", voiceType: "default", voiceRate: 0.9, instant: true });
+  assert.equal(spoken.length, 1, "Instant first sentence must queue immediately");
+  assert.equal(cloudRequests.length, 0, "Instant speech must not wait for cloud TTS");
+  spoken[0].onstart?.();
+  stopOmniSpeech();
+
+  // Case I: stopOmniSpeech during Cloud TTS playback aborts fetches, pauses audio, fires onCancel, never triggers fallback
     let abortedSeen = false;
     globalThis.fetch = ((_url: unknown, init?: { signal?: AbortSignal }) =>
       new Promise((_resolve, reject) => {
