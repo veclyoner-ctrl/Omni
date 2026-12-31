@@ -453,7 +453,7 @@ export function VoiceCallModal({
           <OmniLogo className="w-6 h-6" />
           <span className="font-semibold">Omni</span>
         </div>
-        <span className="text-sm text-zinc-500 dark:text-zinc-400">{status}</span>
+        <span className="text-sm text-zinc-500 dark:text-zinc-400">{micHint ? "Mic check needed" : status}</span>
       </div>
 
       <div className="flex flex-col items-center text-center max-w-md w-full my-auto py-4">
@@ -532,7 +532,7 @@ export function VoiceCallModal({
         )}
 
         <p className="text-base font-medium text-zinc-900 dark:text-zinc-100 min-h-[1.5rem]">
-          {transcript ||
+          {transcript || micHint ||
             (status === "Speaking"
               ? "Tap orb to interrupt and speak"
               : status === "Listening"
@@ -541,7 +541,7 @@ export function VoiceCallModal({
               ? "Thinking..."
               : "Tap mic or orb to speak")}
         </p>
-        {micHint && (
+        {false && (
           <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
             {micHint}
           </p>
