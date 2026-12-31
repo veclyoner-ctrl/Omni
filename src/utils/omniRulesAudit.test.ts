@@ -99,7 +99,7 @@ describe("Omni Rules Bundle & Canonical IA", () => {
     assert.match(builder, /Current phase:/);
     assert.match(builder, /Next action:/);
     assert.match(builder, /How phased building works/);
-    assert.match(settings, /Plans &amp; allowances/);
+    assert.match(settings, />Plans</);
     assert.match(
       settings,
       /border-2 border-blue-500[\s\S]*?<h3[\s\S]*?Free[\s\S]*?<\/section>[\s\S]*?<h3[\s\S]*?Pro/
