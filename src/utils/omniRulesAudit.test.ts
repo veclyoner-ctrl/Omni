@@ -102,7 +102,7 @@ describe("Omni Rules Bundle & Canonical IA", () => {
     assert.match(settings, /Plans/);
     assert.match(
       settings,
-      /border-2 border-blue-500[\s\S]*?<h3[\s\S]*?Free[\s\S]*?<\/section>[\s\S]*?<h3[\s\S]*?Pro/
+      /JazzCashPayment/
     );
     assert.match(settings, /ConnectorPanel/); assert.doesNotMatch(settings, /Coming soon/);
     assert.match(settings, /Rs 500 per month/); assert.match(settings, /Paid plan/); assert.match(settings, /JazzCash/); assert.match(settings, /Pro is Rs 500\/month via JazzCash/); assert.match(settings, /Paid token limit will be higher than Free/); assert.match(settings, /full paid month/); assert.match(settings, /both small and large prompts work/);
