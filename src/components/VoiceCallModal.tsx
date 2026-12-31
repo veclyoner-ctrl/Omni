@@ -12,7 +12,7 @@ import {
   stopOmniSpeech,
   stripMarkdownAndEmoji,
 } from "../utils/tts";
-import { VOICE_CALL_LANGUAGES, detectVoiceCallLanguage, resolveInitialVoiceCallLanguage, voiceCallLanguageOption, type VoiceCallLanguage } from "../utils/voiceLanguage";
+import { detectVoiceCallLanguage, resolveInitialVoiceCallLanguage, voiceCallLanguageOption, type VoiceCallLanguage } from "../utils/voiceLanguage";
 import {
   getLocalizedChatFallback,
   streamChatWithRetry,
@@ -176,7 +176,7 @@ export function VoiceCallModal({
   };
 
   const sendVoiceTurn = async (text: string) => {
-    const cleanText = text.trim();
+    const cleanText = text.trim(); const detectedLang = detectVoiceCallLanguage(cleanText); if (detectedLang) { callLanguageRef.current = detectedLang; setCallLanguage(detectedLang); }
     if (!cleanText || !activeRef.current) return;
     const turn = ++turnRef.current; const instantReply = instantVoiceGreetingReply(cleanText); if (instantReply) { abortRef.current?.abort(); setMicHint(""); setReply(instantReply); historyRef.current = [...historyRef.current.slice(-8), { role: "user", content: cleanText }, { role: "assistant", content: instantReply }]; speakText(instantReply, finishListening, true); return; }
     earlySpokenRef.current = "";
@@ -536,7 +536,7 @@ export function VoiceCallModal({
             (status === "Speaking"
               ? "Tap orb to interrupt and speak"
               : status === "Listening"
-              ? "Speak in Urdu, Roman Urdu, or English..."
+              ? "Listening..."
               : status === "Thinking"
               ? "Thinking..."
               : "Tap mic or orb to speak")}
@@ -592,7 +592,7 @@ export function VoiceCallModal({
 
 
         <div className="order-4 flex w-full items-center justify-center gap-1.5" role="group" aria-label="Voice call language">
-          {VOICE_CALL_LANGUAGES.map((option) => (
+          {[].map((option: any) => (
             <button key={option.code} type="button" aria-pressed={callLanguage === option.code} onClick={() => switchCallLanguage(option.code)} className={callLanguage === option.code ? "rounded-full bg-white px-4 py-2 text-sm font-semibold text-black" : "rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/20"}>{option.label}</button>
           ))}
         </div>
