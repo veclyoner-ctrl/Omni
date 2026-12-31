@@ -54,7 +54,7 @@ export function buildImageHealthReport(options: {
     imageKeySlotsConfigured: slotCount,
     imageKeyRotation:
       slotCount > 1 ? "configured" : options.hasGeminiKey ? "single-key" : "not-configured",
-    imageGeneration: options.hasGeminiKey ? "gemini-primary" : "pollinations-fallback",
+    imageGeneration: options.hasGeminiKey ? "gemini-primary" : "workers-ai-fallback",
     imageEditing:
       options.hasGeminiKey && options.hasWorkersAi
         ? "gemini + workers-ai + img2img-fallback"
@@ -2049,7 +2049,7 @@ export async function generateFallbackImage(
       ? Math.min(2048, Math.round(options.height))
       : defaultDims.height;
   const modelsToTry =
-    options?.models && options.models.length > 0 ? options.models : IMAGE_FALLBACK_MODELS;
+    options?.models && options.models.length > 0 && !options.models.every((m) => m === "sana") ? options.models : ["sana", "sana", "sana"]; // Sana-only free tier: 3 attempts, different seeds
   const pollinationsEndpoint = (options?.pollinationsEndpoint || POLLINATIONS_IMAGE_BASE_URL).replace(/\/+$/, "");
 
   let lastStatus = 0;
@@ -2325,7 +2325,7 @@ export async function generateOmniImage(
   if (options?.preferFree && !isEdit && !isPosterNoFallback) {
     const cleanFreePrompt = extractPromptTextFromParts(parts);
     if (cleanFreePrompt) {
-      const freeRes = await generateFallbackImage(cleanFreePrompt, aspectRatio, {
+      if (options?.ai || (options?.cloudflareAccountId && options?.cloudflareApiToken)) { const workersFreeRes = await generateWorkersAiTextToImage(cleanFreePrompt, aspectRatio, { ai: options?.ai, cloudflareAccountId: options?.cloudflareAccountId, cloudflareApiToken: options?.cloudflareApiToken, fetchFn, onProgress: options?.onProgress }); if (workersFreeRes.ok) { return workersFreeRes; } } const freeRes = await generateFallbackImage(cleanFreePrompt, aspectRatio, {
         fetchFn,
         timeoutMs: options?.fallbackTimeoutMs ?? FALLBACK_IMAGE_TIMEOUT_MS,
         backoffMs: options?.backoffMs,
@@ -2500,6 +2500,27 @@ export async function generateOmniImage(
     };
   }
 
+  
+  // Free realistic order: Workers AI FLUX.2 Klein 4B -> FLUX.1 Schnell
+  // (WORKERS_AI_T2I_MODELS), then Pollinations Sana last. When preferFree
+  // already exhausted this chain, preferFreeFailure is set and the free
+  // providers are not retried here.
+  const hasWorkersAiT2i = Boolean(
+    options?.ai || (options?.cloudflareAccountId && options?.cloudflareApiToken)
+  );
+  if (!preferFreeFailure && hasWorkersAiT2i) {
+    const workersT2i = await generateWorkersAiTextToImage(cleanPrompt, aspectRatio, {
+      ai: options?.ai,
+      cloudflareAccountId: options?.cloudflareAccountId,
+      cloudflareApiToken: options?.cloudflareApiToken,
+      fetchFn,
+      onProgress: options?.onProgress,
+    });
+    if (workersT2i.ok) {
+      return workersT2i;
+    }
+  }
+
   const fallbackResult: GeminiImageOutcome =
     preferFreeFailure ||
     (await generateFallbackImage(cleanPrompt, aspectRatio, {
@@ -2521,22 +2542,6 @@ export async function generateOmniImage(
 
   if (fallbackResult.ok) {
     return fallbackResult;
-  }
-
-  const hasWorkersAiT2i = Boolean(
-    options?.ai || (options?.cloudflareAccountId && options?.cloudflareApiToken)
-  );
-  if (hasWorkersAiT2i) {
-    const workersT2i = await generateWorkersAiTextToImage(cleanPrompt, aspectRatio, {
-      ai: options?.ai,
-      cloudflareAccountId: options?.cloudflareAccountId,
-      cloudflareApiToken: options?.cloudflareApiToken,
-      fetchFn,
-      onProgress: options?.onProgress,
-    });
-    if (workersT2i.ok) {
-      return workersT2i;
-    }
   }
 
   console.warn("[omni/image] All image providers failed", {

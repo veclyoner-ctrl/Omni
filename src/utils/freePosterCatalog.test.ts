@@ -750,7 +750,7 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     assert.doesNotMatch(clientResp.dataUrl, /unsplash\.com/i);
   });
 
-  it("honors Pollinations Retry-After header/body, emits countdown progress, rotates seed/model, and succeeds on retry", async () => {
+  it("honors Pollinations Retry-After header/body, emits countdown progress, rotates seed (Sana), and succeeds on retry", async () => {
     const urls: string[] = [];
     const sleeps: number[] = [];
     const progress: string[] = [];
@@ -789,8 +789,8 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     assert.equal(urls.length, 2);
     assert.ok(sleeps.some((ms) => ms >= 2000), `Expected sleep >= 2000ms from Retry-After: ${JSON.stringify(sleeps)}`);
     assert.ok(progress.some((msg) => /retrying in 2s/i.test(msg)), `Expected retrying in 2s progress: ${JSON.stringify(progress)}`);
-    assert.ok(urls[0].includes("model=flux"));
-    assert.ok(urls[1].includes("model=turbo"));
+    assert.ok(urls[0].includes("model=sana"));
+    assert.ok(urls[1].includes("model=sana"));
     assert.notEqual(new URL(urls[0]).searchParams.get("seed"), new URL(urls[1]).searchParams.get("seed"));
   });
 
