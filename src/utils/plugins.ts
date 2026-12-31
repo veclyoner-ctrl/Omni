@@ -954,6 +954,7 @@ export function isValidOfficialPluginUrl(rawUrl: string): boolean {
     return false;
   }
   if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
   const host = parsed.hostname.toLowerCase();
   if (
     !host ||
@@ -1020,12 +1021,12 @@ export function openPluginConnectPage(
   }
 
   return {
-    ok: true,
+    ok: openedWindow,
     pluginId,
     url,
     openedWindow,
     connected: false,
-    statusText: PLUGIN_LOGIN_OPENED_TEXT,
+    statusText: openedWindow ? PLUGIN_LOGIN_OPENED_TEXT : "Popup blocked — allow popups for Omni, then tap Connect again.",
   };
 }
 
@@ -1616,7 +1617,7 @@ export function filterPlugins<T extends PluginDefinition>(
     if (q) {
       const capText = BUILTIN_PLUGIN_CAPABILITIES[plugin.id]?.whatItDoes ?? "";
       const hay = `${plugin.name} ${plugin.description} ${capText} ${plugin.category} ${plugin.id}`.toLowerCase();
-      if (!hay.includes(q)) continue;
+      if (!q.split(/\s+/).every((token) => hay.includes(token))) continue;
     }
 
     out.push(plugin);
@@ -1633,7 +1634,7 @@ export const CONNECTOR_TO_PLUGIN_ID: Readonly<Record<string, string>> = {
   email: "gmail",
   calendar: "calendar",
   cloud_storage: "drive",
-  browser_automation: "playwright",
+  
   database: "supabase",
 };
 

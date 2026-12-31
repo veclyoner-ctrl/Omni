@@ -35,3 +35,25 @@ describe("master prompt and token report", () => {
     assert.ok(estimatePromptTokens("ایک بلی کی تصویر بناؤ") > 3);
   });
 });
+describe("Adversarial image prompt audit fixes", () => {
+  it("honours negation", () => {
+    assert.equal(detectExactMediaIntent("do not make an image, just explain it").kind, "chat");
+    assert.equal(detectExactMediaIntent("tasveer mat banao, sirf batao").kind, "chat");
+  });
+  it("video as subject is not video generation", () => {
+    assert.equal(detectExactMediaIntent("video ka matlab batao").kind, "chat");
+    assert.equal(detectExactMediaIntent("make a poster for a film").kind, "image");
+    assert.equal(detectExactMediaIntent("make a video about image editing").kind, "video");
+  });
+  it("plurals tasveer draw paint", () => {
+    assert.equal(detectExactMediaIntent("make 2 photos of a cat").kind, "image");
+    assert.equal(detectExactMediaIntent("mujhe ek tasveer chahiye").kind, "image");
+    assert.equal(detectExactMediaIntent("draw a cat").kind, "image");
+    assert.equal(detectExactMediaIntent("paint a sunset").kind, "image");
+  });
+  it("negative prompt does not ban requested crowd blur", () => {
+    const built = buildMasterPrompt("make an image of a crowd with blurry bokeh background");
+    assert.ok(!built.negativePrompt.includes("no extra people"));
+    assert.ok(!built.negativePrompt.includes("no blurry"));
+  });
+});
