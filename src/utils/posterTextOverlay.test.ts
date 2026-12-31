@@ -80,7 +80,7 @@ function createMockCanvasContext(): {
   return { ctx, textCalls };
 }
 
-describe("extractPosterTextPlan", () => {
+describe("extractPosterTextPlan", () => { it("text sirf: exact poster text deterministic plan mein aata hai", () => { const plan = extractPosterTextPlan("Ek masjid ka poster banao, text sirf: Naya Saal Mubarak 2027"); assert.ok(plan); assert.match(JSON.stringify(plan), /Naya Saal Mubarak 2027/); });
   it("keeps every exact letter of long FAIR 2027 poster text", () => {
     const plan = extractPosterTextPlan(
       'Create a poster. Title: "FAIR 2027"; Details: "Annual Science, Arts and Innovation Fair"; Date: "Saturday, 14 March 2027, 9:00 AM to 5:00 PM"; Venue: "City School Main Campus, Lahore"',
