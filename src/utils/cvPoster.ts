@@ -40,12 +40,12 @@ const PROFILE_VISUAL_TERMS =
 const CREATE_TERMS =
   /\b(?:make|create|generate|design|render|prepare|banao|bnao|banado|bana\s*(?:kar|ke)?\s*do|banwao|tayyar\s*karo|chahiye|want|need|please|mujhe|mujha|meri|mera)\b/i;
 
-export function isCvPosterRequest(text: string): boolean {
+export function isProfilePicRequest(text: string): boolean { return /profile pic|profile picture|display picture|\bdp\b|avatar/i.test(text || ""); } export function isCvPosterRequest(text: string): boolean {
   const trimmed = (text || "").trim();
   if (!trimmed || /\b(?:do\s+not|don't|dont|never)\s+(?:make|create|generate|design)\b/i.test(trimmed)) {
     return false;
   }
-  if (CV_TERMS.test(trimmed)) {
+  if (isProfilePicRequest(trimmed) && !CV_TERMS.test(trimmed)) return false; if (CV_TERMS.test(trimmed)) {
     if (/\b(?:what|why|how|explain|describe|meaning)\b/i.test(trimmed) && !CREATE_TERMS.test(trimmed)) {
       return false;
     }
