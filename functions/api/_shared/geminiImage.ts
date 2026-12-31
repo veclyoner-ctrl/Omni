@@ -2049,7 +2049,7 @@ export async function generateFallbackImage(
       ? Math.min(2048, Math.round(options.height))
       : defaultDims.height;
   const modelsToTry =
-    options?.models && options.models.length > 0 ? options.models : IMAGE_FALLBACK_MODELS;
+    options?.models && options.models.length > 0 && !options.models.every((m) => m === "sana") ? options.models : ["sana", "sana", "sana"]; // Sana-only free tier: 3 attempts, different seeds
   const pollinationsEndpoint = (options?.pollinationsEndpoint || POLLINATIONS_IMAGE_BASE_URL).replace(/\/+$/, "");
 
   let lastStatus = 0;
