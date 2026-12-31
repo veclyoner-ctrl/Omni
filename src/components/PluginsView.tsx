@@ -20,6 +20,7 @@ import {
   getBuiltInPluginCapability,
   getVerifiedConnectedPluginIds,
   isBuiltInPlugin,
+  isPluginAvailableInStore,
   type PluginFilterTab,
   type PluginRuntimeRecord,
 } from "../utils/plugins";
@@ -92,9 +93,13 @@ export function PluginsView({
     });
   }, []);
 
+  const visibleCatalog = useMemo(
+    () => uniqueCatalog.filter((plugin) => isPluginAvailableInStore(plugin.id, records)),
+    [uniqueCatalog, records]
+  );
   const builtInCount = useMemo(
-    () => uniqueCatalog.filter((p) => isBuiltInPlugin(p.id)).length,
-    [uniqueCatalog]
+    () => visibleCatalog.filter((p) => isBuiltInPlugin(p.id)).length,
+    [visibleCatalog]
   );
 
   const connectedIds = useMemo(
@@ -109,7 +114,7 @@ export function PluginsView({
 
   const expiredIds = useMemo(() => {
     if (!isSignedIn) return [];
-    return uniqueCatalog
+    return visibleCatalog
       .filter(
         (p) =>
           !isBuiltInPlugin(p.id) &&
@@ -117,23 +122,23 @@ export function PluginsView({
           records[p.id]?.status === "expired"
       )
       .map((p) => p.id);
-  }, [isSignedIn, uniqueCatalog, records]);
+  }, [isSignedIn, visibleCatalog, records]);
 
   const topConnectedPlugins = useMemo(() => {
     const activeIds = new Set([...connectedIds, ...expiredIds]);
-    return uniqueCatalog.filter((p) => activeIds.has(p.id));
-  }, [connectedIds, expiredIds, uniqueCatalog]);
+    return visibleCatalog.filter((p) => activeIds.has(p.id));
+  }, [connectedIds, expiredIds, visibleCatalog]);
 
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const p of uniqueCatalog) {
+    for (const p of visibleCatalog) {
       counts.set(p.category, (counts.get(p.category) || 0) + 1);
     }
     return counts;
-  }, [uniqueCatalog]);
+  }, [visibleCatalog]);
 
   const filteredPlugins = useMemo(() => {
-    const raw = filterPlugins(uniqueCatalog, {
+    const raw = filterPlugins(visibleCatalog, {
       query,
       category: activeTab,
       connectedIds: connectedSet,
@@ -147,7 +152,7 @@ export function PluginsView({
       const bConn = connectedSet.has(b.id) ? 0 : 1;
       return aConn - bConn;
     });
-  }, [uniqueCatalog, query, activeTab, connectedSet]);
+  }, [visibleCatalog, query, activeTab, connectedSet]);
 
   const builtInFiltered = useMemo(
     () => filteredPlugins.filter((p) => isBuiltInPlugin(p.id) && !(activeTab === "All" && !query.trim() && topConnectedPlugins.some((t) => t.id === p.id))),
@@ -161,9 +166,9 @@ export function PluginsView({
   const pendingPlugin = useMemo(
     () =>
       pendingConnectPluginId
-        ? uniqueCatalog.find((p) => p.id === pendingConnectPluginId) ?? null
+        ? visibleCatalog.find((p) => p.id === pendingConnectPluginId) ?? null
         : null,
-    [pendingConnectPluginId, uniqueCatalog]
+    [pendingConnectPluginId, visibleCatalog]
   );
 
   const hasFilters = query.trim().length > 0 || activeTab !== "All";
@@ -173,7 +178,7 @@ export function PluginsView({
     setActiveTab("All");
   };
 
-  const renderCard = (plugin: (typeof uniqueCatalog)[number], sectionKey: string) => {
+  const renderCard = (plugin: (typeof visibleCatalog)[number], sectionKey: string) => {
     const builtIn = isBuiltInPlugin(plugin.id);
     const cap = builtIn ? getBuiltInPluginCapability(plugin.id) : undefined;
     const rec = records[plugin.id] ?? {
@@ -234,7 +239,7 @@ export function PluginsView({
                 </span>
               ) : !isAvailable ? (
                 <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 shrink-0">
-                  Coming soon
+                  Unavailable
                 </span>
               ) : null}
             </div>
@@ -407,7 +412,7 @@ export function PluginsView({
                 {builtInCount} works now
               </span>
               {" · "}
-              <span className="tabular-nums">{uniqueCatalog.length} total</span>
+              <span className="tabular-nums">{visibleCatalog.length} total</span>
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -439,7 +444,7 @@ export function PluginsView({
         {!isSignedIn && (
           <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-900/60 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300">
-              Enable built-in plugins (<span className="font-medium text-zinc-800 dark:text-zinc-100">Weather, News, Wikipedia, Translate, Google Maps</span>) right now — saved on this device. Sign in with Google when you&apos;re ready for account integrations.
+              Enable free built-in plugins (<span className="font-medium text-zinc-800 dark:text-zinc-100">Weather, News, Wikipedia, Translate, Google Maps</span>) right now — saved on this device. Sign in with Google when you&apos;re ready for account integrations.
             </p>
             <button
               type="button"
@@ -459,7 +464,7 @@ export function PluginsView({
               You&apos;re signed in.{" "}
               {records[pendingPlugin.id]?.available
                 ? `Finish enabling ${pendingPlugin.name} below.`
-                : `${pendingPlugin.name} is coming soon — external OAuth isn't configured yet.`}
+                : `${pendingPlugin.name} isn't available in the store yet.`}
             </p>
             <div className="flex items-center gap-2 shrink-0">
               {records[pendingPlugin.id]?.available &&
@@ -548,7 +553,7 @@ export function PluginsView({
                   : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
               }`}
             >
-              All <span className="opacity-70 tabular-nums ml-1">{uniqueCatalog.length}</span>
+              All <span className="opacity-70 tabular-nums ml-1">{visibleCatalog.length}</span>
             </button>
             <button
               type="button"
@@ -617,7 +622,7 @@ export function PluginsView({
           </section>
         )}
 
-        {/* Default All browse: Works now first, then Coming soon account integrations */}
+        {/* Default All browse: Works now first, then Unavailable account integrations */}
         {isDefaultAllBrowse ? (
           <div className="space-y-8 pb-8">
             <section aria-labelledby="works-now-plugins-heading" className="space-y-3">
@@ -637,24 +642,24 @@ export function PluginsView({
               </div>
             </section>
 
-            <section aria-labelledby="account-integrations-heading" className="space-y-3">
+            {externalFiltered.length > 0 && (<section aria-labelledby="account-integrations-heading" className="space-y-3">
               <div>
                 <h2
                   id="account-integrations-heading"
                   className="text-sm font-semibold text-zinc-900 dark:text-zinc-100"
                 >
-                  Coming soon · Account integrations (not connected yet) <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400 tabular-nums">{externalFiltered.length}</span>
+                  Account integrations <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400 tabular-nums">{externalFiltered.length}</span>
                 </h2>
                 <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  Require external OAuth app credentials or Google account scopes not yet configured on the server.
+                  Configured account connections you can connect securely.
                 </p>
               </div>
-              <details><summary className="cursor-pointer text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100">Show {externalFiltered.length} coming-soon integrations</summary>
+              
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {externalFiltered.map((plugin) => renderCard(plugin, "oauth"))}
               </div>
-              </details>
-            </section>
+              
+            </section>)}
           </div>
         ) : (
           <section aria-labelledby="all-plugins-heading" className="space-y-3 pb-8">
@@ -694,7 +699,7 @@ export function PluginsView({
                 </p>
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
                   {activeTab === "Connected" && !query.trim()
-                    ? "Enable a built-in plugin (Weather, News, Wikipedia, Translate, or Google Maps) to manage it here and use it in chat right away."
+                    ? "Enable a free built-in plugin (Weather, Currency, Dictionary, Books, or Crypto) to manage it here and use it in chat right away."
                     : "Try a different keyword or reset your filters to browse all plugins."}
                 </p>
                 {hasFilters && (

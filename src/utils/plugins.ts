@@ -138,6 +138,12 @@ export const PLUGIN_CONNECT_URLS: Record<string, string> = {
   weather: "https://weather.com/",
   news: "https://news.google.com/",
   translate: "https://translate.google.com/",
+  currency: "https://frankfurter.dev/",
+  dictionary: "https://en.wiktionary.org/",
+  books: "https://openlibrary.org/",
+  "hacker-news": "https://news.ycombinator.com/",
+  countries: "https://restcountries.com/",
+  crypto: "https://www.coingecko.com/",
 };
 
 export const PLUGIN_OPEN_URLS: Record<string, string> = {
@@ -213,6 +219,12 @@ export const PLUGIN_OPEN_URLS: Record<string, string> = {
   weather: "https://weather.com/",
   news: "https://news.google.com/",
   translate: "https://translate.google.com/",
+  currency: "https://frankfurter.dev/",
+  dictionary: "https://en.wiktionary.org/",
+  books: "https://openlibrary.org/",
+  "hacker-news": "https://news.ycombinator.com/",
+  countries: "https://restcountries.com/",
+  crypto: "https://www.coingecko.com/",
 };
 
 export const PLUGIN_REGISTRY: PluginDefinition[] = [
@@ -910,6 +922,13 @@ export const PLUGIN_REGISTRY: PluginDefinition[] = [
     connectUrl: PLUGIN_CONNECT_URLS.translate,
     openUrl: PLUGIN_OPEN_URLS.translate,
   },
+  // Free real built-in plugins (zero-key public APIs)
+  { id: "currency", name: "Currency Converter", initials: "FX", category: "Utilities", description: "Convert money with live ECB reference exchange rates.", color: "#059669", bgClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400", connectUrl: PLUGIN_CONNECT_URLS.currency, openUrl: PLUGIN_OPEN_URLS.currency },
+  { id: "dictionary", name: "Dictionary", initials: "DI", category: "Utilities", description: "Real English definitions, phonetics, and examples.", color: "#7C3AED", bgClass: "bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-400", connectUrl: PLUGIN_CONNECT_URLS.dictionary, openUrl: PLUGIN_OPEN_URLS.dictionary },
+  { id: "books", name: "Books", initials: "BK", category: "Media", description: "Search real books and authors via Open Library.", color: "#B45309", bgClass: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400", connectUrl: PLUGIN_CONNECT_URLS.books, openUrl: PLUGIN_OPEN_URLS.books },
+  { id: "hacker-news", name: "Hacker News", initials: "HN", category: "Developer", description: "Live Hacker News stories and discussion links.", color: "#FF6600", bgClass: "bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-400", connectUrl: PLUGIN_CONNECT_URLS["hacker-news"], openUrl: PLUGIN_OPEN_URLS["hacker-news"] },
+  { id: "countries", name: "Countries", initials: "CT", category: "Utilities", description: "Capital, population, currency, and languages by country.", color: "#0284C7", bgClass: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400", connectUrl: PLUGIN_CONNECT_URLS.countries, openUrl: PLUGIN_OPEN_URLS.countries },
+  { id: "crypto", name: "Crypto Prices", initials: "CR", category: "Payments", description: "Live Bitcoin, Ethereum, and major crypto prices.", color: "#D97706", bgClass: "bg-yellow-50 text-yellow-700 dark:bg-yellow-950/60 dark:text-yellow-400", connectUrl: PLUGIN_CONNECT_URLS.crypto, openUrl: PLUGIN_OPEN_URLS.crypto },
 ];
 
 export const CONNECTOR_OFFICIAL_URLS: Record<string, string> = {
@@ -1314,6 +1333,12 @@ export const BUILTIN_PLUGIN_CAPABILITIES: Readonly<Record<string, BuiltInPluginC
     promptGuidance:
       "Use the live OpenStreetMap Nominatim results and share the provided public Google Maps links. Never claim access to private saved Google Maps history, lists, or account data.",
   },
+  currency: { id: "currency", label: "Live FX rates", whatItDoes: "Fetches real ECB reference exchange rates via Frankfurter (no API key needed).", forceLiveSearch: true, promptGuidance: "Use the fetched Frankfurter exchange rate and date. Show the converted amount clearly and never invent a rate." },
+  dictionary: { id: "dictionary", label: "Wiktionary", whatItDoes: "Fetches real English definitions, phonetics, and examples from Wiktionary.", forceLiveSearch: true, promptGuidance: "Use the fetched dictionary entry. Keep part of speech and example accurate." },
+  books: { id: "books", label: "Open Library", whatItDoes: "Searches real books and authors via the Open Library API (no API key needed).", forceLiveSearch: true, promptGuidance: "Recommend only books returned by Open Library, with author and year when provided." },
+  "hacker-news": { id: "hacker-news", label: "Hacker News Algolia", whatItDoes: "Fetches live Hacker News stories via the Algolia HN API (no API key needed).", forceLiveSearch: true, promptGuidance: "Summarize only the fetched Hacker News stories and include their links." },
+  countries: { id: "countries", label: "REST Countries", whatItDoes: "Fetches real country capital, population, currency, and language data via REST Countries.", forceLiveSearch: true, promptGuidance: "Use the fetched REST Countries data exactly; do not guess population or capital." },
+  crypto: { id: "crypto", label: "CoinGecko prices", whatItDoes: "Fetches live major cryptocurrency prices via CoinGecko (no API key needed).", forceLiveSearch: true, promptGuidance: "Use the fetched CoinGecko price and 24h change. Warn that crypto prices move quickly." },
 };
 
 export const BUILTIN_PLUGIN_IDS: readonly string[] = Object.keys(BUILTIN_PLUGIN_CAPABILITIES);
@@ -1453,7 +1478,7 @@ export const PLUGIN_OAUTH_PROVIDERS: Readonly<Record<string, PluginOAuthProvider
     provider: "github",
     clientIdEnv: "GITHUB_CLIENT_ID",
     clientSecretEnv: "GITHUB_CLIENT_SECRET",
-    scopes: ["read:user", "repo"],
+    scopes: ["read:user"],
     authorizeUrl: "https://github.com/login/oauth/authorize",
   },
   discord: {
@@ -1574,6 +1599,14 @@ export function getVerifiedConnectedPluginIds(
     out.push(p.id);
   }
   return out;
+}
+
+
+/** ChatGPT-style store rule: only show plugins that can actually be enabled/connected now. */
+export function isPluginAvailableInStore(pluginId: string, records?: Readonly<Record<string, PluginRuntimeRecord | undefined>> | null): boolean {
+  if (isBuiltInPlugin(pluginId)) return true;
+  const rec = records?.[pluginId];
+  return Boolean(rec?.available && rec.status !== "coming-soon");
 }
 
 export type PluginFilterTab = "All" | "Connected" | "Built-in" | PluginCategory;
