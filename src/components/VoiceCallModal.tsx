@@ -198,7 +198,7 @@ export function VoiceCallModal({
         },
         signal: ctrl.signal,
         maxAttempts: 3,
-        attemptTimeoutMs: 12_000,
+        attemptTimeoutMs: 45_000,
         body: {
           prompt: cleanText,
           model,

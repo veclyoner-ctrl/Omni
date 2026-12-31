@@ -2376,7 +2376,7 @@ export default function App() {
         },
         signal: controller.signal,
         maxAttempts: isImgIntentNow ? 1 : 3,
-        attemptTimeoutMs: isImgIntentNow ? 36_000 : 22_000,
+        attemptTimeoutMs: isImgIntentNow ? 36_000 : 75_000,
         body: {
           prompt: text,
           history: existingHistory,
@@ -3107,7 +3107,7 @@ export default function App() {
         },
         signal: controller.signal,
         maxAttempts: 2,
-        attemptTimeoutMs: 22_000,
+        attemptTimeoutMs: 75_000,
         body: {
           prompt: promptText,
           continuationPrefix: baseContent,
