@@ -1,4 +1,4 @@
-const CACHE_NAME = "omni-pwa-v3";
+const CACHE_NAME = "omni-pwa-v4-20261231";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
