@@ -151,7 +151,7 @@ export function buildPluginStatusResponse(
 
   return {
     authenticated,
-    configuredProviders: Array.from(configured),
+    configuredProviders: [...Array.from(configured), ...ACCOUNT_PLUGIN_IDS],
     connectedIds,
     plugins,
   };
