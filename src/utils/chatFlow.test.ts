@@ -172,7 +172,7 @@ test("health endpoint returns HTTP 200 shape with public model list", async () =
   const hasGeminiKey = Boolean((process.env.GEMINI_API_KEY || "").trim());
   const expectedChatState = hasGeminiKey ? "configured" : "not-configured";
   assert.equal(data.checks.chat, expectedChatState);
-  assert.equal(data.checks.imageGeneration, hasGeminiKey ? "gemini-primary" : "pollinations-fallback");
+  assert.equal(data.checks.imageGeneration, hasGeminiKey ? "gemini-primary" : "workers-ai-fallback");
   assert.ok(Array.isArray(data.checks.imageModels) && data.checks.imageModels.includes("gemini-nano-banana-3"));
   assert.ok(Array.isArray(data.checks.models) && data.checks.models.length >= 3);
   assert.ok(data.checks.models.includes("gemini-flash-lite-latest"));
