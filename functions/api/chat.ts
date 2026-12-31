@@ -67,7 +67,7 @@ import {
 import {
   gatherLivePluginData,
   looksLikeDisconnectedSearchRefusal,
-} from "./_shared/livePluginData.ts";
+} from "./_shared/livePluginData.ts"; import { gatherAccountPluginContext, sanitizeAccountPluginCredentials } from "./_shared/accountPlugins.ts";
 import { verifyOmniGoogleRequest } from "./_shared/google.ts";
 import { loadUserPluginConnections } from "./_shared/pluginOAuth.ts";
 import {
@@ -167,7 +167,7 @@ interface IncomingChatBody {
   toolContext?: string;
   toolCreditCost?: number;
   selectedPlugins?: string[];
-  pluginContext?: string;
+  pluginContext?: string;   pluginCredentials?: unknown;
   isVoiceNote?: boolean;
 }
 
@@ -2137,7 +2137,7 @@ const { request, env } = context;
         (!isTranslationRequest(cleanPrompt) && (isPlaceQuery || needsLiveSearch(cleanPrompt))));
 
     const brainIntent = detectBrainIntent(cleanPrompt, hasPersonalAttachment);
-    const unconnectedReply = getUnconnectedServiceReply(brainIntent, cleanPrompt);
+    const unconnectedReply = (body.selectedPlugins || []).some((id) => ["github", "supabase", "chatgpt", "claude"].includes(id)) ? null : getUnconnectedServiceReply(brainIntent, cleanPrompt);
     if (unconnectedReply) {
       return ndjsonResponse(
         [
@@ -2191,7 +2191,7 @@ const { request, env } = context;
     const safeLiveContext = liveBundle.combinedContext
       ? wrapUntrustedContext("live_plugin_data", liveBundle.combinedContext, 6000)
       : "";
-    const pluginContext = [basePluginContext, safeLiveContext]
+    const accountContextRaw = verifiedUserForPolicy ? await gatherAccountPluginContext(cleanPrompt, body.selectedPlugins, sanitizeAccountPluginCredentials(body.pluginCredentials), env as Record<string, string | undefined>, fetchFn) : "";     const safeAccountContext = accountContextRaw ? wrapUntrustedContext("account_plugin_data", accountContextRaw, 8000) : "";     const pluginContext = [basePluginContext, safeLiveContext, safeAccountContext]
       .filter(Boolean)
       .join("\n\n");
     const systemText = ensureEpistemicPolicyIncluded(

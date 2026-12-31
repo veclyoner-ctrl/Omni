@@ -357,7 +357,7 @@ export const PLUGIN_REGISTRY: PluginDefinition[] = [
     name: "GitHub",
     initials: "GH",
     category: "Developer",
-    description: "Review repos, issues, commits, and pull requests.",
+    description: "Connect your GitHub account, then search repos and use your repos in chat.",
     color: "#181717",
     bgClass: "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100",
     connectUrl: PLUGIN_CONNECT_URLS.github,
@@ -390,7 +390,7 @@ export const PLUGIN_REGISTRY: PluginDefinition[] = [
     name: "Supabase",
     initials: "SB",
     category: "Database",
-    description: "Draft SQL schemas, RLS policies, and queries.",
+    description: "Connect your Supabase project, then read table rows in chat (RLS).",
     color: "#10B981",
     bgClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400",
     connectUrl: PLUGIN_CONNECT_URLS.supabase,
@@ -447,7 +447,7 @@ export const PLUGIN_REGISTRY: PluginDefinition[] = [
     name: "ChatGPT",
     initials: "CG",
     category: "AI",
-    description: "Import exported chats and prompt templates.",
+    description: "Connect your OpenAI API key, then get ChatGPT answers in chat.",
     color: "#10A37F",
     bgClass: "bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-400",
     connectUrl: PLUGIN_CONNECT_URLS.chatgpt,
@@ -458,7 +458,7 @@ export const PLUGIN_REGISTRY: PluginDefinition[] = [
     name: "Claude",
     initials: "CL",
     category: "AI",
-    description: "Reference notes and structured documents.",
+    description: "Connect your Anthropic API key, then get Claude answers in chat.",
     color: "#D97706",
     bgClass: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400",
     connectUrl: PLUGIN_CONNECT_URLS.claude,
@@ -1515,7 +1515,7 @@ export const PLUGIN_OAUTH_PROVIDERS: Readonly<Record<string, PluginOAuthProvider
   },
 };
 
-export const PLUGIN_OAUTH_READY_IDS: readonly string[] = Object.keys(PLUGIN_OAUTH_PROVIDERS);
+export const PLUGIN_OAUTH_READY_IDS: readonly string[] = Object.keys(PLUGIN_OAUTH_PROVIDERS);  /** ChatGPT-style connect-account plugins: user connects their own account  * (verified by a real provider API call), then uses it in chat. */ export const ACCOUNT_PLUGIN_IDS: readonly string[] = ["github", "supabase", "chatgpt", "claude"]; const ACCOUNT_PLUGIN_SET = new Set<string>(ACCOUNT_PLUGIN_IDS); export function isAccountPlugin(pluginId: string): boolean {   return ACCOUNT_PLUGIN_SET.has(pluginId); }
 
 export interface StorageWithRemove extends StorageLike {
   removeItem?(key: string): void;
@@ -1569,8 +1569,7 @@ export function buildDefaultPluginRecords(
     out[p.id] = {
       id: p.id,
       kind: "oauth",
-      available: false,
-      status: "coming-soon",
+      available: isAccountPlugin(p.id), status: isAccountPlugin(p.id) ? "disconnected" : "coming-soon",
       ...(spec ? { provider: spec.provider } : {}),
     };
   }
@@ -1604,7 +1603,7 @@ export function getVerifiedConnectedPluginIds(
 
 /** ChatGPT-style store rule: only show plugins that can actually be enabled/connected now. */
 export function isPluginAvailableInStore(pluginId: string, records?: Readonly<Record<string, PluginRuntimeRecord | undefined>> | null): boolean {
-  if (isBuiltInPlugin(pluginId)) return true;
+  if (isBuiltInPlugin(pluginId) || isAccountPlugin(pluginId)) return true;
   const rec = records?.[pluginId];
   return Boolean(rec?.available && rec.status !== "coming-soon");
 }

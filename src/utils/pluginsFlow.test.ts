@@ -13,7 +13,7 @@ import {
   filterPlugins,
   getActiveBuiltInPluginFlags,
   getVerifiedConnectedPluginIds,
-  isBuiltInPlugin,
+  isBuiltInPlugin, isAccountPlugin,
   loadBuiltInPluginIds,
   saveBuiltInPluginIds,
   savePluginConnectionState,
@@ -77,8 +77,8 @@ describe("Omni Plugins — built-in working plugins + honest OAuth coming-soon",
         assert.equal(rec.status, "disconnected");
       } else {
         assert.equal(rec.kind, "oauth");
-        assert.equal(rec.available, false);
-        assert.equal(rec.status, "coming-soon");
+        assert.equal(rec.available, isAccountPlugin(rec.id));
+        assert.equal(rec.status, isAccountPlugin(rec.id) ? "disconnected" : "coming-soon");
       }
     }
 
@@ -93,7 +93,7 @@ describe("Omni Plugins — built-in working plugins + honest OAuth coming-soon",
       plugins: PluginRuntimeRecord[];
     };
     assert.equal(body.authenticated, false);
-    assert.deepEqual(body.configuredProviders, []);
+    assert.deepEqual(body.configuredProviders, ["github", "supabase", "chatgpt", "claude"]);
     assert.deepEqual(body.connectedIds, []);
     assert.equal(body.plugins.length, PLUGIN_REGISTRY.length);
     assert.ok(
@@ -103,7 +103,7 @@ describe("Omni Plugins — built-in working plugins + honest OAuth coming-soon",
     );
     assert.ok(
       body.plugins
-        .filter((p) => !isBuiltInPlugin(p.id))
+        .filter((p) => !isBuiltInPlugin(p.id) && !isAccountPlugin(p.id))
         .every((p) => p.kind === "oauth" && !p.available && p.status === "coming-soon")
     );
 

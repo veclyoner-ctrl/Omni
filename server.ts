@@ -94,7 +94,7 @@ import {
 import {
   gatherLivePluginData,
   looksLikeDisconnectedSearchRefusal,
-} from "./functions/api/_shared/livePluginData.ts";
+} from "./functions/api/_shared/livePluginData.ts"; import { gatherAccountPluginContext, isAccountPluginId, sanitizeAccountPluginCredentials, verifyAccountPlugin } from "./functions/api/_shared/accountPlugins.ts";
 import {
   isLegitimateWebsiteRefinement,
   isSameOriginRequest,
@@ -1888,7 +1888,7 @@ async function startServer() {
     res.json(payload);
   });
 
-  app.post("/api/plugins/disconnect", async (req, res) => {
+  app.post("/api/plugins/connect", async (req, res) => {     const { user } = await verifyRequestAuth(req);     if (!user) { res.status(401).json({ error: "Please sign in with Google to connect account plugins." }); return; }     const pluginId = typeof req.body?.pluginId === "string" ? req.body.pluginId.trim() : "";     if (!isAccountPluginId(pluginId)) { res.status(400).json({ error: "Unknown account plugin." }); return; }     const creds = sanitizeAccountPluginCredentials({ [pluginId]: req.body?.credential });     const result = await verifyAccountPlugin(pluginId, creds[pluginId] || {}, process.env);     res.setHeader("Cache-Control", "no-store");     if (!result.ok) { res.status(422).json({ ok: false, pluginId, error: result.error || "Connection verify nahi hua." }); return; }     res.json({ ok: true, pluginId, accountLabel: result.accountLabel || pluginId, connectedAt: Date.now() });   });   app.post("/api/plugins/disconnect", async (req, res) => {
     const { user } = await verifyRequestAuth(req);
     if (!user) {
       res.status(401).json({ error: "Please sign in with Google to manage plugin connections." });
@@ -2142,7 +2142,7 @@ async function startServer() {
       toolContext = "",
       toolCreditCost = undefined,
       selectedPlugins: rawSelectedPlugins = [],
-      pluginContext: _rawPluginContext = "",
+      pluginContext: _rawPluginContext = "",       pluginCredentials = undefined,
       isVoiceNote = false,
     } = req.body ?? {};
     const omniModel = validateModelId(rawOmniModel);
@@ -2516,7 +2516,7 @@ async function startServer() {
     }
 
     const brainIntent = detectBrainIntent(cleanPrompt, hasPersonalAttachment);
-    const unconnectedReply = getUnconnectedServiceReply(brainIntent, cleanPrompt);
+    const unconnectedReply = selectedPlugins.some((id) => ["github", "supabase", "chatgpt", "claude"].includes(id)) ? null : getUnconnectedServiceReply(brainIntent, cleanPrompt);
     if (unconnectedReply) {
       sendEvent({ type: "delta", text: unconnectedReply });
       sendEvent({
@@ -2578,7 +2578,7 @@ async function startServer() {
     const safeLiveContext = liveBundle.combinedContext
       ? wrapUntrustedContext("live_plugin_data", liveBundle.combinedContext, 6000)
       : "";
-    const resolvedPluginContext = [basePluginContext, safeLiveContext]
+    const accountContextRaw = chatUser ? await gatherAccountPluginContext(cleanPrompt, selectedPlugins, sanitizeAccountPluginCredentials(pluginCredentials), process.env) : "";     const safeAccountContext = accountContextRaw ? wrapUntrustedContext("account_plugin_data", accountContextRaw, 8000) : "";     const resolvedPluginContext = [basePluginContext, safeLiveContext, safeAccountContext]
       .filter(Boolean)
       .join("\n\n");
     const safeMemoryContext =
