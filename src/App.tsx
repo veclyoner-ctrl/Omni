@@ -129,7 +129,7 @@ import {
   saveImageLimit,
   type ImageLimitState,
 } from "./utils/imageLimit";
-import { parseViewHash, viewHash } from "./utils/viewRouting";
+import { isUnknownViewHash, parseViewHash, viewHash, viewTitle } from "./utils/viewRouting";
 import {
   applyRefillIfDue,
   consumeAllowance,
@@ -308,7 +308,7 @@ export default function App() {
   );
 
   const [activeView, setActiveView] = useState<AppView>(() => { const fromHash = typeof window !== "undefined" ? parseViewHash(window.location.hash) : null; if (fromHash) return fromHash; try { const v = localStorage.getItem("omni-active-view"); return v && ["chat","images","websiteBuilder","library","plugins","tools","settings"].includes(v) ? (v as AppView) : "chat"; } catch { return "chat"; } });
-  const [imagesInitialPreset, setImagesInitialPreset] = useState<string | null>(null);
+  const [notFoundHash, setNotFoundHash] = useState<string | null>(() => (typeof window !== "undefined" && isUnknownViewHash(window.location.hash) ? window.location.hash : null)); const [imagesInitialPreset, setImagesInitialPreset] = useState<string | null>(null);
   const [websiteBuilderRequest, setWebsiteBuilderRequest] = useState<{
     prompt: string;
     category: WebsiteCategoryId;
@@ -1290,7 +1290,7 @@ export default function App() {
     setAuthOpen(true);
   };
 
-  useEffect(() => { const onHash = () => { const v = parseViewHash(window.location.hash); if (v) setActiveView(v); }; window.addEventListener("hashchange", onHash); return () => window.removeEventListener("hashchange", onHash); }, []);
+  useEffect(() => { const onHash = () => { const v = parseViewHash(window.location.hash); if (v) { setNotFoundHash(null); setActiveView(v); } else if (isUnknownViewHash(window.location.hash)) { setNotFoundHash(window.location.hash); } else { setNotFoundHash(null); } }; window.addEventListener("hashchange", onHash); return () => window.removeEventListener("hashchange", onHash); }, []);
   const handleNavigate = (view: AppView) => {
     const gated: AppView[] = ["images", "tools"];
     if (gated.includes(view) && !user && !window.location.hostname.includes("ais-dev")) {
@@ -1301,7 +1301,7 @@ export default function App() {
       handleRequireAuth(`Sign in with Google to ${labelMap[view] || "continue"}.`, view);
       return;
     }
-    setActiveView(view); try { const h = viewHash(view); if (window.location.hash !== h) window.history.pushState(null, "", h); } catch {}
+    setNotFoundHash(null); setActiveView(view); try { const h = viewHash(view); if (window.location.hash !== h) window.history.pushState(null, "", h); } catch {}
   };
 
   const handleChangeModel = (nextModel: OmniModelId) => {
@@ -1330,7 +1330,7 @@ export default function App() {
     }
   };
 
-  const activeChat = chats.find((c) => c.id === activeChatId) ?? null;
+  const activeChat = chats.find((c) => c.id === activeChatId) ?? null; useEffect(() => { document.title = notFoundHash ? "404 · Omni" : viewTitle(activeView, activeView === "share" ? sharedSnapshot?.title : activeChat?.title); }, [activeView, activeChat?.title, sharedSnapshot?.title, notFoundHash]);
 
   const updateAssistantMessage = (
     chatId: string,
@@ -3289,7 +3289,7 @@ export default function App() {
     setTimeout(() => setShareCopied(false), 1800);
   };
 
-  const handleDeleteChat = (id: string) => {
+  const handleDeleteChat = (id: string) => { if (!window.confirm("Delete this chat permanently? This cannot be undone.")) return;
     const next = chats.filter((c) => c.id !== id);
     persistChats(next);
     if (activeChatId === id) setActiveChatId(null);
@@ -3320,14 +3320,14 @@ export default function App() {
     persistProjects(next);
   };
 
-  const handleDeleteProject = (id: string) => {
+  const handleDeleteProject = (id: string) => { if (!window.confirm("Delete this project? Chats inside it will stay.")) return;
     persistProjects(projects.filter((p) => p.id !== id));
     if (activeProjectId === id) setActiveProjectId(null);
   };
 
   const handleTogglePlugin = (pluginId: string) => {
     const rec = pluginRecords[pluginId];
-    if (!user || !rec?.available || rec.status !== "connected") {
+    if (!(effectivePluginRecords[pluginId] ?? rec)?.available || (effectivePluginRecords[pluginId] ?? rec).status !== "connected") {
       showToast("Connect this plugin first before enabling it.");
       return;
     }
@@ -3521,7 +3521,7 @@ export default function App() {
           setAuthReason(undefined);
           setAuthOpen(true);
         }}
-        onOpenSettings={() => setActiveView("settings")}
+        onOpenSettings={() => handleNavigate("settings")}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
         collapsed={sidebarCollapsed}
@@ -3657,7 +3657,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Active View Content */}
+        {notFoundHash && (<div className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6 text-center omni-theme-bg" role="alert"><p className="text-5xl font-semibold text-zinc-900 dark:text-zinc-100">404</p><h1 className="mt-3 text-xl font-semibold text-zinc-900 dark:text-zinc-100">Page not found</h1><p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 max-w-sm">This Omni link ({notFoundHash}) does not exist or was deleted.</p><button type="button" onClick={() => handleNavigate("chat")} className="mt-5 px-5 py-2.5 rounded-full bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 text-sm font-medium">Back to Omni home</button></div>)} {/* Active View Content */}
         <div className="flex-1 min-h-0 flex flex-col">
           {activeView === "chat" && isEmptyHome && (
             <>
@@ -3922,7 +3922,7 @@ export default function App() {
                 persistLibrary(library.filter((item) => !(item.type === "website" && item.id === siteId)));
               }}
               onShowToast={showToast}
-              onClose={() => setActiveView("chat")}
+              onClose={() => handleNavigate("chat")}
             />
           )}
 
@@ -3932,7 +3932,7 @@ export default function App() {
               items={library}
               chats={chats}
               onDelete={(id) => {
-                void deleteLibraryFromIndexedDb(id);
+                if (!window.confirm("Delete this library item permanently?")) return; void deleteLibraryFromIndexedDb(id);
                 persistLibrary(library.filter((i) => i.id !== id));
               }}
               onDeleteChat={handleDeleteChat}
@@ -4029,7 +4029,7 @@ export default function App() {
                 onOpenImages={() => handleNavigate("images")}
                 onSelectBrainTool={(tool) => {
                   setActiveTool(tool);
-                  setInput(tool.examplePrompt);
+                  setInput(tool.examplePrompt); handleNavigate("chat");
                   setActiveView("chat");
                   showToast(`${tool.name} activated`);
                 }}
@@ -4063,7 +4063,7 @@ export default function App() {
               settings={settings}
               onUpdateSettings={updateSettings}
               onResetSettings={() => {
-                setSettings(DEFAULT_SETTINGS);
+                if (!window.confirm("Reset all settings to defaults?")) return; updateSettings(DEFAULT_SETTINGS); setSettings(DEFAULT_SETTINGS);
                 saveJson(STORAGE_KEYS.settings, DEFAULT_SETTINGS);
               }}
               reminders={reminders}
@@ -4076,7 +4076,7 @@ export default function App() {
                   reminders.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r))
                 )
               }
-              onDeleteReminder={(id) =>
+              onDeleteReminder={(id) => window.confirm("Delete this reminder?") &&
                 persistReminders(reminders.filter((r) => r.id !== id))
               }
               onUpdateReminder={(id, patch) =>
@@ -4099,7 +4099,7 @@ export default function App() {
                 ]);
                 showToast("Saved to local memory");
               }}
-              onDeleteMemory={(id) =>
+              onDeleteMemory={(id) => window.confirm("Delete this saved memory?") &&
                 persistMemories(memories.filter((m) => m.id !== id))
               }
               onClearMemories={() => {
@@ -4111,7 +4111,7 @@ export default function App() {
                 persistWorkflows([wf, ...workflows]);
                 showToast("Workflow template saved");
               }}
-              onDeleteWorkflow={(id) =>
+              onDeleteWorkflow={(id) => window.confirm("Delete this workflow template?") &&
                 persistWorkflows(workflows.filter((w) => w.id !== id))
               }
               onRunWorkflow={handleOpenWorkflowInChat}
@@ -4127,23 +4127,23 @@ export default function App() {
                   )
                 )
               }
-              onDeleteCustomTool={(id) =>
+              onDeleteCustomTool={(id) => window.confirm("Delete this custom tool?") &&
                 persistCustomTools(customTools.filter((t) => t.id !== id))
               }
               onTogglePlugin={handleTogglePlugin}
               pluginRecords={effectivePluginRecords}
               onDisconnectPlugin={(id) => void handleDisconnectPlugin(id)}
-              onOpenPlugins={() => setActiveView("plugins")}
+              onOpenPlugins={() => handleNavigate("plugins")}
               onOpenAuth={() => {
                 setAuthReason(undefined);
                 setAuthOpen(true);
               }}
               onLogout={handleLogout}
               onClearHistory={() => {
-                persistChats([]);
+                if (!window.confirm("Delete ALL chat history permanently? This cannot be undone.")) return; persistChats([]);
                 setActiveChatId(null);
               }}
-              onClose={() => setActiveView("chat")}
+              onClose={() => handleNavigate("chat")}
               allowances={allowances}
               isInstalled={isInstalled}
               isStandalone={pwaState.isStandalone}
