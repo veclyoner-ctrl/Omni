@@ -469,3 +469,9 @@ textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message te
 @font-face { font-family: "Mehr Nastaliq"; src: local("Mehr Nastaliq Web"), local("Mehr"), url("https://cdn.jsdelivr.net/npm/mehr-nastaliq@1.2.0/fonts/mehr.woff2") format("woff2"); font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF; }
 .omni-chat, .omni-chat .font-urdu, textarea[aria-label="Ask Omni"], textarea[aria-label="Edit message text"], textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-family: "Omni Chat Arial", Arial, "Mehr Nastaliq", "Noto Nastaliq Urdu", Helvetica, sans-serif; }
 .omni-chat .font-urdu { font-size: 1.12em; line-height: 2.25; letter-spacing: 0; }
+
+/* Urdu alfaaz alag saaf sirf chats: Noto Nastaliq Urdu pehle (Mehr se bara aur saaf parha jata hai, alfaaz jude nahi lagte), Mehr Nastaliq fallback. Plain Arial/Helvetica stack se hataye taake woh Urdu glyphs na le lein; English sirf Latin-range Omni Chat Arial. Letter-spacing nahi (haroof toot-te hain), sirf word-spacing. Baaki UI change nahi. */
+.omni-chat, .omni-chat .font-urdu, textarea[aria-label="Ask Omni"], textarea[aria-label="Edit message text"], textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-family: "Omni Chat Arial", "Noto Nastaliq Urdu", "Mehr Nastaliq", sans-serif; }
+.omni-chat .font-urdu { font-size: 1.18em; line-height: 2.35; letter-spacing: 0; word-spacing: 0.14em; }
+textarea[aria-label="Ask Omni"], textarea[aria-label="Edit message text"] { letter-spacing: 0; word-spacing: 0.1em; }
+textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-size: 19px; line-height: 2.35; word-spacing: 0.14em; }
