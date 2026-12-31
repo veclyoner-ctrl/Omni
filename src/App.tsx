@@ -1923,7 +1923,7 @@ export default function App() {
       assistantMsg.chatId = chatId;
       const newThread: ChatThread = {
         id: chatId,
-        title: (text || sentAtts[0]?.name || "New chat").slice(0, 48),
+        title: (() => { const t = text || sentAtts[0]?.name || "New chat"; return t.length > 48 ? t.slice(0, 47).replace(/\s+\S*$/, "") + "…" : t; })(),
         projectId: activeProjectId,
         createdAt: now,
         updatedAt: now,
