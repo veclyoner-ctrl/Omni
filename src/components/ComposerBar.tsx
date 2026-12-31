@@ -323,7 +323,7 @@ export function ComposerBar({
     }
   };
 
-  const canSend = value.trim().length > 0 || attachments.length > 0;
+  const hasUrduInput = /[\u0600-\u06FF]/.test(value); const canSend = value.trim().length > 0 || attachments.length > 0;
 
   const triggerSend = () => {
     if (!canSend || isStreaming) return;
@@ -386,10 +386,10 @@ export function ComposerBar({
         }}
       />
 
-      {/* Connected OAuth account plugins (strictly gated on signed-in + verified) */}
+      {/* Rounded Ask Omni search bar: plugin chips + plus icon andar */}       <div className="relative rounded-[26px] bg-white dark:bg-[#2F2F2F] border border-zinc-200/80 dark:border-zinc-700/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] dark:shadow-none px-3 pt-2.5 pb-1.5 flex flex-col gap-1 transition-colors focus-within:border-zinc-300 dark:focus-within:border-zinc-600">       {/* Connected OAuth account plugins (strictly gated on signed-in + verified) */}
       {isLoggedIn && connectedPlugins.length > 0 && onTogglePluginForChat && (
         <div
-          className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 px-1"
+          className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
           aria-label="Select connected plugins for this message"
         >
           {connectedPlugins.map((plugin) => {
@@ -426,7 +426,7 @@ export function ComposerBar({
       {/* Enabled built-in Omni plugins (available to both guests and signed-in users) */}
       {builtInPlugins.length > 0 && onTogglePluginForChat && (
         <div
-          className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 px-1"
+          className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
           aria-label="Enabled built-in plugins for this message"
         >
           {builtInPlugins.map((plugin) => {
@@ -514,7 +514,7 @@ export function ComposerBar({
       {/* Countdown/limit pills removed — Omni usage is unlimited */}
 
       {/* Rounded Ask Omni search bar (canonical task order left -> right) */}
-      <div className="relative rounded-[26px] bg-white dark:bg-[#2F2F2F] border border-zinc-200/80 dark:border-zinc-700/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] dark:shadow-none px-3 pt-2.5 pb-1.5 flex flex-col gap-1 transition-colors focus-within:border-zinc-300 dark:focus-within:border-zinc-600">
+      
         {/* Full-width text input */}
         <textarea
           ref={textareaRef}
@@ -523,7 +523,7 @@ export function ComposerBar({
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={listening ? "Listening..." : placeholder}
-          aria-label="Ask Omni"
+          aria-label="Ask Omni" dir={hasUrduInput ? "rtl" : "auto"} lang={hasUrduInput ? "ur" : undefined}
           className="w-full min-w-0 resize-none bg-transparent py-1 px-1 text-[15px] leading-snug text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none max-h-40"
         />
 
