@@ -47,7 +47,7 @@ export function resolveCurrentDateTime(input: {
   const serverNow = input.serverNow instanceof Date && Number.isFinite(input.serverNow.getTime())
     ? input.serverNow
     : new Date();
-  const timeZone = validTimeZone(input.clientTimeZone) || DEFAULT_TIME_ZONE;
+  const rawTz = validTimeZone(input.clientTimeZone); const timeZone = !rawTz || rawTz === "UTC" || rawTz === "Etc/UTC" || rawTz === "Etc/GMT" ? DEFAULT_TIME_ZONE : rawTz; // UTC device aksar ghalat setting hai, Pakistan user ke liye Karachi default; asal timezone jawab mein likha aata hai
   const now = clientInstant(input.clientNow, serverNow);
   const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(now);
   const dateLabel = new Intl.DateTimeFormat("en-US", {
