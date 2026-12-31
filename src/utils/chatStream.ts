@@ -179,7 +179,7 @@ export async function streamChatWithRetry(
     headers = { "Content-Type": "application/json" },
     signal,
     maxAttempts = 3,
-    attemptTimeoutMs = 22_000,
+    attemptTimeoutMs = 75_000,
     fetchFn = fetch,
     sleepFn = defaultSleep,
     callbacks = {},
@@ -291,7 +291,7 @@ export async function streamChatWithRetry(
         body: JSON.stringify(body),
       });
 
-      if (!resp.ok || !resp.body) {
+      if (!resp.ok || !resp.body) { const retryableHttp = resp.ok || [408, 409, 425, 429].includes(resp.status) || resp.status >= 500; if (!retryableHttp) { if (resp.body) await resp.body.cancel().catch(() => {}); break; }
         if (resp.body) {
           await resp.body.cancel().catch(() => {});
         }
@@ -417,7 +417,7 @@ export async function streamChatWithRetry(
             } else if (type === "done") {
               attemptSawTerminal = true;
               sawTerminalEvent = true;
-              callbacks.onDone?.(extractDonePayload(ev));
+              if (!accumulated && typeof ev.text === "string" && ev.text) { accumulated = ev.text; attemptText = ev.text; callbacks.onDelta?.(ev.text, accumulated); } callbacks.onDone?.(extractDonePayload(ev));
             } else if (type === "error") {
               // Silent retry if no text yet, otherwise keep partial text and trigger continuation
               attemptBroke = true;
@@ -452,7 +452,7 @@ export async function streamChatWithRetry(
           } else if (ev && ev.type === "done") {
             attemptSawTerminal = true;
             sawTerminalEvent = true;
-            callbacks.onDone?.(extractDonePayload(ev));
+            if (!accumulated && typeof ev.text === "string" && ev.text) { accumulated = ev.text; attemptText = ev.text; callbacks.onDelta?.(ev.text, accumulated); } callbacks.onDone?.(extractDonePayload(ev));
           }
         }
       } catch {
