@@ -107,7 +107,7 @@ export function Sidebar({
       icon: navIconMap[item.id] ?? null,
     }));
 
-  const uniqueChats = React.useMemo(() => deduplicateChats(chats), [chats]);
+  const uniqueChats = React.useMemo(() => { const seen = new Set<string>(); return deduplicateChats(chats).filter((c) => { const k = (c.title || "").trim().toLowerCase(); if (!k || c.id === activeChatId) return true; if (seen.has(k)) return false; seen.add(k); return true; }); }, [chats, activeChatId]);
   const visibleChats = activeProjectId
     ? uniqueChats.filter((c) => c.projectId === activeProjectId)
     : uniqueChats;
