@@ -157,18 +157,13 @@ export function detectExplicitLanguageRequest(   input?: string, ): string | nul
 export function needsLiveSearch(text: string): boolean {
   const n = normalizeSimpleText(text);
   const searchKeywords = [
-    "today",
     "latest",
-    "current",
     "news",
-    "2026",
-    "2025",
-    "price of",
+     "price of",
     "gold rate",
     "dollar rate",
     "usd to pkr",
-    "weather",
-    "cricket score",
+     "cricket score",
     "live score",
     "match result",
     "election",
@@ -179,8 +174,7 @@ export function needsLiveSearch(text: string): boolean {
     "stock price",
     "crypto price",
     "bitcoin price",
-    "aaj ka",
-    "taaza",
+     "taaza",
     "taza",
   ];
   return searchKeywords.some((k) => n.includes(k));

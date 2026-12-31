@@ -985,13 +985,13 @@ function getImageSuccessCaption(latestPrompt: string, isEdit: boolean): string {
     if (isEdit) return "Ye rahi aap ki edited tasveer 👇";
     if (kind === "logo") return "Ye raha aap ka logo 👇";
     if (kind === "banner" || kind === "thumbnail") return "Ye raha aap ka banner 👇";
-    if (kind === "poster" || kind === "flyer") return "Ye raha aap ka poster 👇";
+    if (kind === "poster" || kind === "flyer") return "Ye raha aap ka poster (1080x1350) 👇";
     return "Ye rahi aap ki tasveer 👇";
   }
   if (isEdit) return "Here is your edited image 👇";
   if (kind === "logo") return "Here is your logo 👇";
   if (kind === "banner" || kind === "thumbnail") return "Here is your banner 👇";
-  if (kind === "poster" || kind === "flyer") return "Here is your poster 👇";
+  if (kind === "poster" || kind === "flyer") return "Here is your poster (1080x1350) 👇";
   return "Here is your image 👇";
 }
 
