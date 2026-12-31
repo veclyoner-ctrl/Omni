@@ -129,7 +129,7 @@
 }
 
 .font-urdu {
-  font-family: var(--font-urdu);
+  font-family: var(--font-urdu); line-height: 2.1; } textarea[lang="ur"] { font-family: var(--font-urdu); font-size: 17px; line-height: 2.1; text-align: right;
   line-height: 2;
 }
 
