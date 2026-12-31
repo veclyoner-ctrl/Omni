@@ -52,11 +52,11 @@ export interface MasterPromptResult {
   tokens: TokenReport;
 }
 
-const VIDEO_NOUN = /\b(video|clip|reel|animation|animate|animated|movie|film)\b|ویڈیو|کلپ/i;
-const IMAGE_NOUN = /\b(image|picture|photo|poster|wallpaper|illustration|drawing|painting|logo|thumbnail|banner)\b|تصویر|فوٹو|پوسٹر/i;
-const ROMAN_MEDIA = /\b(tasveer|tasvir|video|clip)\b/i;
+const VIDEO_NOUN = /\b(videos?|clips?|reels?|animations?|animate|animated|movies?|films?)\b|ویڈیو|کلپ/i;
+const IMAGE_NOUN = /\b(images?|pictures?|photos?|photographs?|posters?|wallpapers?|illustrations?|drawings?|paintings?|logos?|thumbnails?|banners?|icons?|tasveer|tasveerein)\b|تصویر|فوٹو|پوسٹر/i;
+const ROMAN_MEDIA = /\b(video|clip)\b/i;
 const MAKE_VERB =
-  /\b(make|create|generate|draw|design|render|produce|banao|bana|banado|banao|chahiye|convert|turn|transform|animate)\b|بناؤ|بنا|چاہیے|تبدیل/i;
+  /\b(make|create|generate|draw|paint|sketch|illustrate|design|render|produce|banao|bana|banado|banayein|banadein|banaen|chahiye|convert|turn|transform|animate)\b|بناؤ|بنا|چاہیے|تبدیل/i;
 const EXPLAIN_ONLY =
   /^\s*(explain|describe|analy[sz]e|what is|what's|tell me about|samjhao|batao)\b|سمجھاؤ|بتاؤ/i;
 const PROMPT_ONLY =
@@ -86,7 +86,10 @@ export function detectExactMediaIntent(
   const text = String(prompt || "").trim();
   const lower = text.toLowerCase();
   if (!text) return { kind: "chat", medium: null, confidence: "none", reason: "Empty prompt" };
-  if (PROMPT_ONLY.test(text) && !/\b(then|phir|aur phir|and then)\b/i.test(text)) {
+  const negated = /(?:don't|do not|dont|never|no need to)\s+(?:\w+\s+){0,2}(?:make|create|generate|draw|paint|banao|bana)\b/i.test(text) || /\b(?:image|video|photo|tasveer|poster)\s+(?:mat|nahi|nahin)\b/i.test(text) || /\bmat\s+(?:banao|bana|banana)\b/i.test(text);
+  const positiveAfterBut = /\b(?:but|lekin|magar|instead)\b[^.]*\b(?:make|create|generate|draw|paint|banao|bana)\b/i.test(text);
+  if (negated && !positiveAfterBut) return { kind: "chat", medium: null, confidence: "exact", reason: "User said not to generate" };
+  if (PROMPT_ONLY.test(text) && !/\b(then|phir|aur phir|and then)\b/i.test(text) && !/\b(and|aur)\s+(generate|make|create|draw|banao|bana)\b/i.test(text)) {
     return { kind: "prompt-only", medium: null, confidence: "exact", reason: "User asked for a written prompt only" };
   }
   if (EXPLAIN_ONLY.test(text) && !MAKE_VERB.test(lower.replace(EXPLAIN_ONLY, ""))) {
@@ -95,16 +98,17 @@ export function detectExactMediaIntent(
   const wantsVideo = VIDEO_NOUN.test(text) || /\bvideo\s+(banao|bana|banado)\b/i.test(text);
   const wantsImage = IMAGE_NOUN.test(text) || /\btasveer\s+(banao|bana|banado)\b/i.test(text);
   const converts = /\b(convert|turn|transform|animate|badlo)\b|تبدیل/i.test(text);
-  if (wantsVideo && (wantsImage || options.hasImage) && (converts || options.hasImage)) {
+  if (wantsVideo && (wantsImage || options.hasImage) && converts) {
     return { kind: "image-to-video", medium: "video", confidence: "exact", reason: "Image must be converted/animated into a video" };
   }
-  if (wantsVideo && (MAKE_VERB.test(text) || ROMAN_MEDIA.test(text))) {
+  const videoIsSubject = wantsImage && !/\b(video|clip|reel|animation)\s+(banao|bana|chahiye)\b/i.test(text) && !/\b(make|create|generate|banao|bana)\s+(\w+\s+){0,3}(video|clip|reel|animation)\b/i.test(text);
+  if (wantsVideo && MAKE_VERB.test(text) && !videoIsSubject) {
     return { kind: "video", medium: "video", confidence: "exact", reason: "Explicit video request" };
   }
   if (options.hasImage && EDIT_VERB.test(text) && !wantsVideo) {
     return { kind: "edit-image", medium: "image", confidence: "exact", reason: "Attached image plus an edit instruction" };
   }
-  if (wantsImage && MAKE_VERB.test(text)) {
+  if ((wantsImage || /\b(draw|paint|sketch|illustrate)\b/i.test(text)) && MAKE_VERB.test(text)) {
     return { kind: "image", medium: "image", confidence: "exact", reason: "Explicit image request" };
   }
   return { kind: "chat", medium: null, confidence: "none", reason: "No explicit media-generation request" };
@@ -113,14 +117,16 @@ export function detectExactMediaIntent(
 function extractAspectRatio(text: string): string | null {
   const match = text.match(/\b(21:9|16:9|9:16|4:5|5:4|4:3|3:4|3:2|2:3|1:1)\b/);
   if (match) return match[1];
-  if (/\b(vertical|portrait|reel|shorts|story|mobile wallpaper)\b/i.test(text)) return "9:16";
-  if (/\b(widescreen|landscape|youtube|cinematic)\b/i.test(text)) return "16:9";
+  if (/\b(vertical|portrait mode|portrait orientation|reel|shorts|instagram story|whatsapp status|mobile wallpaper)\b/i.test(text)) return "9:16";
+  if (/\b(widescreen|landscape mode|landscape orientation|youtube)\b/i.test(text)) return "16:9";
   if (/\b(square|profile picture|dp)\b/i.test(text)) return "1:1";
   return null;
 }
 
 function extractDurationSeconds(text: string): number | null {
   const match = text.match(/\b(\d{1,3})\s*(seconds?|secs?|s|second|secand)\b/i);
+  const minutes = text.match(/\b(\d{1,2})\s*(minutes?|mins?)\b/i);
+  if (!match && minutes) return Math.min(Number(minutes[1]) * 60, 60);
   if (!match) return null;
   const value = Number(match[1]);
   return Number.isFinite(value) && value > 0 ? Math.min(value, 60) : null;
@@ -129,6 +135,7 @@ function extractDurationSeconds(text: string): number | null {
 function extractExactText(text: string): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(/["“]([^"”]{1,120})["”]/g)) found.push(match[1]);
+  for (const match of text.matchAll(/'([^']{2,120})'/g)) found.push(match[1]);
   return [...new Set(found)];
 }
 
@@ -143,9 +150,13 @@ export function buildMasterPrompt(
   const aspectRatio = extractAspectRatio(originalPrompt);
   const durationSeconds = medium === "video" ? extractDurationSeconds(originalPrompt) : null;
   const exactText = extractExactText(originalPrompt);
-  const negativePrompt =
-    "no extra people, no extra limbs or fingers, no distorted face, no watermark, " +
-    "no random text, no blurry subject, no duplicated objects, nothing that contradicts the original request";
+  const negativeParts = ["no extra limbs or fingers", "no distorted face", "nothing that contradicts the original request"];
+  if (!/\b(crowd|people|group|family|friends|bheed|log)\b/i.test(originalPrompt)) negativeParts.push("no extra people");
+  if (!/\b(watermark|logo)\b/i.test(originalPrompt)) negativeParts.push("no watermark");
+  if (!/\b(text|graffiti|sign|poster|banner|likha)\b/i.test(originalPrompt)) negativeParts.push("no random text");
+  if (!/\b(blur|blurry|bokeh|dhundla)\b/i.test(originalPrompt)) negativeParts.push("no blurry subject");
+  if (!/\b(collage|duplicate|duplicated|mirror|reflection)\b/i.test(originalPrompt)) negativeParts.push("no duplicated objects");
+  const negativePrompt = negativeParts.join(", ");
   const shared = [
     "MASTER PROMPT — follow the original request exactly; do not change its subject, count, identity, language, or meaning.",
     `Original user request (source of truth): ${originalPrompt}`,

@@ -21,7 +21,7 @@ import {
   loadPluginConnectionState,
   openPluginConnectPage,
   savePluginConnectionState,
-  togglePluginSelectedForChat,
+  togglePluginSelectedForChat,  filterPlugins,  getVerifiedConnectedPluginIds,
   type StorageLike,
 } from "./plugins.ts";
 import { buildSystemInstruction } from "./systemPrompt.ts";
@@ -164,7 +164,7 @@ describe("Plugin catalog, official connect/open URLs, and honest state", () => {
 
   it("handles popup-blocked or missing plugin gracefully without faking Connected", () => {
     const blocked = openPluginConnectPage("github", () => null);
-    assert.equal(blocked.ok, true);
+    assert.equal(blocked.ok, false);    assert.match(blocked.statusText, /Popup blocked/);
     assert.equal(blocked.openedWindow, false);
     assert.equal(blocked.connected, false);
 
@@ -258,5 +258,22 @@ describe("Honest connect/confirm/disconnect state, persistence, queue, and chat 
     assert.ok(composerSrc.includes("connectedPlugins.map"));
     assert.ok(cfChatSrc.includes("buildSelectedPluginsPromptAddon(body.selectedPlugins)"));
     assert.ok(serverSrc.includes("buildSelectedPluginsPromptAddon(selectedPlugins)"));
+  });
+});
+describe("Adversarial plugin audit fixes", () => {
+  it("searches plugins by tokens in any order", () => {
+    assert.ok(filterPlugins(PLUGIN_REGISTRY, { query: "drive google" }).some((p) => p.id === "drive"));
+  });
+  it("rejects credentialed and IP plugin URLs", () => {
+    assert.equal(isValidOfficialPluginUrl("https://github.com@evil.example/login"), false);
+    assert.equal(isValidOfficialPluginUrl("https://127.0.0.1/login"), false);
+    assert.equal(isValidOfficialPluginUrl("https://github.com/login"), true);
+  });
+  it("does not verify spoofed-builtin or expired records", () => {
+    const ids = getVerifiedConnectedPluginIds([
+      { pluginId: "github", kind: "builtin", status: "connected", available: true },
+      { pluginId: "slack", kind: "oauth", status: "connected", available: true, expiresAt: Date.now() - 1000 },
+    ] as never, true);
+    assert.deepEqual(ids, []);
   });
 });

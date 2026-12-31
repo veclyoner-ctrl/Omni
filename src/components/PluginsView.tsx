@@ -535,7 +535,7 @@ export function PluginsView({
           <div
             role="tablist"
             aria-label="Plugin categories"
-            className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
+            className="flex items-center gap-1.5 flex-wrap pb-1 no-scrollbar"
           >
             <button
               type="button"
