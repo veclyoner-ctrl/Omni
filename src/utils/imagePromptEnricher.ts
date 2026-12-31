@@ -335,7 +335,7 @@ export function buildEnrichedImagePrompt(
     : "natural cinematic lighting, studio highlights";
 
   const qualityBlock = suppress3dStyle
-    ? `Crisp clean photorealistic editorial quality, realistic materials and textures, studio lighting, premium advertising quality, ${lightingClause}, sharp focus, authentic textures, rich color grading.`
+    ? `Crisp clean photorealistic DSLR photo quality, realistic materials and textures, studio lighting, premium advertising quality, ${lightingClause}, sharp focus, authentic textures, rich color grading.`
     : `Photorealistic, ultra-detailed DSLR photo quality, ${DEFAULT_3D_QUALITY_CLAUSE}, ${lightingClause}, rich color grading.`;
 
   return (
@@ -448,7 +448,7 @@ export function enhanceLocalPrompt(
 
   // Non-contradictory technical quality terms only.
   const qualityParts: string[] = suppress3dStyle
-    ? ["high-resolution crisp detail", "clean balanced composition", "rich color fidelity"]
+    ? ["photorealistic DSLR photo quality", "high-resolution crisp detail", "clean balanced composition", "rich color fidelity"]
     : [
         DEFAULT_3D_QUALITY_CLAUSE,
         ...(isFoodScene ? [FOOD_3D_QUALITY_CLAUSE] : []),
