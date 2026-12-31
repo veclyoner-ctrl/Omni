@@ -175,7 +175,7 @@ export function Sidebar({
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  onNavigate(item.id);
+                  onNavigate(item.id); (document.activeElement as HTMLElement | null)?.blur();
                   onCloseMobile();
                 }}
                 className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[14px] font-medium transition-colors cursor-pointer ${
