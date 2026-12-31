@@ -456,7 +456,7 @@ export function VoiceCallModal({
         <span className="text-sm text-zinc-500 dark:text-zinc-400">{status}</span>
       </div>
 
-      <div className="flex flex-col items-center text-center max-w-md w-full my-auto py-8">
+      <div className="flex flex-col items-center text-center max-w-md w-full my-auto py-4">
         {videoOn ? (
           <div className="relative w-64 h-64 sm:w-72 sm:h-72 rounded-3xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-900 mb-6">
             <video
@@ -486,7 +486,7 @@ export function VoiceCallModal({
                 ? "Finish speaking"
                 : "Tap to speak"
             }
-            className="relative w-44 h-44 flex items-center justify-center mb-8 rounded-full focus:outline-none cursor-pointer group"
+            className="relative w-44 h-44 flex items-center justify-center mb-4 rounded-full focus:outline-none cursor-pointer group"
           >
             {/* Outer calm aura ring */}
             <span
@@ -553,7 +553,7 @@ export function VoiceCallModal({
         )}
       </div>
 
-      <div className="flex items-center gap-4 pb-safe">
+      <div className="flex flex-wrap items-center justify-center gap-2 pb-safe">
         <button
           type="button"
           onClick={() => {
@@ -570,8 +570,8 @@ export function VoiceCallModal({
           aria-label={muted ? "Unmute microphone" : "Mute microphone"}
           className={`w-14 h-14 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
             muted
-              ? "bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200"
-              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+              ? "order-2 bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200"
+              : "order-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 hover:bg-zinc-200 dark:hover:bg-zinc-700"
           }`}
         >
           {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
@@ -591,7 +591,7 @@ export function VoiceCallModal({
         </button>
 
 
-        <div className="flex items-center justify-center gap-2" role="group" aria-label="Voice call language">
+        <div className="order-4 flex w-full items-center justify-center gap-1.5" role="group" aria-label="Voice call language">
           {VOICE_CALL_LANGUAGES.map((option) => (
             <button key={option.code} type="button" aria-pressed={callLanguage === option.code} onClick={() => switchCallLanguage(option.code)} className={callLanguage === option.code ? "rounded-full bg-white px-4 py-2 text-sm font-semibold text-black" : "rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/20"}>{option.label}</button>
           ))}
@@ -603,7 +603,7 @@ export function VoiceCallModal({
             onClose();
           }}
           aria-label="End call"
-          className="w-14 h-14 rounded-full bg-red-600 text-white hover:bg-red-700 flex items-center justify-center transition-colors cursor-pointer"
+          className="order-3 w-14 h-14 rounded-full bg-red-600 text-white hover:bg-red-700 flex items-center justify-center transition-colors cursor-pointer"
         >
           <PhoneOff className="w-6 h-6" />
         </button>
