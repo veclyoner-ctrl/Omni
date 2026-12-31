@@ -27,7 +27,7 @@ export interface AccountPluginEnv {
   ANTHROPIC_MODEL?: string;
   GITHUB_TOKEN?: string;
   SUPABASE_URL?: string;
-  SUPABASE_ANON_KEY?: string;
+  SUPABASE_ANON_KEY?: string; GOOGLE_CLIENT_ID?: string; VITE_GOOGLE_CLIENT_ID?: string; SESSION_SECRET?: string;
   [key: string]: string | undefined;
 }
 
