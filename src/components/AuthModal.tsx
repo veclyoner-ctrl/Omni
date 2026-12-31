@@ -31,11 +31,7 @@ interface GoogleIdentityAccountsId {
 
 declare global {
   interface Window {
-    google?: {
-      accounts?: {
-        id?: GoogleIdentityAccountsId;
-      };
-    };
+    google?: any;
   }
 }
 
