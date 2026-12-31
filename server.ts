@@ -2552,25 +2552,8 @@ async function startServer() {
         ? liveOkResults.map((r) => r.directReply).join("\n\n")
         : "";
 
-    if (
-      (liveBundle.primaryWeatherResult && !liveBundle.primaryWeatherResult.ok) ||
-      (liveOkResults.length === 0 && liveFailedResults.length > 0)
-    ) {
-      const errMsg =
-        liveBundle.primaryWeatherResult && !liveBundle.primaryWeatherResult.ok
-          ? liveBundle.primaryWeatherResult.directReply
-          : liveFailedResults.map((r) => r.directReply).join("\n\n");
-      sendEvent({ type: "delta", text: errMsg });
-      sendEvent({
-        type: "done",
-        text: errMsg,
-        showNextStepLine: false,
-        creditDeducted: 0,
-      });
-      res.end();
-      return;
-    }
-
+  // #58 koi sawal error na de; AI jawab dega.
+    
     const basePluginContext =
       Array.isArray(selectedPlugins) && selectedPlugins.length > 0
         ? buildSelectedPluginsPromptAddon(selectedPlugins)

@@ -128,12 +128,11 @@
   font-family: var(--font-mono);
 }
 
-.font-urdu {
-  font-family: var(--font-urdu); line-height: 2.1; } textarea[lang="ur"] { font-family: var(--font-urdu); font-size: 17px; line-height: 2.1; text-align: right;
-  line-height: 2;
-}
+.font-urdu{font-family:var(--font-urdu);font-size:1.1em;line-height:2.2;letter-spacing:0
+                              }
+textarea[lang=ur],input[lang=ur]{font-family:var(--font-urdu);font-size:18px;line-height:2.2;text-align:right}
 
-.tabular-nums {
+                               .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
@@ -179,6 +178,7 @@
 }
 
 .voice-bar {
+
   animation: voiceWave 0.9s ease-in-out infinite;
   transform-origin: center;
 }
@@ -457,3 +457,8 @@
 }
 
 
+
+/* Sirf chats font (#58): English Inter, Urdu Noto Nastaliq, code Menlo. Baaki UI nahi. */
+.omni-chat, textarea[aria-label="Ask Omni"], textarea[aria-label="Edit message text"] { font-family: Inter, "Noto Nastaliq Urdu", system-ui, sans-serif; }
+.omni-chat code, .omni-chat pre { font-family: Menlo, ui-monospace, monospace; }
+textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-family: var(--font-urdu); font-size: 18px; line-height: 2.2; text-align: right; }

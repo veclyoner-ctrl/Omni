@@ -2168,18 +2168,8 @@ const { request, env } = context;
         ? liveOkResults.map((r) => r.directReply).join("\n\n")
         : "";
 
-    // Never hallucinate weather/news/wiki/place facts if the live fetch explicitly failed
-    if (
-      (liveBundle.primaryWeatherResult && !liveBundle.primaryWeatherResult.ok) ||
-      (liveOkResults.length === 0 && liveFailedResults.length > 0)
-    ) {
-      const errMsg =
-        liveBundle.primaryWeatherResult && !liveBundle.primaryWeatherResult.ok
-          ? liveBundle.primaryWeatherResult.directReply
-          : liveFailedResults.map((r) => r.directReply).join("\n\n");
-      return errorNdjson(errMsg, request);
-    }
-
+  // Koi sawal error na de (#58): plugin fail = error nahi; AI jawab dega.
+  
     const memoryContext =
       typeof body.memoryContext === "string" && body.memoryContext.trim()
         ? wrapUntrustedContext("user_memory", body.memoryContext, 2400)

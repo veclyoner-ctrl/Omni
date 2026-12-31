@@ -567,7 +567,7 @@ export function MessageList({
     : undefined;
 
   return (
-    <div className="w-full max-w-[780px] mx-auto px-3.5 sm:px-5 pt-4 pb-5 space-y-4">
+    <div className="omni-chat w-full max-w-[780px] mx-auto px-3.5 sm:px-5 pt-4 pb-5 space-y-4">
       {messages.map((msg) => {
         const isUser = msg.role === "user";
         if (isUser) {

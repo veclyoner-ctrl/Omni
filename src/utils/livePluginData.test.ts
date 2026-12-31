@@ -234,3 +234,14 @@ describe("Live no-key built-in plugin data (Weather, News, Wikipedia, Maps)", ()
     assert.ok(bundle.combinedContext.includes("9.4°C"));
   });
 });
+
+describe("Maps/Translate sawal error na de (#58)", () => {
+  it("Wikipedia Maps/Translate ko hijack nahi karta", async () => {
+    assert.equal(extractMapsPlace("Google Maps plugin: Clifton Beach Karachi kahan hai? Address aur Maps link do"), "Clifton Beach Karachi");
+    const translate = await gatherLivePluginData("Translate plugin: 'Mehnat kabhi zaya nahi jati' ko English mein translate karo", ["wikipedia", "google-maps", "translate"], { fetchFn: (async () => { throw new Error("no live fetch for translate"); }) as typeof fetch });
+    assert.deepEqual(translate.results, []);
+    const maps = await gatherLivePluginData("Google Maps plugin: Clifton Beach Karachi kahan hai?", ["wikipedia", "google-maps", "translate"], { fetchFn: (async () => mockJsonResponse([{ display_name: "Clifton Beach, Karachi, Pakistan", lat: "24.8138", lon: "67.0300" }])) as typeof fetch });
+    assert.deepEqual(maps.results.map((r) => r.pluginId), ["google-maps"]);
+    assert.equal(maps.results[0]?.ok, true);
+  });
+});

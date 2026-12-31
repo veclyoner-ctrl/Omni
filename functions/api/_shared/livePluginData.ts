@@ -567,7 +567,7 @@ export function isMapsPluginQuery(text: string): boolean {
 export function extractMapsPlace(prompt: string): string {
   return (prompt || "")
     .replace(
-      /^(?:google\s+maps?|maps?|find|locate|show\s+me|where\s+is|location\s+of|address\s+of|directions?\s+to|route\s+to|coordinates?\s+(?:of|for))\s+/gi,
+      /^(?:google\s+maps?\s+plugin\s*:?|maps?\s+plugin\s*:?|google\s+maps?|maps?|find|locate|show\s+me|where\s+is|location\s+of|address\s+of|directions?\s+to|route\s+to|coordinates?\s+(?:of|for))\s+/gi,
       ""
     )
     .replace(/\s+\b(?:on\s+(?:google\s+)?maps?|kahan\s+hai|please|right\s+now)\b.*$/i, "")
@@ -719,6 +719,7 @@ export async function gatherLivePluginData(
   if (activeBuiltIns.has("hacker-news") && /hacker\s*news|\bhn\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchHackerNews(prompt, deps)); }
   if (activeBuiltIns.has("countries") && extractCountryName(prompt)) { specificTriggered = true; tasks.push(fetchCountryInfo(prompt, deps)); }
   if (activeBuiltIns.has("crypto") && /\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchCryptoPrice(prompt, deps)); }
+  if(isMapsPluginQuery(prompt)||/translate|tarjuma/i.test(prompt))specificTriggered=true;
   if (activeBuiltIns.has("wikipedia") && !specificTriggered && !isNewsQuery(prompt)) {
     tasks.push(fetchWikipediaSummary(prompt, deps));
   }
