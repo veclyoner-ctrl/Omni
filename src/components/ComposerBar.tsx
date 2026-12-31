@@ -387,10 +387,10 @@ export function ComposerBar({
       />
 
       {/* Rounded Ask Omni search bar: plugin chips + plus icon andar */}       <div className="relative rounded-[26px] bg-white dark:bg-[#2F2F2F] border border-zinc-200/80 dark:border-zinc-700/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] dark:shadow-none px-3 pt-2.5 pb-1.5 flex flex-col gap-1 transition-colors focus-within:border-zinc-300 dark:focus-within:border-zinc-600">       {/* Connected OAuth account plugins (strictly gated on signed-in + verified) */}
-      {isLoggedIn && connectedPlugins.length > 0 && onTogglePluginForChat && (
+      {plusOpen && isLoggedIn && connectedPlugins.length > 0 && onTogglePluginForChat && (
         <div
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-          aria-label="Select connected plugins for this message"
+          onMouseDown={(e) => e.stopPropagation()} aria-label="Select connected plugins for this message"
         >
           {connectedPlugins.map((plugin) => {
             const active = selectedPluginIds.includes(plugin.id);
@@ -424,10 +424,10 @@ export function ComposerBar({
       )}
 
       {/* Enabled built-in Omni plugins (available to both guests and signed-in users) */}
-      {builtInPlugins.length > 0 && onTogglePluginForChat && (
+      {plusOpen && builtInPlugins.length > 0 && onTogglePluginForChat && (
         <div
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-          aria-label="Enabled built-in plugins for this message"
+          onMouseDown={(e) => e.stopPropagation()} aria-label="Enabled built-in plugins for this message"
         >
           {builtInPlugins.map((plugin) => {
             const active = selectedPluginIds.includes(plugin.id);
