@@ -29,7 +29,7 @@ export function deduplicateChats(chats: readonly ChatThread[], clearStaleStatus 
       byId.set(id, normalized);
       continue;
     }
-    const normTs = normalized.updatedAt || 0;
+    const mergedMessages = [...existing.messages]; for (const m of normalized.messages) { const i = mergedMessages.findIndex((x) => x.id === m.id); if (i < 0) mergedMessages.push(m); else { const prev = mergedMessages[i]; const image = m.image || prev.image; mergedMessages[i] = { ...prev, ...m, image, content: m.content && m.content.trim() ? m.content : prev.content, statusText: image ? undefined : m.statusText }; } } mergedMessages.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)); const normTs = normalized.updatedAt || 0;
     const existTs = existing.updatedAt || 0;
     if (
       normTs > existTs ||
@@ -38,6 +38,7 @@ export function deduplicateChats(chats: readonly ChatThread[], clearStaleStatus 
       byId.set(id, {
         ...existing,
         ...normalized,
+        messages: mergedMessages,
         createdAt: Math.min(existing.createdAt || normTs, normalized.createdAt || normTs),
       });
     } else if (
@@ -47,9 +48,11 @@ export function deduplicateChats(chats: readonly ChatThread[], clearStaleStatus 
       // Same save window, keep richer message history
       byId.set(id, {
         ...existing,
-        messages: normalized.messages,
+        messages: mergedMessages,
         updatedAt: Math.max(existTs, normTs),
       });
+    } else {
+      byId.set(id, { ...existing, messages: mergedMessages });
     }
   }
   return Array.from(byId.values())
