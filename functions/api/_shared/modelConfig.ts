@@ -1,10 +1,8 @@
-// Single source of truth for Omni model IDs (aligned 2026-12-30).
+// Single source of truth for Omni model IDs (aligned 2026-12-31).
 // Chat, health, server and image code import from here instead of
-// hard-coding model strings. Values preserve the live fallback chains
-// that were previously duplicated across those files, so aligning the
-// imports does not change model behaviour. Env overrides at call sites
-// still win over these defaults.
-export const MODEL_CONFIG_VERSION = '2026-12-30';
+// hard-coding model strings. Env overrides at call sites still win
+// over these defaults.
+export const MODEL_CONFIG_VERSION = '2026-12-31';
 
 export const CHAT_MODELS = [
   'gemini-flash-lite-latest',
@@ -20,14 +18,18 @@ export const IMAGE_MODELS = [
   'gemini-3-pro-image',
 ] as const;
 
-// Free image fallback order: Pollinations models are tried in this order
-// before the Workers AI image model.
-export const FREE_IMAGE_MODELS = ['flux', 'turbo', 'sana'] as const;
+// Free realistic image order (2026-12-31): Cloudflare Workers AI
+// FLUX.2 Klein 4B first (latest free-tier realistic model with an
+// Apache-2.0 licence, inside the 10,000 free Neurons/day pool), then
+// FLUX.1 Schnell for volume, then Pollinations Sana last. Pollinations
+// free/anonymous now serves Sana only (flux/turbo requests silently
+// return Sana), so those names are no longer listed as free models.
+// FREE_IMAGE_MODELS is the Pollinations model list only.
+export const FREE_IMAGE_MODELS = ['sana'] as const;
 export const FREE_IMAGE_PROVIDER_ORDER = [
-  'pollinations:flux',
-  'pollinations:turbo',
+  'workers-ai:@cf/black-forest-labs/flux-2-klein-4b',
+  'workers-ai:@cf/black-forest-labs/flux-1-schnell',
   'pollinations:sana',
-  'workers-ai',
 ] as const;
 
 export const TTS_MODELS = [
