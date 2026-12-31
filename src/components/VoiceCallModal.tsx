@@ -567,7 +567,7 @@ export function VoiceCallModal({
               startListening();
             }
           }}
-          aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+          disabled={Boolean(micHint && /blocked|unavailable|Could not access/i.test(micHint))} aria-label={micHint && /blocked|unavailable|Could not access/i.test(micHint) ? "Microphone blocked" : muted ? "Unmute microphone" : "Mute microphone"}
           className={`w-14 h-14 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
             muted
               ? "order-2 bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200"
