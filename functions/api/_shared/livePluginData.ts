@@ -567,7 +567,7 @@ export function isMapsPluginQuery(text: string): boolean {
 export function extractMapsPlace(prompt: string): string {
   return (prompt || "")
     .replace(
-      /^(?:google\s+maps?|maps?|find|locate|show\s+me|where\s+is|location\s+of|address\s+of|directions?\s+to|route\s+to|coordinates?\s+(?:of|for))\s+/gi,
+      /^(?:google\s+maps?\s+plugin\s*:?|maps?\s+plugin\s*:?|google\s+maps?|maps?|find|locate|show\s+me|where\s+is|location\s+of|address\s+of|directions?\s+to|route\s+to|coordinates?\s+(?:of|for))\s+/gi,
       ""
     )
     .replace(/\s+\b(?:on\s+(?:google\s+)?maps?|kahan\s+hai|please|right\s+now)\b.*$/i, "")
