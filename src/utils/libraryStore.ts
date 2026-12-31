@@ -11,7 +11,7 @@ const MAX_LOCAL_LIBRARY = 100;
  * Deduplicate chat threads by `id`, keeping the copy with the newest `updatedAt`
  * (or the longer message list if timestamps match), sorted newest first.
  */
-export function deduplicateChats(chats: readonly ChatThread[]): ChatThread[] {
+export function deduplicateChats(chats: readonly ChatThread[], clearStaleStatus = false): ChatThread[] {
   const byId = new Map<string, ChatThread>();
   for (const chat of chats) {
     if (!chat || typeof chat.id !== "string" || !chat.id.trim()) continue;
@@ -20,7 +20,7 @@ export function deduplicateChats(chats: readonly ChatThread[]): ChatThread[] {
       ...chat,
       id,
       title: typeof chat.title === "string" && chat.title.trim() ? chat.title : "New chat",
-      messages: Array.isArray(chat.messages) ? chat.messages : [],
+      messages: Array.isArray(chat.messages) ? chat.messages.map((m) => m && m.statusText && !m.image && (clearStaleStatus || (Number.isFinite(m.timestamp) && Date.now() - m.timestamp > 180_000)) ? { ...m, statusText: undefined, isRetryingImage: false, content: m.content && m.content.trim() && m.content.trim() !== m.statusText.trim() ? m.content : "Image banana ruk gaya tha. Dobara try karein." } : m) : [],
       createdAt: Number.isFinite(chat.createdAt) ? chat.createdAt : 0,
       updatedAt: Number.isFinite(chat.updatedAt) ? chat.updatedAt : chat.createdAt || 0,
     };
@@ -64,7 +64,7 @@ export function mergeChats(
   local: readonly ChatThread[],
   remote: readonly ChatThread[]
 ): ChatThread[] {
-  return deduplicateChats([...remote, ...local]);
+  return deduplicateChats([...remote, ...local], true);
 }
 
 function getLibraryItemDedupKey(item: LibraryItem): string {

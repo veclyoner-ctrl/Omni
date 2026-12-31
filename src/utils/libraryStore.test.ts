@@ -30,7 +30,7 @@ function makeChat(id: string, title: string, updatedAt: number, msgCount = 1): C
   };
 }
 
-describe("Library store & Recents deduplication", () => {
+describe("Library store & Recents deduplication", () => { it("clears stale creating status on load but keeps live status", () => { const chat = makeChat("c9", "Poster", Date.now(), 1); chat.messages[0] = { ...chat.messages[0], role: "assistant", content: "", statusText: "Creating your image..." }; assert.equal(deduplicateChats([chat])[0].messages[0].statusText, "Creating your image..."); const loaded = deduplicateChats([chat], true)[0].messages[0]; assert.equal(loaded.statusText, undefined); assert.match(loaded.content, /ruk gaya/); });
   it("deduplicates chats by id, keeps newest/richest copy, and sorts newest first", () => {
     const older = makeChat("c1", "Old title", 1000, 1);
     const newer = makeChat("c1", "Updated title", 2000, 2);

@@ -110,14 +110,7 @@ export default function JazzCashPayment() {
 
   return (
     <div className="mt-4">
-      <div className="text-center">
-        <p className="text-sm opacity-60">Omni</p>
-        <h3 className="mt-1 text-3xl font-bold">Plans</h3>
-        <p className="mt-2 text-sm leading-6 opacity-70">
-          Apne liye sahi plan chunein. Paid plan par seedha JazzCash payment khulta hai.
-        </p>
-      </div>
-
+      
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <article className="rounded-2xl border border-white/10 p-5">
           <h4 className="text-xl font-bold">Free</h4>

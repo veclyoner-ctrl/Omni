@@ -107,7 +107,7 @@ const URDU_MONTHS: Record<string, string> = {
   September: "ستمبر", October: "اکتوبر", November: "نومبر", December: "دسمبر",
 };
 
-export function getCurrentDateTimeReply(text: string, ctx: CurrentDateTimeContext): string {
+export function getCurrentDateTimeReply(text: string, ctx: CurrentDateTimeContext): string { const asksDate = /\b(date|tareekh|tarikh|din|day)\b/i.test(text) || /تاریخ|دن|दिनांक|तारीख|दिन/.test(text); const asksTime = /\b(waqt|time|samay|baje)\b/i.test(text) || /وقت|بجے|समय|बजे/.test(text); if (asksDate !== asksTime) { const urdu = /[\u0600-\u06FF]/.test(text); const roman = /\b(aaj|abhi|waqt|tareekh|tarikh|din|konsa|batao)\b/i.test(text); if (asksDate) { if (urdu) { const urduDate = ctx.dateLabel.replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/, (m) => URDU_MONTHS[m] || m); return `📅 ${URDU_WEEKDAYS[ctx.weekday] || ctx.weekday}، ${urduDate} ہے۔`; } return roman ? `Aaj ${ctx.weekday}, ${ctx.dateLabel} hai.` : `Today is ${ctx.weekday}, ${ctx.dateLabel}.`; } if (urdu) return `🕐 ابھی وقت ${ctx.timeLabel} ہے (${ctx.timeZone})۔`; return roman ? `Abhi waqt ${ctx.timeLabel} hai (${ctx.timeZone}).` : `The current time is ${ctx.timeLabel} (${ctx.timeZone}).`; }
   if (/[\u0600-\u06FF]/.test(text)) {
     const urduDate = ctx.dateLabel.replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/, (m) => URDU_MONTHS[m] || m);
     return `آج ${URDU_WEEKDAYS[ctx.weekday] || ctx.weekday}، ${urduDate} ہے۔\nابھی وقت ${ctx.timeLabel} ہے (${ctx.timeZone})۔`;

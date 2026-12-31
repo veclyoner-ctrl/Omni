@@ -12,7 +12,7 @@ test("real date/time in user timezone, no access excuse", () => {
   assert.equal(ctx.timeLabel, "8:31 PM");
   for (const q of ["abhi waqt kya hai", "aaj date aur din kya hai", "aaj din konsa hai", "what time is it", "آج تاریخ اور دن کیا ہے؟", "ابھی وقت کیا ہے؟"]) assert.equal(isCurrentDateTimeQuery(q), true, q);
   const roman = getCurrentDateTimeReply("abhi waqt kya hai", ctx);
-  assert.match(roman, /Thursday, December 31, 2026/);
+  assert.doesNotMatch(roman, /December 31, 2026/); const dateOnly = getCurrentDateTimeReply("Aaj ki date kya hai? Sirf date batao.", ctx); assert.match(dateOnly, /Thursday, December 31, 2026/); assert.doesNotMatch(dateOnly, /8:31 PM|waqt/i); const both = getCurrentDateTimeReply("aaj date aur waqt kya hai", ctx); assert.match(both, /December 31, 2026/); assert.match(both, /8:31 PM/);
   assert.match(roman, /8:31 PM/);
   assert.doesNotMatch(roman, /access|live clock|phone|computer/i);
   assert.match(getCurrentDateTimeReply("آج تاریخ کیا ہے؟", ctx), /جمعرات/);
