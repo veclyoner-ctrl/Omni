@@ -13,10 +13,10 @@ const mockFetch=(async(url:string)=>{
  return new Response("no",{status:404});
 }) as typeof fetch;
 describe("free real plugins",()=>{
- it("registers six zero-key built-ins and hides coming-soon from store",()=>{
-  for(const id of ["currency","dictionary","books","hacker-news","countries","crypto"]) assert.ok(BUILTIN_PLUGIN_IDS.includes(id),id);
+ it("registers nine free built-ins and hides coming-soon from store",()=>{
+  for(const id of ["currency","dictionary","books","hacker-news","countries","crypto","tasveer-text","poster-text","roman-urdu"]) assert.ok(BUILTIN_PLUGIN_IDS.includes(id),id);
   const records=buildDefaultPluginRecords();
-  assert.equal(isPluginAvailableInStore("currency",records),true);
+  assert.equal(isPluginAvailableInStore("currency",records),true); assert.equal(isPluginAvailableInStore("tasveer-text",records),true); assert.equal(isPluginAvailableInStore("poster-text",records),true); assert.equal(isPluginAvailableInStore("roman-urdu",records),true);
   assert.equal(isPluginAvailableInStore("gmail",records),false);
   assert.equal(isPluginAvailableInStore("github",{github:{id:"github",available:true,status:"disconnected"}}),true);
   assert.ok(!PLUGIN_OAUTH_PROVIDERS.github.scopes.includes("repo"));
