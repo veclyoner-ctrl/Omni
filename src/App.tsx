@@ -3575,7 +3575,7 @@ export default function App() {
 
           {/* Right side: Top blue Install (logged-in & not installed) + Mobile new-chat + Three-dot menu */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {shouldShowTopInstallButton({
+            {false && shouldShowTopInstallButton({ /* duplicate: Install sidebar + Settings mein hai */
               isInstalled,
               isLoggedIn: Boolean(user),
             }) && (
