@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *));.omni-prose p { white-space: pre-line; }
 
 @layer base {
   :root,
