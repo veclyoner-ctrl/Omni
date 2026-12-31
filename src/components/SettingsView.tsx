@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react"; import JazzCashPayment from "./JazzCashPayment";
+import {ConnectorPanel} from "./ConnectorPanel";
 import {
   SlidersHorizontal,
   Palette,
@@ -951,9 +952,7 @@ export function SettingsView({
                                   Reconnect
                                 </button>
                               ) : (
-                                <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                                  Coming soon
-                                </span>
+                                <ConnectorPanel connectorId={c.id} name={c.name} userEmail={user?.email} onOpenPlugins={onOpenPlugins} onOpenAuth={onOpenAuth} />
                               )}
                             </div>
                           </div>

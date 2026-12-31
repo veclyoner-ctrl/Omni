@@ -298,7 +298,7 @@ describe("Omni Plugins — built-in working plugins + honest OAuth coming-soon",
 
     const settingsSrc = readFileSync("src/components/SettingsView.tsx", "utf8");
     assert.ok(settingsSrc.includes("CONNECTOR_TO_PLUGIN_ID"));
-    assert.ok(settingsSrc.includes("Coming soon"));
+    assert.ok(settingsSrc.includes("ConnectorPanel")); assert.ok(!settingsSrc.includes("Coming soon"));
     assert.ok(!settingsSrc.includes("onTogglePlugin(c.id)"));
   });
 });
