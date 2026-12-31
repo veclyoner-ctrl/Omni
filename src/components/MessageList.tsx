@@ -1169,7 +1169,7 @@ export function MessageList({
                     {msg.model && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span title={msg.modelUsed ? `Backend: ${msg.modelUsed}` : undefined}>
+                        <span>
                           {(OMNI_MODELS.find((o) => o.id === msg.model) ?? { name: msg.model }).name}
                         </span>
                       </>
