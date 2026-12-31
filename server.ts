@@ -842,7 +842,7 @@ export function isBasicDateQuery(text: string): boolean { return isCurrentDateTi
   return /\b(aaj\s*kya\s*(tarikh|tareekh|din)|what\s*is\s*today('s)?\s*(date|day)|today('s)?\s*date)\b/i.test(n);
 }
 
-} */ export function getBasicDateReply(text: string, ctx: CurrentDateTimeContext = resolveCurrentDateTime()): string { return getCurrentDateTimeReply(text, ctx); /*
+*/ } export function getBasicDateReply(text: string, ctx: CurrentDateTimeContext = resolveCurrentDateTime()): string { return getCurrentDateTimeReply(text, ctx); /*
   const now = new Date();
   const options: Intl.DateTimeFormatOptions = {
     weekday: "long",
@@ -860,7 +860,7 @@ export function isBasicDateQuery(text: string): boolean { return isCurrentDateTi
   return `Today is ${dateStr}.`;
 }
 
-} */ function isMakerQuestion(text: string): boolean {
+*/ } function isMakerQuestion(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
 
