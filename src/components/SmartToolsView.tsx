@@ -26,7 +26,7 @@ import {
   calculateLossRecovery,
   formatPercentNumber,
   type RecoveryMode,
-} from "../utils/sequentialPercent";
+} from "../utils/sequentialPercent"; import { buildWaLink, isValidWaPhone } from "../utils/whatsapp";
 
 const CATEGORY_ICONS: Record<string, React.ElementType> = { "Writing": PenLine, "Education & Study": GraduationCap, "Business": Briefcase, "Coding": Code, "Planning & Strategy": HeartPulse, "Math & Calculators": Calculator, "Documents & Files": Scale, "Research": Search, "Social Media": MessageCircle, "Image Generation": ImageIcon, "Data & Analytics": Database, "Automation & Workflows": ShieldCheck, "Productivity": CalendarCheck, "Translation & Languages": Languages, "Marketing": Megaphone, "Image Editing": ShoppingBag, "Audio & Voice": Volume2, "Video Creation & Editing": Film, "Design & Branding": Palette }; const CATEGORY_TONES: Record<string, string> = { "Writing": "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300", "Education & Study": "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300", "Business": "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300", "Coding": "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300", "Planning & Strategy": "bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300", "Math & Calculators": "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300", "Documents & Files": "bg-slate-200 text-slate-600 dark:bg-slate-500/20 dark:text-slate-300", "Research": "bg-teal-100 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300", "Social Media": "bg-pink-100 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300", "Image Generation": "bg-fuchsia-100 text-fuchsia-600 dark:bg-fuchsia-500/15 dark:text-fuchsia-300", "Data & Analytics": "bg-cyan-100 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300", "Automation & Workflows": "bg-green-100 text-green-600 dark:bg-green-500/15 dark:text-green-300", "Productivity": "bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300", "Translation & Languages": "bg-lime-100 text-lime-700 dark:bg-lime-500/15 dark:text-lime-300", "Marketing": "bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-300", "Image Editing": "bg-blue-100 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300", "Audio & Voice": "bg-yellow-100 text-yellow-700 dark:bg-yellow-500/15 dark:text-yellow-300", "Video Creation & Editing": "bg-purple-100 text-purple-600 dark:bg-purple-500/15 dark:text-purple-300", "Design & Branding": "bg-fuchsia-100 text-fuchsia-600 dark:bg-fuchsia-500/15 dark:text-fuchsia-300" };  interface SmartToolsViewProps {
   onAskOmni: (prompt: string) => void;
@@ -150,7 +150,7 @@ export function SmartToolsView({
       setActive("video");
       return;
     }
-    if (onSelectBrainTool) {
+    if ((tool.executionMode === "image_create" || tool.executionMode === "image_edit") && onOpenImages) { onOpenImages(); return; } if (onSelectBrainTool) {
       onSelectBrainTool(tool);
       return;
     }
@@ -220,8 +220,8 @@ export function SmartToolsView({
   const tolaNum = parseFloat(tolaVal) || 0;
   const marlaNum = parseFloat(marlaVal) || 0;
 
-  const waDigits = waPhone.replace(/[^\d]/g, ""); const cleanWaPhone = waDigits.startsWith("0092") ? waDigits.slice(2) : waDigits.startsWith("0") ? `92${waDigits.slice(1)}` : waDigits;
-  const waUrl = `https://wa.me/${cleanWaPhone}?text=${encodeURIComponent(waText)}`;
+  
+  const waValid = isValidWaPhone(waPhone); const waUrl = buildWaLink(waPhone, waText);
 
   const aiShortcuts = [
     {
@@ -741,19 +741,19 @@ export function SmartToolsView({
               <textarea rows={3} className={inputClass} value={waText} onChange={(e) => setWaText(e.target.value)} />
             </div>
             <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-xs font-mono break-all text-zinc-700 dark:text-zinc-300">
-              {waUrl}
+              {waValid ? waUrl : "Enter a valid phone number (e.g. 0300 1234567 or +92 300 1234567) to generate a WhatsApp link."}
             </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => copyText(waUrl)}
+                disabled={!waValid} onClick={() => copyText(waUrl)}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 cursor-pointer"
               >
                 {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 <span>{copied ? "Copied" : "Copy link"}</span>
               </button>
               <a
-                href={waUrl}
+                href={waValid ? waUrl : "#"} aria-disabled={!waValid} onClick={(e) => { if (!waValid) e.preventDefault(); }}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700"
