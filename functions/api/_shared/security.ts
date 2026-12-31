@@ -1,4 +1,4 @@
-import { isBuiltInPlugin, getPluginById } from "../../../src/utils/plugins.ts";
+import { isBuiltInPlugin, isAccountPlugin, getPluginById } from "../../../src/utils/plugins.ts";
 import type { OmniModelId } from "../../../src/types.ts";
 
 /**
@@ -80,7 +80,7 @@ export function sanitizeSelectedPluginsForUser(
       out.push(id);
       continue;
     }
-    if (options.isSignedIn && oauthSet.has(id)) {
+    if (options.isSignedIn && (oauthSet.has(id) || isAccountPlugin(id))) {
       seen.add(id);
       out.push(id);
     }
