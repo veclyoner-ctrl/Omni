@@ -335,7 +335,7 @@ export function buildEnrichedImagePrompt(
     : "natural cinematic lighting, studio highlights";
 
   const qualityBlock = suppress3dStyle
-    ? `Crisp clean photorealistic DSLR photo quality, realistic materials and textures, studio lighting, premium advertising quality, ${lightingClause}, sharp focus, authentic textures, rich color grading.`
+    ? `Crisp clean photorealistic DSLR photo quality, soft shadows, depth of field, sharp focus, realistic materials and textures, studio lighting, premium advertising quality, ${lightingClause}, sharp focus, authentic textures, rich color grading.`
     : `Photorealistic, ultra-detailed DSLR photo quality, ${DEFAULT_3D_QUALITY_CLAUSE}, ${lightingClause}, rich color grading.`;
 
   return (
