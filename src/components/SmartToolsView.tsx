@@ -275,7 +275,7 @@ export function SmartToolsView({
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 overflow-x-auto pb-3 mb-5 border-b border-zinc-200 dark:border-zinc-800 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex flex-wrap gap-1 pb-3 mb-5 border-b border-zinc-200 dark:border-zinc-800 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {tabs.map((t) => (
             <button
               key={t.id}
