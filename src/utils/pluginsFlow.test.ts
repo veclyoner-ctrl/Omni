@@ -65,7 +65,7 @@ describe("Omni Plugins — built-in working plugins + honest OAuth coming-soon",
   it("splits plugins cleanly into 5 working built-in plugins and honest coming-soon OAuth plugins", async () => {
     assert.deepEqual(
       [...BUILTIN_PLUGIN_IDS].sort(),
-      ["google-maps", "news", "translate", "weather", "wikipedia"]
+      ["books", "countries", "crypto", "currency", "dictionary", "google-maps", "hacker-news", "news", "translate", "weather", "wikipedia"]
     );
 
     const defaults = buildDefaultPluginRecords();
@@ -281,13 +281,13 @@ describe("Omni Plugins — built-in working plugins + honest OAuth coming-soon",
     assert.deepEqual(noMatch, []);
   });
 
-  it("orders Connected -> Works now -> Coming soon cleanly and syncs ComposerBar chips", () => {
+  it("orders Connected -> Works now -> Account integrations cleanly and syncs ComposerBar chips", () => {
     const pluginsViewSrc = readFileSync("src/components/PluginsView.tsx", "utf8");
     const connectedIdx = pluginsViewSrc.indexOf("connected-plugins-heading");
     const worksNowIdx = pluginsViewSrc.indexOf("works-now-plugins-heading");
     const comingSoonIdx = pluginsViewSrc.indexOf("account-integrations-heading");
     assert.ok(connectedIdx > 0 && worksNowIdx > connectedIdx && comingSoonIdx > worksNowIdx);
-    assert.ok(pluginsViewSrc.includes("Coming soon"));
+    assert.ok(!pluginsViewSrc.includes("Coming soon")); assert.ok(pluginsViewSrc.includes("visibleCatalog"));
     assert.ok(pluginsViewSrc.includes("Clear search &amp; filters"));
     assert.ok(!pluginsViewSrc.includes("confirmPluginConnected"));
     assert.ok(!pluginsViewSrc.includes("togglePluginEnabled"));
