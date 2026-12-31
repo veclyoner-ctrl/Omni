@@ -89,7 +89,7 @@ const REQUIRED_PLUGIN_IDS = [
   "wikipedia",
   "weather",
   "news",
-  "translate", "currency", "dictionary", "books", "hacker-news", "countries", "crypto",
+  "translate", "currency", "dictionary", "books", "hacker-news", "countries", "crypto", "tasveer-text", "poster-text", "roman-urdu",
 ];
 
 function createMemoryStorage(): StorageLike {
