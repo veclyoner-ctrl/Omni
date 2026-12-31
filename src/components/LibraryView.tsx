@@ -265,7 +265,7 @@ export function LibraryView({
                       src={item.dataUrl}
                       alt={item.title}
                       referrerPolicy="no-referrer"
-                      className="w-full aspect-square object-cover hover:opacity-95 transition-opacity"
+                      className="w-full aspect-[4/5] object-contain hover:opacity-95 transition-opacity"
                     />
                   </button>
                 )}
@@ -314,7 +314,7 @@ export function LibraryView({
                     </div>
                     {item.content && (
                       <p className="text-xs text-zinc-600 dark:text-zinc-400 line-clamp-3 leading-relaxed">
-                        {item.content}
+                        {item.content.replace(/[*_`#]/g, "")}
                       </p>
                     )}
                   </div>
