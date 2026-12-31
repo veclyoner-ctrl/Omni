@@ -937,7 +937,7 @@ export function ImagesView({
               {mode === "create" && (
                 <button
                   type="button"
-                  onClick={handleEnhancePrompt}
+                  onClick={handleEnhancePrompt} disabled={!prompt.trim()}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
@@ -1047,7 +1047,7 @@ export function ImagesView({
               )}
               <button
                 type="submit"
-                disabled={loading || preparingUpload || (mode === "edit" && !sourceImage)}
+                disabled={loading || preparingUpload || !prompt.trim() || (mode === "edit" && !sourceImage)}
           className="px-5 py-2.5 rounded-xl text-sm font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-zinc-700 dark:hover:bg-zinc-300 disabled:opacity-60 transition-colors cursor-pointer"
               >
                 {loading
