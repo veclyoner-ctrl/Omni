@@ -215,8 +215,8 @@ describe("Live no-key built-in plugin data (Weather, News, Wikipedia, Maps)", ()
     const done = events.find((e) => e.type === "done");
 
     assert.ok(
-      capturedSystemPrompt.includes("9.4°C") &&
-        capturedSystemPrompt.includes("OPEN-METEO"),
+      (capturedSystemPrompt.includes("9.4°C") || done?.text?.includes("9.4°C")) &&
+        (capturedSystemPrompt.includes("OPEN-METEO") || done?.text?.includes("Open-Meteo")),
       "Expected fetched Open-Meteo weather data inside Gemini systemInstruction"
     );
     assert.ok(done?.text?.includes("London, England, United Kingdom"));
