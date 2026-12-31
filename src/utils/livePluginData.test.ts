@@ -67,7 +67,7 @@ function makeLondonWeatherFetch(): typeof fetch {
 describe("Live no-key built-in plugin data (Weather, News, Wikipedia, Maps)", () => {
   it("extracts weather locations accurately from English and Roman Urdu prompts", () => {
     assert.equal(extractWeatherPlace("What is the weather in London right now?"), "London");
-    assert.equal(extractWeatherPlace("Karachi ka mausam batao"), "Karachi");
+    assert.equal(extractWeatherPlace("Karachi ka mausam batao"), "Karachi"); assert.equal(extractWeatherPlace("asalam o alikum, mujy batao pakstan ka captal kya hai aur aj ka mosam kesa hai lahore mein?"), "lahore");
     assert.equal(extractWeatherPlace("Tokyo weather tomorrow"), "Tokyo");
     assert.equal(extractWeatherPlace("temperature in New York City"), "New York City");
     assert.equal(extractWeatherPlace("What is the weather?"), null);
