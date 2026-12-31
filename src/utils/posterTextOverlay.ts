@@ -702,7 +702,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     if (labelled) pushOrdered(labelled[1]);
   }
 
-  if (isPizzaPress && fields.brand && fields.headline && fields.brand.toLowerCase() === fields.headline.toLowerCase()) {
+  const inlineText = raw.match(/\btext\s*:\s*([^,;]+?)(?=,\s*(?:size|ratio|background|colors?|style)\b|[,;]|$)/i); if (inlineText?.[1]) pushOrdered(inlineText[1]); if (isPizzaPress && fields.brand && fields.headline && fields.brand.toLowerCase() === fields.headline.toLowerCase()) {
     fields.headline = undefined;
   }
 
