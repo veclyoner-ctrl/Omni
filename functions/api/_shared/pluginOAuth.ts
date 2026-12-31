@@ -1,7 +1,7 @@
 import {
   PLUGIN_OAUTH_PROVIDERS,
   PLUGIN_REGISTRY,
-  isBuiltInPlugin,
+  isBuiltInPlugin, isAccountPlugin, ACCOUNT_PLUGIN_IDS,
   type PluginRuntimeRecord,
 } from "../../../src/utils/plugins.ts";
 import { readOmniWorkspaceState, writeOmniWorkspacePart } from "./workspace.ts";
@@ -56,7 +56,7 @@ export function normalizeStoredConnections(
   const src = raw as Record<string, unknown>;
   const out: Record<string, StoredPluginConnection> = {};
   for (const [pluginId, value] of Object.entries(src)) {
-    if (!PLUGIN_OAUTH_PROVIDERS[pluginId]) continue;
+    if (!PLUGIN_OAUTH_PROVIDERS[pluginId] && !isAccountPlugin(pluginId)) continue;
     if (!value || typeof value !== "object" || Array.isArray(value)) continue;
     const rec = value as Partial<StoredPluginConnection>;
     if (rec.status !== "connected" && rec.status !== "expired") continue;
@@ -70,7 +70,7 @@ export function normalizeStoredConnections(
     const effectiveStatus: "connected" | "expired" =
       expiresAt && expiresAt <= Date.now() ? "expired" : rec.status;
     out[pluginId] = {
-      provider: PLUGIN_OAUTH_PROVIDERS[pluginId].provider,
+      provider: PLUGIN_OAUTH_PROVIDERS[pluginId]?.provider ?? pluginId,
       status: effectiveStatus,
       ...(typeof rec.accountLabel === "string" && rec.accountLabel.trim()
         ? { accountLabel: rec.accountLabel.trim().slice(0, 120) }
@@ -103,7 +103,7 @@ export function buildPluginStatusResponse(
     }
 
     const spec = PLUGIN_OAUTH_PROVIDERS[plugin.id];
-    const isAvailable = configured.has(plugin.id);
+    const isAvailable = configured.has(plugin.id) || isAccountPlugin(plugin.id);
 
     if (!isAvailable) {
       plugins.push({
@@ -123,7 +123,7 @@ export function buildPluginStatusResponse(
         id: plugin.id,
         available: true,
         status: "connected",
-        provider: spec.provider,
+        provider: spec?.provider ?? plugin.id,
         ...(stored.accountLabel ? { accountLabel: stored.accountLabel } : {}),
         connectedAt: stored.connectedAt,
         ...(stored.expiresAt ? { expiresAt: stored.expiresAt } : {}),
@@ -133,7 +133,7 @@ export function buildPluginStatusResponse(
         id: plugin.id,
         available: true,
         status: "expired",
-        provider: spec.provider,
+        provider: spec?.provider ?? plugin.id,
         ...(stored.accountLabel ? { accountLabel: stored.accountLabel } : {}),
         connectedAt: stored.connectedAt,
         ...(stored.expiresAt ? { expiresAt: stored.expiresAt } : {}),
@@ -144,7 +144,7 @@ export function buildPluginStatusResponse(
         id: plugin.id,
         available: true,
         status: "disconnected",
-        provider: spec.provider,
+        provider: spec?.provider ?? plugin.id,
       });
     }
   }
