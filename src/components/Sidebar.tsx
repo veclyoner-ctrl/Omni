@@ -107,7 +107,7 @@ export function Sidebar({
       icon: navIconMap[item.id] ?? null,
     }));
 
-  const uniqueChats = React.useMemo(() => { const seen = new Set<string>(); return deduplicateChats(chats).filter((c) => { const k = (c.title || "").trim().toLowerCase(); if (!k || c.id === activeChatId) return true; if (seen.has(k)) return false; seen.add(k); return true; }); }, [chats, activeChatId]);
+  const uniqueChats = React.useMemo(() => { const allChats = deduplicateChats(chats); const seen = new Set<string>(allChats.filter((c) => c.id === activeChatId).map((c) => (c.title || "").trim().toLowerCase()).filter(Boolean)); return allChats.filter((c) => { const k = (c.title || "").trim().toLowerCase(); if (!k || c.id === activeChatId) return true; if (seen.has(k)) return false; seen.add(k); return true; }); }, [chats, activeChatId]);
   const visibleChats = activeProjectId
     ? uniqueChats.filter((c) => c.projectId === activeProjectId)
     : uniqueChats;
@@ -158,10 +158,10 @@ export function Sidebar({
               onNewChat();
               onCloseMobile();
             }}
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[14px] font-medium transition-colors cursor-pointer ${
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[14px] font-medium cursor-pointer ${
               activeView === "chat" && !activeChatId
                 ? "bg-zinc-200/70 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
-                : "text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60"
+                : "text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/30 dark:hover:bg-zinc-800/30"
             }`}
           >
             <SquarePen className="w-[18px] h-[18px] shrink-0" />
@@ -172,16 +172,16 @@ export function Sidebar({
             const active = activeView === item.id;
             return (
               <button
-                key={item.id}
+                key={item.id} aria-current={active ? "page" : undefined}
                 type="button"
                 onClick={() => {
                   onNavigate(item.id); (document.activeElement as HTMLElement | null)?.blur();
                   onCloseMobile();
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[14px] font-medium transition-colors cursor-pointer ${
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[14px] font-medium cursor-pointer ${
                   active
                     ? "bg-zinc-200/70 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
-                    : "text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60"
+                    : "text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/30 dark:hover:bg-zinc-800/30"
                 }`}
               >
                 <span className="shrink-0">{item.icon}</span>
@@ -233,7 +233,7 @@ export function Sidebar({
                     className={`group flex items-center justify-between px-3 py-1.5 rounded-lg text-sm transition-colors ${
                       selected
                         ? "bg-zinc-200/70 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium"
-                        : "text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60"
+                        : "text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/30 dark:hover:bg-zinc-800/30"
                     }`}
                   >
                     <button
@@ -285,7 +285,7 @@ export function Sidebar({
                     className={`group flex items-center justify-between px-3 py-1.5 rounded-lg text-[13.5px] transition-colors ${
                       selected
                         ? "bg-zinc-200/70 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium"
-                        : "text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60"
+                        : "text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/30 dark:hover:bg-zinc-800/30"
                     }`}
                   >
                     <button
@@ -338,7 +338,7 @@ export function Sidebar({
               onCloseMobile();
             }}
             aria-label="Open Settings"
-            className="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors text-left cursor-pointer"
+            aria-current={activeView === "settings" ? "page" : undefined} className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-left cursor-pointer ${activeView === "settings" ? "bg-zinc-200/70 dark:bg-zinc-800" : "hover:bg-zinc-200/30 dark:hover:bg-zinc-800/30"}`}
           >
             {safeAvatarUrl ? (
               <img

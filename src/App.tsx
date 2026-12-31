@@ -298,7 +298,7 @@ export default function App() {
     return merged;
   });
   const [chats, setChats] = useState<ChatThread[]>(() =>
-    deduplicateChats(loadJson<ChatThread[]>(STORAGE_KEYS.chats, []))
+    deduplicateChats(loadJson<ChatThread[]>(STORAGE_KEYS.chats, []), true)
   );
   const [projects, setProjects] = useState<ProjectItem[]>(() =>
     loadJson<ProjectItem[]>(STORAGE_KEYS.projects, [])
@@ -968,7 +968,7 @@ export default function App() {
           persistSession(data.profile, token, sessionExpiresAt);
         }
         if (Array.isArray(data.chats)) {
-          const remoteChats = deduplicateChats(data.chats as ChatThread[]);
+          const remoteChats = deduplicateChats(data.chats as ChatThread[], true);
           setChats((prev) => {
             const merged = mergeChats(prev, remoteChats);
             saveJson(STORAGE_KEYS.chats, merged);
@@ -1176,7 +1176,7 @@ export default function App() {
     }
 
     if (Array.isArray(data.chats)) {
-      const remoteChats = deduplicateChats(data.chats as ChatThread[]);
+      const remoteChats = deduplicateChats(data.chats as ChatThread[], true);
       setChats((prev) => {
         const merged = mergeChats(prev, remoteChats);
         saveJson(STORAGE_KEYS.chats, merged);

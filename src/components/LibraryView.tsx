@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Download,
   Trash2,
@@ -45,7 +45,7 @@ export function LibraryView({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [previewImage, setPreviewImage] = useState<LibraryItem | null>(null);
+  const [previewImage, setPreviewImage] = useState<LibraryItem | null>(null); useEffect(() => { if (!previewImage) return; const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPreviewImage(null); }; window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [previewImage]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
 
