@@ -390,7 +390,7 @@ export function ComposerBar({
       {plusOpen && isLoggedIn && connectedPlugins.length > 0 && onTogglePluginForChat && (
         <div
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-          onMouseDown={(e) => e.stopPropagation()} aria-label="Select connected plugins for this message"
+          style={{ position: "relative", zIndex: 60 }} onMouseDown={(e) => e.stopPropagation()} aria-label="Select connected plugins for this message"
         >
           {connectedPlugins.map((plugin) => {
             const active = selectedPluginIds.includes(plugin.id);
@@ -427,7 +427,7 @@ export function ComposerBar({
       {plusOpen && builtInPlugins.length > 0 && onTogglePluginForChat && (
         <div
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-          onMouseDown={(e) => e.stopPropagation()} aria-label="Enabled built-in plugins for this message"
+          style={{ position: "relative", zIndex: 60 }} onMouseDown={(e) => e.stopPropagation()} aria-label="Enabled built-in plugins for this message"
         >
           {builtInPlugins.map((plugin) => {
             const active = selectedPluginIds.includes(plugin.id);
