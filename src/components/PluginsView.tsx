@@ -19,8 +19,7 @@ import {
   filterPlugins,
   getBuiltInPluginCapability,
   getVerifiedConnectedPluginIds,
-  isBuiltInPlugin,
-  isPluginAvailableInStore,
+  isBuiltInPlugin, isAccountPlugin, isPluginAvailableInStore,
   type PluginFilterTab,
   type PluginRuntimeRecord,
 } from "../utils/plugins";
@@ -46,7 +45,7 @@ interface PluginsViewProps {
   pendingConnectPluginId?: string | null;
   onDismissPendingConnect?: () => void;
   /** Actions */
-  onConnectPlugin?: (id: string) => void;
+  onConnectPlugin?: (id: string) => void;   onConnectAccountPlugin?: (id: string, credential: Record<string, string>) => Promise<boolean>;
   onCancelConnect?: (id: string) => void;
   onDisconnectPlugin?: (id: string) => void;
   onToggleChatPlugin?: (id: string) => void;
@@ -67,8 +66,7 @@ export function PluginsView({
   onClearPluginError,
   pendingConnectPluginId = null,
   onDismissPendingConnect,
-  onConnectPlugin,
-  onCancelConnect,
+  onConnectPlugin, onConnectAccountPlugin, onCancelConnect,
   onDisconnectPlugin,
   onToggleChatPlugin,
   onRequestSignIn,
@@ -76,7 +74,7 @@ export function PluginsView({
 }: PluginsViewProps) {
   const brainStats = getOmniBrainStats();
   const [query, setQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<PluginFilterTab>("All");
+  const [activeTab, setActiveTab] = useState<PluginFilterTab>("All");   const [accountSheetId, setAccountSheetId] = useState<string | null>(null);   const [credKey, setCredKey] = useState("");   const [credUrl, setCredUrl] = useState("");   const [credAnon, setCredAnon] = useState("");   const [sheetBusy, setSheetBusy] = useState(false);   const [sheetError, setSheetError] = useState<string | null>(null);
 
   const records = useMemo(
     () => pluginRecords ?? buildDefaultPluginRecords(),
@@ -178,7 +176,7 @@ export function PluginsView({
     setActiveTab("All");
   };
 
-  const renderCard = (plugin: (typeof visibleCatalog)[number], sectionKey: string) => {
+  const handleConnectClick = (id: string) => {     if (isAccountPlugin(id)) {       if (!isSignedIn) { onRequestSignIn?.("Sign in with Google to connect account plugins.", id); return; }       setSheetError(null); setCredKey(""); setCredUrl(""); setCredAnon(""); setAccountSheetId(id); return;     }     onConnectPlugin?.(id);   };   const submitAccountSheet = async () => {     if (!accountSheetId || !onConnectAccountPlugin) return;     const credential: Record<string, string> = accountSheetId === "supabase" ? { projectUrl: credUrl.trim(), anonKey: credAnon.trim() } : accountSheetId === "github" ? { token: credKey.trim() } : { apiKey: credKey.trim() };     if (Object.values(credential).some((v) => !v)) { setSheetError("Saare fields bhar dein."); return; }     setSheetBusy(true); setSheetError(null);     const ok = await onConnectAccountPlugin(accountSheetId, credential).catch(() => false);     setSheetBusy(false);     if (ok) { setAccountSheetId(null); setCredKey(""); setCredAnon(""); }     else setSheetError("Verify nahi hua. Credential check karke dobara try karein.");   };   const renderCard = (plugin: (typeof visibleCatalog)[number], sectionKey: string) => {
     const builtIn = isBuiltInPlugin(plugin.id);
     const cap = builtIn ? getBuiltInPluginCapability(plugin.id) : undefined;
     const rec = records[plugin.id] ?? {
@@ -321,7 +319,7 @@ export function PluginsView({
               <button
                 type="button"
                 disabled={isConnecting}
-                onClick={() => onConnectPlugin?.(plugin.id)}
+                onClick={() => handleConnectClick(plugin.id)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600 text-white hover:bg-amber-700 transition-colors cursor-pointer disabled:opacity-60"
               >
                 {isConnecting ? (
@@ -361,7 +359,7 @@ export function PluginsView({
               type="button"
               onClick={() => {
                 if (pluginErrors[plugin.id]) onClearPluginError?.(plugin.id);
-                onConnectPlugin?.(plugin.id);
+                handleConnectClick(plugin.id);
               }}
               className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
             >
@@ -372,7 +370,7 @@ export function PluginsView({
               type="button"
               onClick={() => {
                 if (pluginErrors[plugin.id]) onClearPluginError?.(plugin.id);
-                onConnectPlugin?.(plugin.id);
+                handleConnectClick(plugin.id);
               }}
               className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
             >
@@ -440,7 +438,7 @@ export function PluginsView({
           </div>
         </header>
 
-        {/* Non-blocking guest banner (never blocks browsing or built-in plugins) */}
+        {accountSheetId && (           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="Connect account">             <div className="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-5 space-y-3">               <div className="flex items-start justify-between gap-3">                 <div>                   <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Connect {visibleCatalog.find((p) => p.id === accountSheetId)?.name || accountSheetId}</h2>                   <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">ChatGPT connectors ki tarah pehle apna account connect karein, phir chat mein use karein. Credential real API se verify hoga; key sirf is browser mein save hogi, server par store nahi hogi.</p>                 </div>                 <button type="button" aria-label="Close" onClick={() => setAccountSheetId(null)} className="p-1 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"><X className="w-4 h-4" /></button>               </div>               {accountSheetId === "supabase" ? (                 <>                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">Project URL<input type="url" value={credUrl} onChange={(e) => setCredUrl(e.target.value)} placeholder="https://your-project.supabase.co" className="mt-1 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-3 py-2 text-sm" /></label>                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">Anon (publishable) key — service-role kabhi nahi<input type="password" value={credAnon} onChange={(e) => setCredAnon(e.target.value)} autoComplete="off" className="mt-1 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-3 py-2 text-sm" /></label>                 </>               ) : (                 <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">{accountSheetId === "github" ? "GitHub personal access token" : accountSheetId === "chatgpt" ? "OpenAI API key" : "Anthropic API key"}<input type="password" value={credKey} onChange={(e) => setCredKey(e.target.value)} autoComplete="off" className="mt-1 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-3 py-2 text-sm" /></label>               )}               <a href={accountSheetId === "github" ? "https://github.com/settings/tokens" : accountSheetId === "supabase" ? "https://supabase.com/dashboard" : accountSheetId === "chatgpt" ? "https://platform.openai.com/api-keys" : "https://console.anthropic.com/settings/keys"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 underline">Credential kahan se milega? <ArrowUpRight className="w-3 h-3" /></a>               {sheetError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{sheetError}</p>}               <div className="flex gap-2 pt-1">                 <button type="button" disabled={sheetBusy} onClick={() => void submitAccountSheet()} className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-60 cursor-pointer">{sheetBusy ? <><Loader2 className="w-4 h-4 animate-spin" /><span>Verifying…</span></> : <span>Connect account</span>}</button>                 <button type="button" onClick={() => setAccountSheetId(null)} className="px-3 py-2 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 cursor-pointer">Cancel</button>               </div>             </div>           </div>         )}         {/* Non-blocking guest banner (never blocks browsing or built-in plugins) */}
         {!isSignedIn && (
           <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-900/60 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300">
@@ -471,7 +469,7 @@ export function PluginsView({
                 records[pendingPlugin.id]?.status !== "connected" && (
                   <button
                     type="button"
-                    onClick={() => onConnectPlugin?.(pendingPlugin.id)}
+                    onClick={() => handleConnectClick(pendingPlugin.id)}
                     className="px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
                   >
                     {isBuiltInPlugin(pendingPlugin.id) ? `Enable ${pendingPlugin.name}` : `Connect ${pendingPlugin.name}`}
