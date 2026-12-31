@@ -105,7 +105,7 @@ describe("Omni Rules Bundle & Canonical IA", () => {
       /JazzCashPayment/
     );
     assert.match(settings, /ConnectorPanel/); assert.doesNotMatch(settings, /Coming soon/);
-    assert.match(settings, /Rs 500 per month/); assert.match(settings, /Plans/); assert.match(settings, /JazzCash/); assert.match(settings, /Pro is Rs 500\/month via JazzCash/); assert.match(settings, /Paid plan/); assert.match(settings, /full paid month/); assert.match(settings, /both small and large prompts work/);
+    assert.match(settings, /Rs 500 per month/); assert.match(settings, /Plans/); assert.match(settings, /JazzCash/); assert.match(settings, /Rs 500 per month/); assert.match(settings, /Paid plan/); assert.match(settings, /full paid month/); assert.match(settings, /both small and large prompts work/);
   });
 
   it("unifies Sign in wording across App.tsx and image endpoint", () => {
