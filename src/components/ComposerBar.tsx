@@ -480,7 +480,7 @@ export function ComposerBar({
         </div>
       )}
 
-      {master && master.intent.kind !== "chat" && (<details className="mb-2 px-3 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 text-xs text-emerald-900 dark:text-emerald-100"><summary className="cursor-pointer font-medium">{master.easySummary}</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-relaxed opacity-90">{master.masterPrompt}</pre></details>)} {/* Attachment preview strip */}
+      {master && master.intent.kind !== "chat" && (<details className="mb-2 px-3 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 text-xs text-emerald-900 dark:text-emerald-100"><summary className="cursor-pointer font-medium">{master.easySummary}</summary><pre className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-relaxed opacity-90">{"Creating image..."}</pre></details>)} {/* Attachment preview strip */}
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-2 mb-2 px-1">
           {attachments.map((att) => (
