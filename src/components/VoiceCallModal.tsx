@@ -213,7 +213,7 @@ export function VoiceCallModal({
             if (!activeRef.current || turn !== turnRef.current) return;
             setReply(fullText);
             if (earlySpokenRef.current) return;
-            const m = fullText.match(/^\s*[\s\S]{8,}?[.!?۔؟](?=\s|$)/);
+            const m = fullText.match(/^\s*[\s\S]{8,}?[.!?۔؟,،](?=\s|$)/);
             if (!m) return;
             const first = m[0].trim();
             if (first.length < 10) return;
@@ -330,7 +330,7 @@ export function VoiceCallModal({
         }
       };
       mediaRecorderRef.current = mr;
-      mr.start(); void (async () => { try { const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext; if (!AC) return; const ctx = new AC(); const an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an); const buf = new Uint8Array(an.frequencyBinCount); let heard = false; let quietSince = Date.now(); const startedAt = Date.now(); while (activeRef.current && mediaRecorderRef.current === mr && mr.state === "recording") { an.getByteTimeDomainData(buf); let sum = 0; for (const v of buf) { const d = (v - 128) / 128; sum += d * d; } const rms = Math.sqrt(sum / buf.length); if (rms > 0.035) { heard = true; quietSince = Date.now(); } else if (heard && Date.now() - quietSince > 1400) { try { mr.stop(); } catch { /* already stopped */ } break; } else if (!heard && Date.now() - startedAt > 15000) { try { mr.stop(); } catch { /* already stopped */ } break; } await new Promise((r) => setTimeout(r, 120)); } void ctx.close().catch(() => {}); } catch { /* VAD is best-effort; orb tap still works */ } })();
+      mr.start(); void (async () => { try { const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext; if (!AC) return; const ctx = new AC(); const an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an); const buf = new Uint8Array(an.frequencyBinCount); let heard = false; let quietSince = Date.now(); const startedAt = Date.now(); while (activeRef.current && mediaRecorderRef.current === mr && mr.state === "recording") { an.getByteTimeDomainData(buf); let sum = 0; for (const v of buf) { const d = (v - 128) / 128; sum += d * d; } const rms = Math.sqrt(sum / buf.length); if (rms > 0.035) { heard = true; quietSince = Date.now(); } else if (heard && Date.now() - quietSince > 750) { try { mr.stop(); } catch { /* already stopped */ } break; } else if (!heard && Date.now() - startedAt > 15000) { try { mr.stop(); } catch { /* already stopped */ } break; } await new Promise((r) => setTimeout(r, 120)); } void ctx.close().catch(() => {}); } catch { /* VAD is best-effort; orb tap still works */ } })();
       setStatus("Listening");
       setMicHint("Recording — just speak, I will answer when you pause.");
     } catch (err: unknown) {
@@ -373,7 +373,7 @@ export function VoiceCallModal({
         sessionFinalRef.current = t; latest = committedRef.current + t;
         setTranscript(latest);
         if (silenceTimerRef.current) window.clearTimeout(silenceTimerRef.current);
-        if (latest.trim()) silenceTimerRef.current = window.setTimeout(() => { userStopRef.current = true; try { rec.stop(); } catch { /* ignore */ } }, instantVoiceGreetingReply(latest) ? 350 : 1200);
+        if (latest.trim()) silenceTimerRef.current = window.setTimeout(() => { userStopRef.current = true; try { rec.stop(); } catch { /* ignore */ } }, instantVoiceGreetingReply(latest) ? 250 : 650);
       };
       rec.onend = () => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current && !latest.trim()) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
         if (handledErrorFallback) return;
