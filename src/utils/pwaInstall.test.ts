@@ -382,7 +382,7 @@ describe("PWA installed state detection, manifest, service worker & early entry 
     const swSrc = fs.readFileSync(path.resolve("public/sw.js"), "utf8");
     assert.match(swSrc, /addEventListener\(["']fetch["']/);
     assert.match(swSrc, /offline\.html/);
-    assert.match(swSrc, /CACHE_NAME\s*=\s*["']omni-pwa-v3["']/);
+    assert.match(swSrc, /CACHE_NAME\s*=\s*["']omni-pwa-v4-20261231["']/);
     assert.match(swSrc, /skipWaiting\(\)/);
     assert.match(swSrc, /clients\.claim\(\)/);
     assert.match(swSrc, /url\.pathname === "\/sw\.js"/);
