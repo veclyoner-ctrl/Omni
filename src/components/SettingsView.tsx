@@ -1462,7 +1462,7 @@ export function SettingsView({
                     Free vs Omni Pro at Rs 500 per month for local professional users in Pakistan. JazzCash se asaan payment. Koi auto-renewal nahi hai.
                   </p>
                 </div>
-              <p className="text-sm text-zinc-600 dark:text-zinc-400">Pro mein chhoti aur bari, dono tarah ki prompts chalti hain.</p><JazzCashPayment />
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">Pro mein full paid month ke liye chhoti aur bari, dono tarah ki prompts chalti hain (both small and large prompts work).</p><JazzCashPayment />
               </div>
             )}
 
