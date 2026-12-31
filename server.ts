@@ -80,7 +80,7 @@ import {
   sanitizeGreetingName,
   sanitizeModelText,
   stripContinuationOverlap,
-} from "./src/utils/systemPrompt.ts";
+} from "./src/utils/systemPrompt.ts"; import { buildCurrentDateTimePromptContext, getCurrentDateTimeReply, isCurrentDateTimeQuery, resolveCurrentDateTime, type CurrentDateTimeContext } from "./src/utils/currentDateTime.ts";
 import {
   buildSelectedPluginsPromptAddon,
   getActiveBuiltInPluginFlags,
@@ -92,7 +92,7 @@ import {
   loadUserPluginConnections,
 } from "./functions/api/_shared/pluginOAuth.ts";
 import {
-  gatherLivePluginData,
+  gatherLivePluginData, isWeatherQuery,
   looksLikeDisconnectedSearchRefusal,
 } from "./functions/api/_shared/livePluginData.ts"; import { gatherAccountPluginContext, isAccountPluginId, sanitizeAccountPluginCredentials, verifyAccountPlugin } from "./functions/api/_shared/accountPlugins.ts";
 import {
@@ -753,8 +753,12 @@ export function getGreetingOrHowAreYouReply(text: string, userName?: string): st
         : "الحمدللہ، میں بالکل ٹھیک ہوں۔ آپ سنائیں، آپ کا کیا حال ہے؟";
     }
     return firstName
-      ? `وعلیکم السلام ${firstName}! فرمائیے، میں آپ کی کیا مدد کر سکتا ہوں؟`
-      : "وعلیکم السلام! فرمائیے، میں آپ کی کیا مدد کر سکتا ہوں؟";
+      ? `❤️ وعلیکم السلام ورحمۃ اللہ وبرکاتہ ${firstName}!
+😊 کیسے ہیں آپ؟
+✨ بتائیں، آج کیا کام کرنا ہے؟ میں حاضر ہوں!`
+      : `❤️ وعلیکم السلام ورحمۃ اللہ وبرکاتہ!
+😊 کیسے ہیں آپ؟
+✨ بتائیں، آج کیا کام کرنا ہے؟ میں حاضر ہوں!`;
   }
 
   const lang = detectLanguage(trimmed);
@@ -778,8 +782,12 @@ export function getGreetingOrHowAreYouReply(text: string, userName?: string): st
     }
     if (hasSalam) {
       return firstName
-        ? `Walaikum Assalam ${firstName}! Main bilkul theek hoon. Batayein, aaj main aap ki kya madad kar sakta hoon?`
-        : "Walaikum Assalam! Main bilkul theek hoon. Batayein, aaj main aap ki kya madad kar sakta hoon?";
+        ? `❤️ Walaikum Assalam ${firstName}!
+😊 Kaise hain aap?
+✨ Batayein, aaj kya kaam karna hai? Main hazir hoon!`
+        : `❤️ Walaikum Assalam!
+😊 Kaise hain aap?
+✨ Batayein, aaj kya kaam karna hai? Main hazir hoon!`;
     }
     return firstName
       ? `Welcome ${firstName}! Batayein, aaj main aap ki kya madad kar sakta hoon?`
@@ -793,8 +801,12 @@ export function getGreetingOrHowAreYouReply(text: string, userName?: string): st
   }
 
   return firstName
-    ? `Welcome ${firstName}, how can I help you today?`
-    : "Welcome, how can I help you today?";
+    ? `😊 Hello ${firstName}!
+✨ How are you today?
+💬 Tell me, what shall we do today?`
+    : `😊 Hello!
+✨ How are you today?
+💬 Tell me, what shall we do today?`;
 }
 
 export function isThankYou(text: string): boolean {
@@ -820,7 +832,7 @@ export function getThankYouReply(text: string): string {
   return "You're very welcome! Feel free to ask if you need anything else.";
 }
 
-export function isBasicDateQuery(text: string): boolean {
+export function isBasicDateQuery(text: string): boolean { return isCurrentDateTimeQuery(text); /*
   const trimmed = text.trim();
   if (trimmed.split(/\s+/).length > 8) return false;
   if (/[\u0600-\u06FF]/.test(trimmed)) {
@@ -830,7 +842,7 @@ export function isBasicDateQuery(text: string): boolean {
   return /\b(aaj\s*kya\s*(tarikh|tareekh|din)|what\s*is\s*today('s)?\s*(date|day)|today('s)?\s*date)\b/i.test(n);
 }
 
-export function getBasicDateReply(text: string): string {
+*/ } export function getBasicDateReply(text: string, ctx: CurrentDateTimeContext = resolveCurrentDateTime()): string { return getCurrentDateTimeReply(text, ctx); /*
   const now = new Date();
   const options: Intl.DateTimeFormatOptions = {
     weekday: "long",
@@ -848,7 +860,7 @@ export function getBasicDateReply(text: string): string {
   return `Today is ${dateStr}.`;
 }
 
-function isMakerQuestion(text: string): boolean {
+*/ } function isMakerQuestion(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
 
@@ -2143,7 +2155,7 @@ async function startServer() {
       toolCreditCost = undefined,
       selectedPlugins: rawSelectedPlugins = [],
       pluginContext: _rawPluginContext = "",       pluginCredentials = undefined,
-      isVoiceNote = false,
+      isVoiceNote = false, clientTimeZone = undefined, clientNow = undefined,
     } = req.body ?? {};
     const omniModel = validateModelId(rawOmniModel);
     const verifiedOAuthIds = chatUser
@@ -2154,7 +2166,7 @@ async function startServer() {
       verifiedOAuthPluginIds: verifiedOAuthIds,
     });
 
-    const cleanPrompt = String(prompt || message || "").trim();
+    const cleanPrompt = String(prompt || message || "").trim(); const dateTimeContext = resolveCurrentDateTime({ clientTimeZone, clientNow });
     const cleanContinuationPrefix = typeof continuationPrefix === "string" ? continuationPrefix : "";
     const firstName = sanitizeGreetingName(typeof userName === "string" ? userName : "");
 
@@ -2233,7 +2245,7 @@ async function startServer() {
 
     // 2c. Instant Date/Day Check
     if (attachments.length === 0 && isBasicDateQuery(cleanPrompt)) {
-      const dateReply = getBasicDateReply(cleanPrompt);
+      const dateReply = getBasicDateReply(cleanPrompt, dateTimeContext);
       sendEvent({
         type: "delta",
         text: dateReply,
@@ -2248,7 +2260,7 @@ async function startServer() {
       return;
     }
 
-    // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
+    if (attachments.length === 0 && isWeatherQuery(cleanPrompt)) { const wb = await gatherLivePluginData(cleanPrompt, selectedPlugins); const wr = wb.primaryWeatherResult; if (wr) { sendEvent({ type: "delta", text: wr.directReply }); sendEvent({ type: "done", text: wr.directReply, showNextStepLine: false, creditDeducted: 0, sources: wb.sources }); res.end(); return; } } // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
     const safeAttachments = Array.isArray(attachments) ? attachments : [];
     const hasImageAttachment = safeAttachments.some(
       (att: Record<string, unknown>) =>
@@ -2583,7 +2595,7 @@ async function startServer() {
         toolContext: safeToolContext,
         pluginContext: resolvedPluginContext,
         liveSearchEnabled: useMaps || useSearch || liveOkResults.length > 0,
-        isVoiceNote: Boolean(isVoiceNote),
+        isVoiceNote: Boolean(isVoiceNote), currentDateTimeContext: buildCurrentDateTimePromptContext(dateTimeContext),
       })
     );
     const { model: geminiModel, thinkingLevel } = mapOmniModel(

@@ -175,7 +175,7 @@ export async function streamChatWithRetry(
 ): Promise<StreamChatResult> {
   const {
     url = "/api/chat",
-    body,
+    body: rawBody,
     headers = { "Content-Type": "application/json" },
     signal,
     maxAttempts = 3,
@@ -183,7 +183,7 @@ export async function streamChatWithRetry(
     fetchFn = fetch,
     sleepFn = defaultSleep,
     callbacks = {},
-  } = options;
+  } = options;   /* Real user date/time for Omni's mind on every chat request (never shown on screen). */   const body: Record<string, unknown> = {     ...rawBody,     clientTimeZone: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Karachi"; } catch { return "Asia/Karachi"; } })(),     clientNow: Date.now(),   };
 
   let accumulated = "";
   let receivedImage = false;

@@ -87,8 +87,8 @@ async function fetchWithTimeout(
 export function isWeatherQuery(text: string): boolean {
   const t = (text || "").trim();
   if (!t) return false;
-  // Do not hijack general science explanations like "How does rain form?"
-  if (/^\s*(how\s+does|why\s+does|why\s+do|what\s+causes|explain\s+how)\b/i.test(t)) {
+  if (/(موسم|بارش|درجہ حرارت)/.test(t)) return true; /* Do not hijack general science explanations like "How does rain form?" */
+  if (/^\s*(how\s+does|why\s+does|why\s+do|what\s+causes|explain\s+how|explain|difference\s+between|what\s+is\s+the\s+difference)\b/i.test(t)) {
     return false;
   }
   return /\b(weather|forecast|temperature|temp|mausam|mosam|barish|rain|humidity|wind|sunny|cloudy|snow|degree|celsius|fahrenheit|how\s+hot|how\s+cold)\b/i.test(
@@ -123,7 +123,7 @@ export function extractWeatherPlace(prompt: string): string | null {
   );
   if (inMatch && inMatch[1]) {
     const place = stripTrailing(inMatch[1]);
-    if (place.length >= 2 && place.length <= 60) return place;
+    if (place.length >= 2 && place.length <= 60 && !/^(aaj|abhi|kal|today|tomorrow|batao)$/i.test(place)) return place;
   }
 
   // Pattern 2: "<place> ka/ki mausam/weather"
@@ -134,7 +134,7 @@ export function extractWeatherPlace(prompt: string): string | null {
     const place = romanUrduMatch[1]
       .replace(/^(?:aaj|abhi|kal|what\s+is|tell\s+me|check|show)\s+/i, "")
       .trim();
-    if (place.length >= 2 && place.length <= 60) return place;
+    if (place.length >= 2 && place.length <= 60 && !/^(aaj|abhi|kal|today|tomorrow|batao)$/i.test(place)) return place;
   }
 
   // Pattern 3: "<place> weather/forecast/temperature"
@@ -155,7 +155,7 @@ export function extractWeatherPlace(prompt: string): string | null {
     if (
       candidate.length >= 2 &&
       candidate.length <= 60 &&
-      !/^(?:the|today|tomorrow|current|live|right now|my|local|outside|here)$/i.test(candidate)
+      !/^(?:the|today|tomorrow|current|live|right now|my|local|outside|here)$/i.test(candidate) && !/\b(explain|difference|between|climate|what|how|why|aaj|abhi)\b/i.test(candidate)
     ) {
       return candidate;
     }
@@ -190,7 +190,7 @@ export async function fetchOpenMeteoWeather(
   const place = extractWeatherPlace(prompt);
   if (!place) {
     const msg =
-      "Please tell me the city or location you want the weather for (for example: \"Weather in London\" or \"Weather in Karachi\").";
+      (/[\u0600-\u06FF]/.test(prompt) ? "کس شہر کا موسم بتاؤں؟" : /\b(aaj|mausam|batao|kaisa|sheher)\b/i.test(prompt) ? "Kis sheher ka weather bataun?" : "Please tell me the city or location you want the weather for (for example: \"Weather in London\" or \"Weather in Karachi\").");
     return {
       pluginId: "weather",
       ok: false,
@@ -334,7 +334,7 @@ export async function fetchOpenMeteoWeather(
     if (cur.time) details.push(`Observed time (${wx.timezone || "local"}): ${cur.time}`);
 
     const directReply = [
-      `**Weather in ${locationLabel}**`,
+      (/\b(aaj|mausam|batao|kaisa)\b/i.test(prompt) ? `**${locationLabel} ka aaj ka weather**` : `**Weather in ${locationLabel}**`),
       `- **Now:** ${tempC}°C (${tempF}°F) — ${condition}${feelsC !== undefined ? ` (feels like ${feelsC}°C)` : ""}`,
       humidity !== undefined || windKmh !== undefined
         ? `- **Humidity / Wind:** ${humidity !== undefined ? `${humidity}% humidity` : "—"}${
@@ -705,7 +705,7 @@ export async function gatherLivePluginData(
       weatherTriggered = true;
       tasks.push(fetchOpenMeteoWeather(prompt, deps));
     }
-  } else if (isWeatherQuery(prompt) && Boolean(extractWeatherPlace(prompt))) {
+  } else if (isWeatherQuery(prompt)) {
     weatherTriggered = true;
     tasks.push(fetchOpenMeteoWeather(prompt, deps));
   }

@@ -19,7 +19,7 @@ import {
   RotateCw,
   RefreshCw,
   Film,
-  Maximize2, Mic, MicOff,
+  Maximize2, Mic, MicOff, ThumbsUp, ThumbsDown, Share2, MoreHorizontal,
 } from "lucide-react";
 import type { Attachment, ChatMessage, VoiceLang, VoiceType, WorkflowTemplate, WebsiteProject, WebsiteQuotaSnapshot, InChatWebsiteFlow, WebsiteIncomeResearch } from "../types";
 import { OMNI_MODELS } from "../types";
@@ -87,7 +87,7 @@ function CopyButton({ text }: { text: string }) {
     <button
       type="button"
       onClick={handle}
-      aria-label="Copy response"
+      aria-label={copied ? "Copied" : "Copy response"} title={copied ? "Copied" : "Copy"} style={{ order: 1 }}
       className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
     >
       {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
@@ -95,18 +95,18 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function SpeakButton({
+function ReactionButtons({ msgId, onShowToast }: { msgId: string; onShowToast?: (m: string) => void }) { const key = `omni-reaction-${msgId}`; const [reaction, setReaction] = useState<string | null>(() => { try { return localStorage.getItem(key); } catch { return null; } }); const choose = (v: string) => { const next = reaction === v ? null : v; setReaction(next); try { if (next) localStorage.setItem(key, next); else localStorage.removeItem(key); } catch { /* ignore */ } if (next === "dislike") onShowToast?.("Shukriya! Bata dein, kya galat tha?"); }; const cls = (a: boolean) => `p-1.5 rounded-lg transition-colors cursor-pointer ${a ? "text-blue-600 bg-blue-50 dark:bg-blue-950/60" : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"}`; return (<span className="inline-flex items-center gap-0.5" style={{ order: 2 }}><button type="button" aria-label="Like response" title="Like" aria-pressed={reaction === "like"} onClick={() => choose("like")} className={cls(reaction === "like")}><ThumbsUp className="w-3.5 h-3.5" fill={reaction === "like" ? "currentColor" : "none"} /></button><button type="button" aria-label="Dislike response" title="Dislike" aria-pressed={reaction === "dislike"} onClick={() => choose("dislike")} className={cls(reaction === "dislike")}><ThumbsDown className="w-3.5 h-3.5" fill={reaction === "dislike" ? "currentColor" : "none"} /></button></span>); } function ShareMenuButtons({ text, onShowToast }: { text: string; onShowToast?: (m: string) => void }) { const [open, setOpen] = useState(false); const [copied, setCopied] = useState(false); const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); onShowToast?.("Copied"); setTimeout(() => setCopied(false), 1600); } catch { /* ignore */ } }; const share = async () => { try { if (navigator.share) await navigator.share({ title: "Omni", text }); else await copy(); } catch { /* cancelled */ } }; const cls = "p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"; return (<span className="relative inline-flex items-center gap-0.5" style={{ order: 4 }}><button type="button" aria-label="Share response" title="Share" onClick={() => void share()} className={cls}><Share2 className="w-3.5 h-3.5" /></button><button type="button" aria-label="More actions" title="More" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={cls}><MoreHorizontal className="w-3.5 h-3.5" /></button>{open && (<span className="absolute right-0 bottom-full mb-1 z-20 flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-lg p-1 min-w-[120px]"><button type="button" onClick={() => { setOpen(false); void copy(); }} className="px-3 py-1.5 rounded-lg text-left text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800">Copy</button><button type="button" onClick={() => { setOpen(false); void share(); }} className="px-3 py-1.5 rounded-lg text-left text-xs text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800">Share</button></span>)}{copied && <span className="text-[11px] text-emerald-600">Copied</span>}</span>); } function SpeakButton({
   text,
   voiceLang = "auto",
   voiceType = "default",
   voiceRate = 0.9,
-  voiceRateCustomized = false,
+  voiceRateCustomized = false, extraActions,
 }: {
   text: string;
   voiceLang?: VoiceLang;
   voiceType?: VoiceType;
   voiceRate?: number;
-  voiceRateCustomized?: boolean;
+  voiceRateCustomized?: boolean; extraActions?: React.ReactNode;
 }) {
   const [speaking, setSpeaking] = useState(false);
 
@@ -162,20 +162,20 @@ function SpeakButton({
     }
   };
 
-  return (
+  return (<>
     <button
       type="button"
       onClick={handle}
       aria-label={speaking ? "Stop reading aloud" : "Read aloud"}
-      aria-pressed={speaking}
+      aria-pressed={speaking} title="Listen" style={{ order: 3 }}
       className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
         speaking
           ? "text-blue-600 bg-blue-50 dark:bg-blue-950/60"
           : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
       }`}
     >
-      <Volume2 className="w-3.5 h-3.5" />
-    </button>
+      <Volume2 className="w-3.5 h-3.5" /></button>{extraActions}</>
+  
   );
 }
 
@@ -657,7 +657,7 @@ export function MessageList({
                       {msg.content}
                     </div>
                   )}
-                  <div className="flex items-center justify-end gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center justify-end gap-0.5 opacity-100">
                     {!readOnly && onEditMessage && !isStreaming && (
                       <button
                         type="button"
@@ -1174,13 +1174,13 @@ export function MessageList({
                       </>
                     )}
                   </span>
-                  <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-0.5 opacity-100">
                     {msg.content && (
                       <CopyButton text={msg.content.replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "").trim()} />
                     )}
                     {msg.content && (
                       <SpeakButton
-                        text={msg.content.replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "").trim()}
+                        extraActions={<><ReactionButtons msgId={msg.id} onShowToast={onShowToast} /><ShareMenuButtons text={cleanedContent} onShowToast={onShowToast} /></>} text={msg.content.replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "").trim()}
                         voiceLang={voiceLang}
                         voiceType={voiceType}
                         voiceRate={voiceRate}

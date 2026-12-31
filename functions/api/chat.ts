@@ -19,7 +19,7 @@ import {
   sanitizeGreetingName,
   sanitizeModelText,
   stripContinuationOverlap,
-} from "../../src/utils/systemPrompt.ts";
+} from "../../src/utils/systemPrompt.ts"; import { buildCurrentDateTimePromptContext, getCurrentDateTimeReply, isCurrentDateTimeQuery, resolveCurrentDateTime, type CurrentDateTimeContext } from "../../src/utils/currentDateTime.ts";
 import {
   computeChatMaxOutputTokens,
   detectAnswerTruncation,
@@ -65,7 +65,7 @@ import {
   getActiveBuiltInPluginFlags,
 } from "../../src/utils/plugins.ts";
 import {
-  gatherLivePluginData,
+  gatherLivePluginData, isWeatherQuery,
   looksLikeDisconnectedSearchRefusal,
 } from "./_shared/livePluginData.ts"; import { gatherAccountPluginContext, sanitizeAccountPluginCredentials } from "./_shared/accountPlugins.ts";
 import { verifyOmniGoogleRequest } from "./_shared/google.ts";
@@ -168,7 +168,7 @@ interface IncomingChatBody {
   toolCreditCost?: number;
   selectedPlugins?: string[];
   pluginContext?: string;   pluginCredentials?: unknown;
-  isVoiceNote?: boolean;
+  isVoiceNote?: boolean; clientTimeZone?: unknown; clientNow?: unknown;
 }
 
 interface GeminiPart {
@@ -398,16 +398,24 @@ export function getGreetingOrHowAreYouReply(text: string, userName?: string): st
     if (isHowAreYou(trimmed)) {
       if (hasSalam) {
         return firstName
-          ? `وعلیکم السلام ${firstName}! الحمدللہ، میں بالکل ٹھیک ہوں۔ آپ سنائیں، آپ کا کیا حال ہے؟`
-          : "وعلیکم السلام! الحمدللہ، میں بالکل ٹھیک ہوں۔ آپ سنائیں، آپ کا کیا حال ہے؟";
+          ? `❤️ وعلیکم السلام ورحمۃ اللہ وبرکاتہ ${firstName}!
+😊 الحمدللہ، میں بالکل ٹھیک ہوں۔
+✨ آپ سنائیں، آپ کا کیا حال ہے؟`
+          : `❤️ وعلیکم السلام ورحمۃ اللہ وبرکاتہ!
+😊 الحمدللہ، میں بالکل ٹھیک ہوں۔
+✨ آپ سنائیں، آپ کا کیا حال ہے؟`;
       }
       return firstName
         ? `الحمدللہ ${firstName}! میں بالکل ٹھیک ہوں۔ آپ سنائیں، آپ کا کیا حال ہے؟`
         : "الحمدللہ، میں بالکل ٹھیک ہوں۔ آپ سنائیں، آپ کا کیا حال ہے؟";
     }
     return firstName
-      ? `وعلیکم السلام ${firstName}! فرمائیے، میں آپ کی کیا مدد کر سکتا ہوں؟`
-      : "وعلیکم السلام! فرمائیے، میں آپ کی کیا مدد کر سکتا ہوں؟";
+      ? `❤️ وعلیکم السلام ورحمۃ اللہ وبرکاتہ ${firstName}!
+😊 کیسے ہیں آپ؟
+✨ بتائیں، آج کیا کام کرنا ہے؟ میں حاضر ہوں!`
+      : `❤️ وعلیکم السلام ورحمۃ اللہ وبرکاتہ!
+😊 کیسے ہیں آپ؟
+✨ بتائیں، آج کیا کام کرنا ہے؟ میں حاضر ہوں!`;
   }
 
   const lang = detectLanguage(trimmed);
@@ -431,8 +439,12 @@ export function getGreetingOrHowAreYouReply(text: string, userName?: string): st
     }
     if (hasSalam) {
       return firstName
-        ? `Walaikum Assalam ${firstName}! Main bilkul theek hoon. Batayein, aaj main aap ki kya madad kar sakta hoon?`
-        : "Walaikum Assalam! Main bilkul theek hoon. Batayein, aaj main aap ki kya madad kar sakta hoon?";
+        ? `❤️ Walaikum Assalam ${firstName}!
+😊 Kaise hain aap?
+✨ Batayein, aaj kya kaam karna hai? Main hazir hoon!`
+        : `❤️ Walaikum Assalam!
+😊 Kaise hain aap?
+✨ Batayein, aaj kya kaam karna hai? Main hazir hoon!`;
     }
     return firstName
       ? `Welcome ${firstName}! Batayein, aaj main aap ki kya madad kar sakta hoon?`
@@ -446,8 +458,12 @@ export function getGreetingOrHowAreYouReply(text: string, userName?: string): st
   }
 
   return firstName
-    ? `Welcome ${firstName}, how can I help you today?`
-    : "Welcome, how can I help you today?";
+    ? `😊 Hello ${firstName}!
+✨ How are you today?
+💬 Tell me, what shall we do today?`
+    : `😊 Hello!
+✨ How are you today?
+💬 Tell me, what shall we do today?`;
 }
 
 export function isThankYou(text: string): boolean {
@@ -473,7 +489,7 @@ export function getThankYouReply(text: string): string {
   return "You're very welcome! Feel free to ask if you need anything else.";
 }
 
-export function isBasicDateQuery(text: string): boolean {
+export function isBasicDateQuery(text: string): boolean { return isCurrentDateTimeQuery(text); /*
   const trimmed = text.trim();
   if (trimmed.split(/\s+/).length > 8) return false;
   if (/[\u0600-\u06FF]/.test(trimmed)) {
@@ -483,7 +499,7 @@ export function isBasicDateQuery(text: string): boolean {
   return /\b(aaj\s*kya\s*(tarikh|tareekh|din)|what\s*is\s*today('s)?\s*(date|day)|today('s)?\s*date)\b/i.test(n);
 }
 
-export function getBasicDateReply(text: string): string {
+*/ } export function getBasicDateReply(text: string, ctx: CurrentDateTimeContext = resolveCurrentDateTime()): string { return getCurrentDateTimeReply(text, ctx); /*
   const now = new Date();
   const options: Intl.DateTimeFormatOptions = {
     weekday: "long",
@@ -502,7 +518,7 @@ export function getBasicDateReply(text: string): string {
 }
 
 
-function isMakerQuestion(text: string): boolean {
+*/ } function isMakerQuestion(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
 
@@ -1380,7 +1396,7 @@ const { request, env } = context;
         : typeof body.message === "string"
         ? body.message
         : "";
-    const cleanPrompt = rawPrompt.trim();
+    const cleanPrompt = rawPrompt.trim(); const dateTimeContext = resolveCurrentDateTime({ clientTimeZone: body.clientTimeZone, clientNow: body.clientNow });
     const history = Array.isArray(body.history) ? body.history : [];
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
     const userName = typeof body.userName === "string" ? body.userName : "";
@@ -1460,7 +1476,7 @@ const { request, env } = context;
 
     // 2c. Instant Date/Day Check
     if (attachments.length === 0 && !body.image && isBasicDateQuery(cleanPrompt)) {
-      const text = getBasicDateReply(cleanPrompt);
+      const text = getBasicDateReply(cleanPrompt, dateTimeContext);
       return ndjsonResponse(
         [
           { type: "delta", text },
@@ -1470,7 +1486,7 @@ const { request, env } = context;
       );
     }
 
-    // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
+    if (attachments.length === 0 && !body.image && isWeatherQuery(cleanPrompt)) { const wb = await gatherLivePluginData(cleanPrompt, body.selectedPlugins, { fetchFn }); const wr = wb.primaryWeatherResult; if (wr) { const text = wr.directReply; return ndjsonResponse([{ type: "delta", text }, { type: "done", text, showNextStepLine: false, creditDeducted: 0, sources: wb.sources }], request); } } // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
     const hasImageAttachment =
       Boolean(body.image) ||
       attachments.some(
@@ -2015,7 +2031,7 @@ const { request, env } = context;
             isPlaceQuery: needsPlaceOrLocalGrounding(cleanPrompt),
             memoryContext: typeof body.memoryContext === "string" ? body.memoryContext : "",
             intent: detectBrainIntent(cleanPrompt, attachments.length > 0),
-            liveSearchEnabled: false,
+            liveSearchEnabled: false, currentDateTimeContext: buildCurrentDateTimePromptContext(dateTimeContext),
           }
         )
       );
@@ -2193,7 +2209,7 @@ const { request, env } = context;
         memoryContext,
         intent: brainIntent,
         pluginContext,
-        liveSearchEnabled: shouldTryGrounding || liveOkResults.length > 0,
+        liveSearchEnabled: shouldTryGrounding || liveOkResults.length > 0, currentDateTimeContext: buildCurrentDateTimePromptContext(dateTimeContext),
       })
     );
     const wantsUrduScriptTranslation =

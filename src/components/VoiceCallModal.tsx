@@ -373,9 +373,9 @@ export function VoiceCallModal({
         sessionFinalRef.current = t; latest = committedRef.current + t;
         setTranscript(latest);
         if (silenceTimerRef.current) window.clearTimeout(silenceTimerRef.current);
-        if (latest.trim()) silenceTimerRef.current = window.setTimeout(() => { try { rec.stop(); } catch { /* ignore */ } }, instantVoiceGreetingReply(latest) ? 350 : 1200);
+        if (latest.trim()) silenceTimerRef.current = window.setTimeout(() => { userStopRef.current = true; try { rec.stop(); } catch { /* ignore */ } }, instantVoiceGreetingReply(latest) ? 350 : 1200);
       };
-      rec.onend = () => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
+      rec.onend = () => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current && !latest.trim()) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
         if (handledErrorFallback) return;
         if (latest.trim() && activeRef.current) {
           void sendVoiceTurn(latest);
