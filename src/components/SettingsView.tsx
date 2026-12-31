@@ -1456,62 +1456,12 @@ export function SettingsView({
               <div className="space-y-5">
                 <div>
                   <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-                    Plans &amp; allowances
+                    Plans
                   </h2>
                   <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
                     Free vs Omni Pro at Rs 500 per month for local professional users in Pakistan. JazzCash se asaan payment. Koi auto-renewal nahi hai.
                   </p>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <section className="rounded-2xl border-2 border-blue-500 bg-white dark:bg-zinc-900 p-5 space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                          Free
-                        </h3>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                          Current plan · Rs 0
-                        </p>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-full bg-blue-100 dark:bg-blue-950 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                        Active
-                      </span>
-                    </div>
-                    <ul className="space-y-2 text-sm text-zinc-700 dark:text-zinc-300">
-                      <li>
-                        Unlimited chat, images, posters aur video: <strong>{freeAllowanceSummary}</strong> (current app allowance)
-                      </li>
-                      <li>
-                        <strong>{DAILY_WEBSITE_LIMIT}</strong> websites roz banana (limit raat 12 baje reset)
-                    </li>
-                    <li>Voice chat aur voice replies included</li>
-                    <li>Photo 25 MB, file 10 MB, audio 8 MB tak upload</li>
-                    <li>120 saved chats, 100 library items, 50 memories</li>
-                    <li>Card nahi chahiye — hamesha free, koi achanak block nahi, chats safe rehti hain
-                      </li>
-                    </ul>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-zinc-800 pt-3">
-                      </p>
-                  </section>
-                  <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-5 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                          Pro
-                        </h3>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                          Paid plan
-                        </p>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-full bg-zinc-200 dark:bg-zinc-800 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
-                        Paid plan
-                      </span>
-                    </div>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Pro is Rs 500/month via JazzCash below; Free stays free with no card required. Paid token limit will be higher than Free for the full paid month, and both small and large prompts work.
-                  </p>
-                </section>
-              </div>
               <JazzCashPayment />
               </div>
             )}
