@@ -225,7 +225,7 @@ export function SettingsView({
   const rowClass =
     "flex items-center justify-between gap-4 py-3.5 border-b border-zinc-200/70 dark:border-zinc-800/80 last:border-b-0";
   const selectClass =
-    "bg-transparent text-sm text-zinc-800 dark:text-zinc-200 py-1.5 pl-2 pr-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 focus:outline-none cursor-pointer text-right max-w-[200px]";
+    "max-w-[58vw] sm:max-w-[280px] bg-transparent text-sm text-zinc-800 dark:text-zinc-200 py-1.5 pl-2 pr-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 focus:outline-none cursor-pointer text-right max-w-[200px]";
 
   const handleTestVoice = () => {
     if (testingVoice) {
@@ -417,7 +417,7 @@ export function SettingsView({
                   >
                     {OMNI_MODELS.map((m) => (
                       <option key={m.id} value={m.id} className="bg-white dark:bg-zinc-900">
-                        {m.name} ({m.subtitle})
+                        {m.name}
                       </option>
                     ))}
                   </select>
@@ -442,7 +442,7 @@ export function SettingsView({
                   >
                     {LANGUAGE_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value} className="bg-white dark:bg-zinc-900">
-                        {opt.label}
+                        {opt.value === "auto" ? "Auto-detect" : opt.label}
                       </option>
                     ))}
                   </select>
@@ -597,7 +597,7 @@ export function SettingsView({
                     className={selectClass}
                   >
                     <option value="auto" className="bg-white dark:bg-zinc-900">
-                      Auto · Urdu (ur-PK) for Roman Urdu
+                      Auto (Urdu)
                     </option>
                     <option value="ur-PK" className="bg-white dark:bg-zinc-900">
                       Urdu (ur-PK)
@@ -1462,7 +1462,7 @@ export function SettingsView({
                     Free vs Omni Pro at Rs 500 per month for local professional users in Pakistan. JazzCash se asaan payment. Koi auto-renewal nahi hai.
                   </p>
                 </div>
-              <p className="text-sm text-zinc-600 dark:text-zinc-400">Paid plan: Pro is Rs 500/month via JazzCash (Rs 500 per month for a full paid month; both small and large prompts work).</p><JazzCashPayment />
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">Pro mein chhoti aur bari, dono tarah ki prompts chalti hain.</p><JazzCashPayment />
               </div>
             )}
 
