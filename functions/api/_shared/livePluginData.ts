@@ -106,7 +106,7 @@ export function extractWeatherPlace(prompt: string): string | null {
     .replace(/[?!.,;:()[\]{}"'’]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (!clean) return null;
+  if (!clean) return null; const meinPlace = clean.match(/\b([A-Za-z][A-Za-z'-]{1,30})\s+(?:mein|main|me)\b[^?]*$/i); if (meinPlace && !/^(hai|kesa|kaisi|kaisa|aj|aaj|mosam|mausam|weather)$/i.test(meinPlace[1])) return meinPlace[1];
 
   // Strip common trailing filler words
   const stripTrailing = (s: string) =>
@@ -154,7 +154,7 @@ export function extractWeatherPlace(prompt: string): string | null {
       .trim();
     if (
       candidate.length >= 2 &&
-      candidate.length <= 60 &&
+      candidate.length <= 40 && candidate.split(/\s+/).length <= 4 &&
       !/^(?:the|today|tomorrow|current|live|right now|my|local|outside|here)$/i.test(candidate) && !/\b(explain|difference|between|climate|what|how|why|aaj|abhi)\b/i.test(candidate)
     ) {
       return candidate;

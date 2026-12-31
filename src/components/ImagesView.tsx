@@ -489,7 +489,7 @@ export function ImagesView({
             setStatusText(nextStatus);
           }
         },
-        onInterimImage: (interim) => {
+        onInterimImage: (interim) => { setErrorDiagnostic(""); setNotice("");
           if (controller.signal.aborted) return;
           setResult({
             dataUrl: interim.dataUrl,

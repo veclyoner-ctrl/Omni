@@ -1470,7 +1470,7 @@ export function SettingsView({
                           Free
                         </h3>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                          Current plan · $0
+                          Current plan · Rs 0
                         </p>
                       </div>
                       <span className="px-2.5 py-1 rounded-full bg-blue-100 dark:bg-blue-950 text-[11px] font-semibold text-blue-700 dark:text-blue-300">

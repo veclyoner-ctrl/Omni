@@ -1317,7 +1317,7 @@ export default function App() {
   const activeModelMeta = resolveOmniModel(settings.model);
   const effectiveThinking = Boolean(activeModelMeta.supportsThinking && settings.thinking);
 
-  const handleNewChat = () => {
+  const handleNewChat = () => { try { if (window.location.hash !== viewHash("chat")) window.history.pushState({}, "", viewHash("chat")); } catch {}
     abortRef.current?.abort();
     setIsStreaming(false); sendLockRef.current = false;
     setActiveChatId(null);
@@ -2983,7 +2983,7 @@ export default function App() {
             ...m,
             statusText: undefined,
             timestamp: m.timestamp || Date.now(),
-            truncated: checkTrunc || m.truncated || undefined,
+            truncated: checkTrunc || undefined,
             showNextStepLine: false,
           };
         });
@@ -3496,7 +3496,7 @@ export default function App() {
         onNewChat={handleNewChat}
         chats={chats}
         activeChatId={activeChatId}
-        onSelectChat={(id) => {
+        onSelectChat={(id) => { try { if (window.location.hash !== viewHash("chat")) window.history.pushState({}, "", viewHash("chat")); } catch {}
           setActiveChatId(id);
           setActiveView("chat");
         }}
