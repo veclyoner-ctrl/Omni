@@ -17,7 +17,7 @@ import {
   getLocalizedChatFallback,
   streamChatWithRetry,
 } from "../utils/chatStream";
-import { chooseRecordingMimeType, readTranscriptionText } from "../utils/voiceInput";
+import { chooseRecordingMimeType, readTranscriptionText } from "../utils/voiceInput"; import { instantVoiceGreetingReply } from "../utils/voiceGreeting";
 
 interface VoiceCallModalProps {
   open: boolean;
@@ -161,14 +161,14 @@ export function VoiceCallModal({
   }, [videoOn, facingMode, open]);
 
   const finishListening = () => { if (activeRef.current && !mutedRef.current) { setStatus("Listening"); startListening(); } else if (activeRef.current) setStatus("Ready"); };
-  const speakText = (text: string, onDone: () => void = finishListening) => {
+  const speakText = (text: string, onDone: () => void = finishListening, instant = false) => {
     if (!activeRef.current) return;
     setStatus("Speaking");
     speakOmniText(text, {
       voiceLang: voiceCallLanguageOption(callLanguageRef.current).recognitionLang,
       voiceType,
       voiceRate,
-      voiceRateCustomized,
+      voiceRateCustomized, instant,
       onEnd: onDone,
       onError: onDone,
       onCancel: () => { speechBusyRef.current = false; pendingRestRef.current = null; },
@@ -178,7 +178,7 @@ export function VoiceCallModal({
   const sendVoiceTurn = async (text: string) => {
     const cleanText = text.trim();
     if (!cleanText || !activeRef.current) return;
-    const turn = ++turnRef.current;
+    const turn = ++turnRef.current; const instantReply = instantVoiceGreetingReply(cleanText); if (instantReply) { abortRef.current?.abort(); setMicHint(""); setReply(instantReply); historyRef.current = [...historyRef.current.slice(-8), { role: "user", content: cleanText }, { role: "assistant", content: instantReply }]; speakText(instantReply, finishListening, true); return; }
     earlySpokenRef.current = "";
     pendingRestRef.current = null;
     speechBusyRef.current = false;
@@ -373,7 +373,7 @@ export function VoiceCallModal({
         sessionFinalRef.current = t; latest = committedRef.current + t;
         setTranscript(latest);
         if (silenceTimerRef.current) window.clearTimeout(silenceTimerRef.current);
-        if (latest.trim()) silenceTimerRef.current = window.setTimeout(() => { try { rec.stop(); } catch { /* ignore */ } }, 1200);
+        if (latest.trim()) silenceTimerRef.current = window.setTimeout(() => { try { rec.stop(); } catch { /* ignore */ } }, instantVoiceGreetingReply(latest) ? 350 : 1200);
       };
       rec.onend = () => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
         if (handledErrorFallback) return;
