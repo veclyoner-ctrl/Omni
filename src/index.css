@@ -458,7 +458,7 @@ textarea[lang=ur],input[lang=ur]{font-family:var(--font-urdu);font-size:18px;lin
 
 
 
-.omni-chat code, .omni-chat pre { font-family: Menlo, ui-monospace, monospace; }
+.omni-chat { letter-spacing: 0; word-spacing: 0.06em; } .omni-chat code, .omni-chat pre { font-family: Menlo, ui-monospace, monospace; }
 textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-family: var(--font-urdu); font-size: 18px; line-height: 2.2; text-align: right; }
 /* Sirf chats font: English Arial, Urdu Noto Nastaliq, code Menlo. Baaki UI nahi. Arial sirf Latin range mein, taake Urdu hamesha Nastaliq mein aaye. */
 @font-face { font-family: "Omni Chat Arial"; src: local("Arial"), local("Helvetica Neue"), local("Helvetica"); unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F, U+20A0-20BF; }
@@ -467,11 +467,11 @@ textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message te
 .omni-chat, textarea[aria-label="Ask Omni"], textarea[aria-label="Edit message text"] { font-family: "Omni Chat Arial", Arial, "Noto Nastaliq Urdu", Helvetica, sans-serif; }
 /* Urdu asaan sirf chats: Mehr Nastaliq pehle, Noto Nastaliq Urdu fallback. Baaki UI change nahi. */
 @font-face { font-family: "Mehr Nastaliq"; src: local("Mehr Nastaliq Web"), local("Mehr"), url("https://cdn.jsdelivr.net/npm/mehr-nastaliq@1.2.0/fonts/mehr.woff2") format("woff2"); font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF; }
-.omni-chat, .omni-chat .font-urdu, textarea[aria-label="Ask Omni"], textarea[aria-label="Edit message text"], textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-family: "Omni Chat Arial", Arial, "Mehr Nastaliq", "Noto Nastaliq Urdu", Helvetica, sans-serif; }
+.omni-chat .font-urdu, textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-family: "Omni Chat Arial", Arial, "Mehr Nastaliq", "Noto Nastaliq Urdu", Helvetica, sans-serif; }
 .omni-chat .font-urdu { font-size: 1.12em; line-height: 2.25; letter-spacing: 0; }
 
 /* Urdu alfaaz alag saaf sirf chats: Noto Nastaliq Urdu pehle (Mehr se bara aur saaf parha jata hai, alfaaz jude nahi lagte), Mehr Nastaliq fallback. Plain Arial/Helvetica stack se hataye taake woh Urdu glyphs na le lein; English sirf Latin-range Omni Chat Arial. Letter-spacing nahi (haroof toot-te hain), sirf word-spacing. Baaki UI change nahi. */
-.omni-chat, .omni-chat .font-urdu, textarea[aria-label="Ask Omni"], textarea[aria-label="Edit message text"], textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-family: "Omni Chat Arial", "Noto Nastaliq Urdu", "Mehr Nastaliq", sans-serif; }
+.omni-chat .font-urdu, textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-family: "Omni Chat Arial", "Noto Nastaliq Urdu", "Mehr Nastaliq", sans-serif; }
 .omni-chat .font-urdu { font-size: 1.18em; line-height: 2.35; letter-spacing: 0; word-spacing: 0.14em; }
 textarea[aria-label="Ask Omni"], textarea[aria-label="Edit message text"] { letter-spacing: 0; word-spacing: 0.1em; }
 textarea[aria-label="Ask Omni"][lang="ur"], textarea[aria-label="Edit message text"][lang="ur"] { font-size: 19px; line-height: 2.35; word-spacing: 0.14em; }
