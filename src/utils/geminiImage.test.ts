@@ -213,19 +213,19 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     assert.equal(result.provider, "pollinations");
     assert.equal(result.fallbackUsed, true);
     assert.equal(result.mimeType, "image/png");
-    assert.equal(result.model, "pollinations-flux");
+    assert.equal(result.model, "pollinations-sana");
     assert.ok(result.dataUrl.startsWith("data:image/png;base64,"));
 
     const fallbackUrl = requestedUrls.find((u) => u.includes("image.pollinations.ai"));
     assert.ok(fallbackUrl);
     assert.ok(fallbackUrl.includes("width=768"));
     assert.ok(fallbackUrl.includes("height=1138"));
-    assert.ok(fallbackUrl.includes("model=flux"));
+    assert.ok(fallbackUrl.includes("model=sana"));
     assert.ok(fallbackUrl.includes("nologo=true"));
     assert.ok(fallbackUrl.includes("coffee%20shop%20poster"));
   });
 
-  it("auto-retries fallback across different models and seeds when first attempt returns HTML or invalid bytes", async () => {
+  it("auto-retries fallback with Sana and different seeds when first attempt returns HTML or invalid bytes", async () => {
     const urls: string[] = [];
     const fetchFn: typeof fetch = async (input) => {
       urls.push(String(input));
@@ -248,11 +248,11 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.model, "pollinations-turbo");
+    assert.equal(result.model, "pollinations-sana");
     assert.equal(result.mimeType, "image/jpeg");
     assert.equal(urls.length, 2);
-    assert.ok(urls[0].includes("model=flux"));
-    assert.ok(urls[1].includes("model=turbo"));
+    assert.ok(urls[0].includes("model=sana"));
+    assert.ok(urls[1].includes("model=sana"));
     const seed0 = new URL(urls[0]).searchParams.get("seed");
     const seed1 = new URL(urls[1]).searchParams.get("seed");
     assert.notEqual(seed0, seed1);
