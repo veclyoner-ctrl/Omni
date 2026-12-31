@@ -1451,6 +1451,7 @@ export default function App() {
       voiceType: settings.voiceType || "default",
       voiceRate: settings.voiceRate ?? DEFAULT_SETTINGS.voiceRate,
       voiceRateCustomized: settings.voiceRateCustomized,
+      instant: true,
     });
   };
 
