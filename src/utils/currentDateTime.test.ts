@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { buildCurrentDateTimePromptContext, getCurrentDateTimeReply, isCurrentDateTimeQuery, resolveCurrentDateTime } from "./currentDateTime.ts";
-import { extractWeatherPlace, gatherLivePluginData, isWeatherQuery } from "../../functions/api/_shared/livePluginData.ts";
+import { extractWeatherPlace, gatherLivePluginData, isPureWeatherQuery, isWeatherQuery } from "../../functions/api/_shared/livePluginData.ts";
 
 const ctx = resolveCurrentDateTime({ clientTimeZone: "Asia/Karachi", serverNow: new Date("2026-12-31T15:31:00Z") });
 
@@ -30,6 +30,8 @@ test("Roman Urdu weather city recognition and live gather", async () => {
   assert.equal(extractWeatherPlace("Karachi ka aaj ka weather batao"), "Karachi");
   assert.equal(extractWeatherPlace("aaj ka mausam batao"), null);
   assert.equal(isWeatherQuery("Explain the difference between weather and climate"), false);
+  assert.equal(isPureWeatherQuery("Karachi ka aaj ka weather batao"), true);
+  assert.equal(isPureWeatherQuery("asalam o alikum, mujy batao pakstan ka captal kya hai aur aj ka mosam kesa hai lahore mein?"), false);
   const fetchFn = async (url: string) => new Response(JSON.stringify(String(url).includes("geocoding") ? { results: [{ name: "Karachi", country: "Pakistan", admin1: "Sindh", latitude: 24.86, longitude: 67, timezone: "Asia/Karachi" }] } : { current: { temperature_2m: 24, apparent_temperature: 25, relative_humidity_2m: 40, weather_code: 0, wind_speed_10m: 10 }, daily: { temperature_2m_max: [28], temperature_2m_min: [18], precipitation_probability_max: [0], weather_code: [0] } }), { status: 200, headers: { "Content-Type": "application/json" } });
   const bundle = await gatherLivePluginData("Karachi ka aaj ka weather batao", [], { fetchFn: fetchFn as never });
   assert.match(bundle.primaryWeatherResult?.directReply || "", /Karachi/);
@@ -44,7 +46,7 @@ test("client clock, both servers, salam style, actions, call silence wiring", ()
   for (const path of ["functions/api/chat.ts", "server.ts"]) {
     const src = readFileSync(path, "utf8");
     assert.match(src, /buildCurrentDateTimePromptContext\(dateTimeContext\)/, path);
-    assert.match(src, /isWeatherQuery\(cleanPrompt\)/, path);
+    assert.match(src, /isPureWeatherQuery\(cleanPrompt\)/, path);
     assert.match(src, /وعلیکم السلام ورحمۃ اللہ وبرکاتہ/, path);
     assert.match(src, /Kaise hain aap\?/, path);
   }

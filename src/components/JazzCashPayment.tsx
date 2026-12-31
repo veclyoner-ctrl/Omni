@@ -10,8 +10,8 @@ type JazzCashDetails = {
 };
 
 const FREE_FEATURES = [
-  "Unlimited AI chat — roz bina limit baat karein",
-  "Unlimited images aur video creation",
+  "AI chat (Omni ki taraf se roz ki cap nahi) — roz bina limit baat karein",
+  "Images aur video creation (Omni ki taraf se roz ki cap nahi)",
   "Roz 10 websites banana (limit raat 12 baje reset)",
   "Voice chat aur voice replies included",
   "Photo 25 MB, file 10 MB, audio 8 MB tak upload",
@@ -21,29 +21,29 @@ const FREE_FEATURES = [
 
 const PRO_FEATURES = [
   "Free ki har cheez, aur:",
-  "Unlimited chat — bina limit baat karein",
+  "Chat, images, video aur voice Free jaisi hi bina roz cap — bina limit baat karein",
   "Advanced models ke saath behtar jawab",
-  "Zyada image creation aur voice",
+  "Images/video par Free se zyada dawa nahi, wahi bina roz cap",
   "Lambi memory aur zyada context",
   "Priority access — jawab pehle",
   "Files, documents aur tools ka zyada istemal",
-  "Unlimited websites banana (free par roz 10)",
+  "Websites roz 10 se zyada banana (Free par roz 10)",
 ];
 
 const COMPARE_ROWS: Array<[string, string, string]> = [
-  ["AI chat", "Unlimited", "Unlimited"],
+  ["AI chat", "Bina roz cap", "Bina roz cap"],
   ["Uploads", "Photo 25 MB, file 10 MB, audio 8 MB", "Zyada badi files"],
-  ["Images aur video", "Unlimited", "Unlimited + advanced"],
-  ["Voice chat aur replies", "Included", "Zyada"],
+  ["Images aur video", "Bina roz cap", "Bina roz cap + advanced"],
+  ["Voice chat aur replies", "Included", "Included"],
   ["Saved chats / library / memories", "120 / 100 / 50", "Zyada"],
   ["Advanced models", "—", "Yes"],
   ["Priority access", "—", "Yes"],
-  ["Websites banana", "Roz 10 (raat 12 baje reset)", "Unlimited"],
+  ["Websites banana", "Roz 10 (raat 12 baje reset)", "Roz 10 se zyada"],
   ["Payment", "Hamesha free, card nahi chahiye", "JazzCash Rs 500/month"],
 ];
 
 const FAQS: Array<[string, string]> = [
-  ["Free plan par koi pareshani hogi?", "Bilkul nahi. Free plan hamesha free hai, card nahi chahiye aur koi achanak block nahi hota. Chat, images aur video unlimited hain; sirf websites ki roz 10 wali limit raat 12 baje khud reset ho jati hai, aur aap ki chats hamesha safe rehti hain."],
+  ["Free plan par koi pareshani hogi?", "Bilkul nahi. Free plan hamesha free hai, card nahi chahiye aur koi achanak block nahi hota. Chat, images aur video par Omni ki taraf se roz ki cap nahi hai; sirf websites ki roz 10 wali limit raat 12 baje khud reset ho jati hai, aur aap ki chats hamesha safe rehti hain."],
   ["Payment kaise karoon?", "Omni Pro card par Get Pro dabayein. JazzCash number aur QR scanner seedha neeche khul jayega. Rs 500 us number par bhejein aur screenshot bhej dein."],
   ["QR scanner kaise kaam karta hai?", "QR scan karne se JazzCash number, account name aur Rs 500 amount dikh jata hai. Phir JazzCash app mein wohi number likh kar payment karein."],
   ["Pro kab activate hoga?", "Payment ka screenshot milne aur verify hone ke baad aap ke account par Omni Pro activate kar diya jata hai."],
@@ -112,7 +112,7 @@ export default function JazzCashPayment() {
     <div className="mt-4">
       <div className="text-center">
         <p className="text-sm opacity-60">Omni</p>
-        <h3 className="mt-1 text-3xl font-bold">Pricing</h3>
+        <h3 className="mt-1 text-3xl font-bold">Plans</h3>
         <p className="mt-2 text-sm leading-6 opacity-70">
           Apne liye sahi plan chunein. Paid plan par seedha JazzCash payment khulta hai.
         </p>

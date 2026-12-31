@@ -407,7 +407,7 @@ export function PluginsView({
               </span>
               {" · "}
               <span className="tabular-nums text-emerald-700 dark:text-emerald-400 font-medium">
-                {builtInCount} works now
+                {builtInCount} plugins working now
               </span>
               {" · "}
               <span className="tabular-nums">{visibleCatalog.length} total</span>

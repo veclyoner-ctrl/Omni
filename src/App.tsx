@@ -3630,7 +3630,7 @@ export default function App() {
         </header>
 
         {/* Single dismissible install banner (hidden when installed or dismissed) */}
-        {shouldShowInstallBanner({ isInstalled, dismissed: installBannerDismissed }) && (
+        {shouldShowInstallBanner({ isInstalled, dismissed: installBannerDismissed }) && !user && (
           <div className="mx-3 sm:mx-4 mb-1.5 flex items-center justify-between gap-3 rounded-xl border border-blue-200/70 dark:border-blue-900/60 bg-blue-50/75 dark:bg-blue-950/35 px-3.5 py-2 text-xs sm:text-sm animate-omni-in shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <Download className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />

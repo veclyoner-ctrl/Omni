@@ -302,7 +302,7 @@ export const VERIFIED_SCENIC_FALLBACK_URLS = {
     "https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=1080&h=1350&q=80",
   restaurantPizza:
     "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=1080&h=1350&q=80",
-  restaurantBiryani:
+  restaurantPizzaWood:    "https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=1080&h=1350&q=80",  restaurantBiryani:
     "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=1080&h=1350&q=80",
   restaurantGrill:
     "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=1080&h=1350&q=80",
@@ -406,7 +406,7 @@ export const POSTER_TEMPLATES: PosterTemplateItem[] = [
       "Wood-fired pepperoni and mozzarella pizza on rustic dark slate table, fresh basil leaves, glowing oven embers in background",
     styleId: "vibrant_combo",
     sizePresetId: "poster_default",
-    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.restaurantPizza,
+    previewUrl: VERIFIED_SCENIC_FALLBACK_URLS.restaurantPizzaWood,
     exactTextMode: true,
     fields: {
       brand: "OVEN & CRUST",

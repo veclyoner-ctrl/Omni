@@ -92,7 +92,7 @@ import {
   loadUserPluginConnections,
 } from "./functions/api/_shared/pluginOAuth.ts";
 import {
-  gatherLivePluginData, isWeatherQuery,
+  gatherLivePluginData, isPureWeatherQuery,
   looksLikeDisconnectedSearchRefusal,
 } from "./functions/api/_shared/livePluginData.ts"; import { gatherAccountPluginContext, isAccountPluginId, sanitizeAccountPluginCredentials, verifyAccountPlugin } from "./functions/api/_shared/accountPlugins.ts";
 import {
@@ -2260,7 +2260,7 @@ async function startServer() {
       return;
     }
 
-    if (attachments.length === 0 && isWeatherQuery(cleanPrompt)) { const wb = await gatherLivePluginData(cleanPrompt, selectedPlugins); const wr = wb.primaryWeatherResult; if (wr) { sendEvent({ type: "delta", text: wr.directReply }); sendEvent({ type: "done", text: wr.directReply, showNextStepLine: false, creditDeducted: 0, sources: wb.sources }); res.end(); return; } } // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
+    if (attachments.length === 0 && isPureWeatherQuery(cleanPrompt)) { const wb = await gatherLivePluginData(cleanPrompt, selectedPlugins); const wr = wb.primaryWeatherResult; if (wr) { sendEvent({ type: "delta", text: wr.directReply }); sendEvent({ type: "done", text: wr.directReply, showNextStepLine: false, creditDeducted: 0, sources: wb.sources }); res.end(); return; } } // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
     const safeAttachments = Array.isArray(attachments) ? attachments : [];
     const hasImageAttachment = safeAttachments.some(
       (att: Record<string, unknown>) =>
