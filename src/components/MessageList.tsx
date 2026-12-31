@@ -162,7 +162,7 @@ function ReactionButtons({ msgId, onShowToast }: { msgId: string; onShowToast?: 
     }
   };
 
-  return (
+  return (<>
     <button
       type="button"
       onClick={handle}
@@ -174,8 +174,8 @@ function ReactionButtons({ msgId, onShowToast }: { msgId: string; onShowToast?: 
           : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
       }`}
     >
-      <Volume2 className="w-3.5 h-3.5" /></button>{extraActions}<button type="button" hidden aria-hidden="true" tabIndex={-1}>
-    </button>
+      <Volume2 className="w-3.5 h-3.5" /></button>{extraActions}</>
+  
   );
 }
 
