@@ -79,6 +79,11 @@ export function VoiceCallModal({
   const activeRef = useRef(false); const userStopRef = useRef(false); const mutedRef = useRef(false); const committedRef = useRef(""); const sessionFinalRef = useRef("");
   const abortRef = useRef<AbortController | null>(null);
   const historyRef = useRef<Array<{ role: "user" | "assistant"; content: string }>>([]);
+  const silenceTimerRef = useRef<number | null>(null);
+  const earlySpokenRef = useRef("");
+  const pendingRestRef = useRef<string | null>(null);
+  const speechBusyRef = useRef(false);
+  const turnRef = useRef(0);
   const switchCallLanguage = (next: VoiceCallLanguage) => { callLanguageRef.current = next; setCallLanguage(next); try { window.localStorage.setItem("omni-voice-call-language", next); } catch {} try { recRef.current?.stop(); } catch {} setMicHint(`Listening in ${voiceCallLanguageOption(next).languageName} — Omni will reply in the same language.`); };
 
   const stopCamera = () => {
@@ -101,6 +106,7 @@ export function VoiceCallModal({
   };
 
   const stopInputCapture = () => {
+    if (silenceTimerRef.current) { window.clearTimeout(silenceTimerRef.current); silenceTimerRef.current = null; }
     try {
       recRef.current?.stop();
     } catch {
@@ -110,7 +116,7 @@ export function VoiceCallModal({
     stopRecorder();
   };
 
-  const stopAll = () => { userStopRef.current = true;
+  const stopAll = () => { userStopRef.current = true; turnRef.current++; pendingRestRef.current = null; speechBusyRef.current = false;
     activeRef.current = false;
     abortRef.current?.abort();
     abortRef.current = null;
@@ -154,7 +160,8 @@ export function VoiceCallModal({
     }
   }, [videoOn, facingMode, open]);
 
-  const speakText = (text: string) => {
+  const finishListening = () => { if (activeRef.current && !mutedRef.current) { setStatus("Listening"); startListening(); } else if (activeRef.current) setStatus("Ready"); };
+  const speakText = (text: string, onDone: () => void = finishListening) => {
     if (!activeRef.current) return;
     setStatus("Speaking");
     speakOmniText(text, {
@@ -162,23 +169,19 @@ export function VoiceCallModal({
       voiceType,
       voiceRate,
       voiceRateCustomized,
-      onEnd: () => {
-        if (activeRef.current && !mutedRef.current) {
-          setStatus("Listening");
-          startListening();
-        } else if (activeRef.current) {
-          setStatus("Ready");
-        }
-      },
-      onError: () => {
-        if (activeRef.current) setStatus("Ready");
-      },
+      onEnd: onDone,
+      onError: onDone,
+      onCancel: () => { speechBusyRef.current = false; pendingRestRef.current = null; },
     });
   };
 
   const sendVoiceTurn = async (text: string) => {
     const cleanText = text.trim();
     if (!cleanText || !activeRef.current) return;
+    const turn = ++turnRef.current;
+    earlySpokenRef.current = "";
+    pendingRestRef.current = null;
+    speechBusyRef.current = false;
     setMicHint("");
     setReply("");
     setStatus("Thinking");
@@ -207,8 +210,23 @@ export function VoiceCallModal({
         },
         callbacks: {
           onDelta: (_delta, fullText) => {
-            if (!activeRef.current) return;
+            if (!activeRef.current || turn !== turnRef.current) return;
             setReply(fullText);
+            if (earlySpokenRef.current) return;
+            const m = fullText.match(/^\s*[\s\S]{8,}?[.!?۔؟](?=\s|$)/);
+            if (!m) return;
+            const first = m[0].trim();
+            if (first.length < 10) return;
+            earlySpokenRef.current = first;
+            speechBusyRef.current = true;
+            speakText(first, () => {
+              speechBusyRef.current = false;
+              if (turn !== turnRef.current || !activeRef.current) return;
+              const rest = pendingRestRef.current;
+              pendingRestRef.current = null;
+              if (rest === null) return;
+              if (rest.trim()) speakText(rest); else finishListening();
+            });
           },
         },
       });
@@ -225,12 +243,23 @@ export function VoiceCallModal({
         { role: "user", content: cleanText },
         { role: "assistant", content: finalReply },
       ];
-      speakText(finalReply);
+      if (turn !== turnRef.current) return;
+      const early = earlySpokenRef.current;
+      if (!early) speakText(finalReply);
+      else {
+        const rest = finalReply.startsWith(early) ? finalReply.slice(early.length).trim() : "";
+        if (speechBusyRef.current) pendingRestRef.current = rest;
+        else if (rest) speakText(rest);
+        else finishListening();
+      }
     } catch {
       if (!activeRef.current) return;
+      if (turn !== turnRef.current) return;
       const fallback = getLocalizedChatFallback(cleanText, languagePreference);
       setReply(fallback);
-      speakText(fallback);
+      if (!earlySpokenRef.current) speakText(fallback);
+      else if (speechBusyRef.current) pendingRestRef.current = "";
+      else finishListening();
     } finally {
       if (abortRef.current === ctrl) {
         abortRef.current = null;
@@ -343,6 +372,8 @@ export function VoiceCallModal({
         }
         sessionFinalRef.current = t; latest = committedRef.current + t;
         setTranscript(latest);
+        if (silenceTimerRef.current) window.clearTimeout(silenceTimerRef.current);
+        if (latest.trim()) silenceTimerRef.current = window.setTimeout(() => { try { rec.stop(); } catch { /* ignore */ } }, 1200);
       };
       rec.onend = () => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { committedRef.current += sessionFinalRef.current; sessionFinalRef.current = ""; rec.lang = voiceCallLanguageOption(callLanguageRef.current).recognitionLang; setStatus("Listening"); try { rec.start(); } catch { window.setTimeout(() => { if (!handledErrorFallback && !userStopRef.current && activeRef.current && !mutedRef.current) { try { rec.start(); } catch { /* user can tap the orb */ } } }, 60); } return; }
         if (handledErrorFallback) return;
@@ -383,6 +414,7 @@ export function VoiceCallModal({
   const handleOrbTap = () => {
     if (status === "Speaking") {
       // Natural barge-in: stop speaking immediately and listen
+      turnRef.current++; pendingRestRef.current = null; speechBusyRef.current = false; abortRef.current?.abort();
       stopOmniSpeech();
       if (!muted) {
         startListening();
