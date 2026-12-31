@@ -101,6 +101,17 @@ export function isWeatherQuery(text: string): boolean {
  * weather questions (e.g. "What is the weather in London right now?" -> "London",
  * "Karachi ka mausam batao" -> "Karachi").
  */
+export function isPureWeatherQuery(text: string): boolean {
+  if (!isWeatherQuery(text)) return false;
+  const t = (text || "").toLowerCase();
+  if (/\b(ass?alam|asalam|salam|hello|hi|hey|namaste|adaab)\b/.test(t)) return false;
+  if (/\b(aur|and|plus|phir|also)\b/.test(t)) return false;
+  if ((t.match(/\?/g) || []).length > 1) return false;
+  if (/;/.test(t)) return false;
+  if (/\b(capital|captal|price|rate|dollar|rupee|waqt|tareekh|who|kab|kyun|kaise|population|abadi|president|wazir)\b/.test(t)) return false;
+  return true;
+}
+
 export function extractWeatherPlace(prompt: string): string | null {
   let clean = (prompt || "")
     .replace(/[?!.,;:()[\]{}"'’]+/g, " ")
@@ -309,9 +320,9 @@ export async function fetchOpenMeteoWeather(
       const dCode = wx.daily?.weather_code?.[i];
       const dPrecip = wx.daily?.precipitation_probability_max?.[i];
       if (typeof dHigh === "number" && typeof dLow === "number") {
-        const label = i === 0 ? "Today" : i === 1 ? "Tomorrow" : days[i];
+        const label = i === 0 ? `Today (${days[i]})` : i === 1 ? `Tomorrow (${days[i]})` : days[i];
         forecastLines.push(
-          `- ${label} (${days[i]}): ${describeWmoCode(dCode)}, High ${Math.round(dHigh * 10) / 10}°C (${cToF(dHigh)}°F) / Low ${Math.round(dLow * 10) / 10}°C (${cToF(dLow)}°F)${
+          `- ${label}: ${describeWmoCode(dCode)}, High ${Math.round(dHigh * 10) / 10}°C (${cToF(dHigh)}°F) / Low ${Math.round(dLow * 10) / 10}°C (${cToF(dLow)}°F)${
             typeof dPrecip === "number" ? `, precip chance ${Math.round(dPrecip)}%` : ""
           }`
         );
@@ -713,7 +724,7 @@ export async function gatherLivePluginData(
     tasks.push(fetchLiveNewsHeadlines(prompt, deps));
   }
   let specificTriggered = weatherTriggered;
-  if (activeBuiltIns.has("currency") && isCurrencyQuery(prompt)) { specificTriggered = true; tasks.push(fetchCurrencyRate(prompt, deps)); }
+  if (isCurrencyQuery(prompt)) { specificTriggered = true; tasks.push(fetchCurrencyRate(prompt, deps)); }
   if (activeBuiltIns.has("dictionary") && extractDictionaryWord(prompt)) { specificTriggered = true; tasks.push(fetchDictionaryEntry(prompt, deps)); }
   if (activeBuiltIns.has("books") && /\b(books?|novels?|author)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchBooks(prompt, deps)); }
   if (activeBuiltIns.has("hacker-news") && /hacker\s*news|\bhn\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchHackerNews(prompt, deps)); }
@@ -741,7 +752,9 @@ export async function gatherLivePluginData(
           "IMPORTANT: Live data below was ALREADY fetched from real no-key APIs for this exact request. Ground your answer directly in these exact numbers, headlines, or facts. Include the place/title, units, and source. NEVER say your search tool is disconnected when live data is provided below.",
           ...okResults.map((r) => r.contextText),
         ].join("\n\n")
-      : "";
+      : isCurrencyQuery(prompt)
+        ? "IMPORTANT: The live exchange rate could NOT be fetched for this request. Do NOT state any exchange rate number and do NOT call any rate live/current. Clearly say the live rate could not be confirmed right now."
+        : "";
 
   const sources = okResults.flatMap((r) => r.sources);
   return { results, combinedContext, primaryWeatherResult, sources };

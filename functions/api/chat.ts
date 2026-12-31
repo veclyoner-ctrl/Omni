@@ -65,7 +65,7 @@ import {
   getActiveBuiltInPluginFlags,
 } from "../../src/utils/plugins.ts";
 import {
-  gatherLivePluginData, isWeatherQuery,
+  gatherLivePluginData, isPureWeatherQuery,
   looksLikeDisconnectedSearchRefusal,
 } from "./_shared/livePluginData.ts"; import { gatherAccountPluginContext, sanitizeAccountPluginCredentials } from "./_shared/accountPlugins.ts";
 import { verifyOmniGoogleRequest } from "./_shared/google.ts";
@@ -1486,7 +1486,7 @@ const { request, env } = context;
       );
     }
 
-    if (attachments.length === 0 && !body.image && isWeatherQuery(cleanPrompt)) { const wb = await gatherLivePluginData(cleanPrompt, body.selectedPlugins, { fetchFn }); const wr = wb.primaryWeatherResult; if (wr) { const text = wr.directReply; return ndjsonResponse([{ type: "delta", text }, { type: "done", text, showNextStepLine: false, creditDeducted: 0, sources: wb.sources }], request); } } // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
+    if (attachments.length === 0 && !body.image && isPureWeatherQuery(cleanPrompt)) { const wb = await gatherLivePluginData(cleanPrompt, body.selectedPlugins, { fetchFn }); const wr = wb.primaryWeatherResult; if (wr) { const text = wr.directReply; return ndjsonResponse([{ type: "delta", text }, { type: "done", text, showNextStepLine: false, creditDeducted: 0, sources: wb.sources }], request); } } // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
     const hasImageAttachment =
       Boolean(body.image) ||
       attachments.some(
