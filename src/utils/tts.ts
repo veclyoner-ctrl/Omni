@@ -1380,6 +1380,7 @@ export interface SpeakOmniOptions {
   voiceLang: VoiceLang;
   voiceType: VoiceType;
   voiceRate?: number;
+  instant?: boolean;
   voiceRateCustomized?: boolean;
   onStart?: (info: SpeechPlaybackInfo) => void;
   onEnd?: () => void;
@@ -1759,7 +1760,7 @@ export function speakOmniText(rawText: string, options: SpeakOmniOptions): boole
   };
 
   // --- Primary: Cloud TTS (/api/tts) with prefetching & seamless browser fallback ---
-  const canUseCloudAudio =
+  const canUseCloudAudio = !options.instant &&
     typeof fetch === "function" &&
     typeof Audio !== "undefined" &&
     typeof URL !== "undefined" &&
