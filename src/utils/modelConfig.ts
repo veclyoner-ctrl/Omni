@@ -34,8 +34,8 @@ export const PUBLIC_IMAGE_MODELS = [
 export const IMAGE_FALLBACK_PROVIDER = "pollinations" as const;
 export const POLLINATIONS_BACKGROUND_PROVIDER = "pollinations-flux" as const;
 
-// Default free T2I provider fallback sequence (Flux -> Turbo -> Sana).
-export const IMAGE_FALLBACK_MODELS = ["flux", "turbo", "sana"] as const;
+// Pollinations free/anonymous serves Sana only; Workers AI FLUX.2/FLUX.1 run before it (see IMAGE_FALLBACK_ORDER).
+export const IMAGE_FALLBACK_MODELS = ["sana"] as const;
 export const POLLINATIONS_IMAGE_MODELS = IMAGE_FALLBACK_MODELS;
 
 // Background-only poster fallback retries Flux once with a new seed, then falls through to Sana and Turbo.
@@ -64,9 +64,9 @@ export const GEMINI_VISION_HELPER_MODEL = "gemini-flash-lite-latest" as const;
 
 export const IMAGE_FALLBACK_ORDER = [
   "gemini-interactions (key-rotation)",
-  "pollinations:flux",
-  "pollinations:sana/turbo",
-  "workers-ai",
+  "workers-ai:@cf/black-forest-labs/flux-2-klein-4b",
+  "workers-ai:@cf/black-forest-labs/flux-1-schnell",
+  "pollinations:sana",
   "interim-template (auto-retry)",
 ] as const;
 
