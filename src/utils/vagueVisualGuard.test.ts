@@ -277,7 +277,9 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
 
     const hiUk = getGreetingOrHowAreYouReply("hi", "UK");
     assert.ok(!/\bUK\b/.test(hiUk));
-    assert.equal(hiUk, "Welcome, how can I help you today?");
+    assert.equal(hiUk, "😊 Hello!
+✨ How are you today?
+💬 Tell me, what shall we do today?");
 
     const salamPk = getGreetingOrHowAreYouReply("salam", "Pakistan");
     assert.ok(!/Pakistan/i.test(salamPk));
