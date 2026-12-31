@@ -15,13 +15,12 @@ describe("modelConfig alignment", () => {
     assert.equal(IMAGE_MODELS[0], "gemini-nano-banana-3");
   });
 
-  it("keeps free image order flux, turbo, sana, then Workers AI", () => {
-    assert.deepEqual([...FREE_IMAGE_MODELS], ["flux", "turbo", "sana"]);
+  it("keeps free realistic order Workers AI FLUX.2, FLUX.1, then Sana", () => {
+    assert.deepEqual([...FREE_IMAGE_MODELS], ["sana"]);
     assert.deepEqual([...FREE_IMAGE_PROVIDER_ORDER], [
-      "pollinations:flux",
-      "pollinations:turbo",
+      "workers-ai:@cf/black-forest-labs/flux-2-klein-4b",
+      "workers-ai:@cf/black-forest-labs/flux-1-schnell",
       "pollinations:sana",
-      "workers-ai",
     ]);
     assert.deepEqual(
       [...CLIENT_FREE_IMAGE_PROVIDER_ORDER],
