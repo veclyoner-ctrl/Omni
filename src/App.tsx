@@ -106,8 +106,7 @@ import {
   createEmptyPluginState,
   disconnectPluginState,
   getPluginById,
-  getVerifiedConnectedPluginIds,
-  isBuiltInPlugin,
+  getVerifiedConnectedPluginIds, isBuiltInPlugin, isAccountPlugin,
   loadBuiltInPluginIds,
   saveBuiltInPluginIds,
   savePluginConnectionState,
@@ -366,7 +365,7 @@ export default function App() {
   const [connectingPluginId, setConnectingPluginId] = useState<string | null>(null);
   const [disconnectingPluginId, setDisconnectingPluginId] = useState<string | null>(null);
   const [pluginErrors, setPluginErrors] = useState<Record<string, string>>({});
-  const [pendingConnectPluginId, setPendingConnectPluginId] = useState<string | null>(null);
+  const [pendingConnectPluginId, setPendingConnectPluginId] = useState<string | null>(null);   const [accountCredentials, setAccountCredentials] = useState<Record<string, Record<string, string>>>(() => loadJson("omni_account_plugins_v1", {}));
 
   const updatePluginState = (updater: (prev: PluginConnectionState) => PluginConnectionState) => {
     setPluginState((prev) => {
@@ -388,7 +387,7 @@ export default function App() {
             (id) => !isBuiltInPlugin(id)
           )
         : [];
-      const combinedConnected = Array.from(new Set([...nextBuiltIns, ...oauthConnected]));
+      const accountConnected = isSignedInNow ? Object.keys(accountCredentials).filter((id) => isAccountPlugin(id)) : [];       const combinedConnected = Array.from(new Set([...nextBuiltIns, ...oauthConnected, ...accountConnected]));
       const combinedSet = new Set(combinedConnected);
       setPluginState((prev) => {
         const preservedSelected = prev.selectedForChatIds.filter((id) => combinedSet.has(id));
@@ -475,8 +474,7 @@ export default function App() {
     const merged: Record<string, PluginRuntimeRecord> = { ...pluginRecords };
     const builtInSet = new Set(enabledBuiltInIds);
     for (const id of Object.keys(merged)) {
-      if (isBuiltInPlugin(id)) {
-        merged[id] = {
+      if (isAccountPlugin(id) && accountCredentials[id]) { merged[id] = { id, kind: "oauth", available: true, status: user ? "connected" : "disconnected", accountLabel: accountCredentials[id].accountLabel }; } else if (isBuiltInPlugin(id)) { merged[id] = {
           id,
           kind: "builtin",
           available: true,
@@ -485,7 +483,7 @@ export default function App() {
       }
     }
     return merged;
-  }, [pluginRecords, enabledBuiltInIds]);
+  }, [pluginRecords, enabledBuiltInIds, accountCredentials, user]);
 
   const builtInEnabledObjects = useMemo(
     () =>
@@ -2399,7 +2397,7 @@ export default function App() {
           activeToolId: resolvedTool?.id,
           toolContext: buildToolPromptAddon(resolvedTool),
           toolCreditCost: resolvedTool?.creditCost,
-          selectedPlugins: pluginState.selectedForChatIds,
+          selectedPlugins: pluginState.selectedForChatIds,           pluginCredentials: user ? accountCredentials : undefined,
           pluginContext: buildSelectedPluginsPromptAddon(
             user
               ? pluginState.selectedForChatIds
@@ -3404,7 +3402,7 @@ export default function App() {
     }, 250);
   };
 
-  const handleCancelPluginConnect = (pluginId: string) => {
+  const handleConnectAccountPlugin = async (pluginId: string, credential: Record<string, string>): Promise<boolean> => {     const name = getPluginById(pluginId)?.name || pluginId;     if (!user) { handleRequireAuth(`Sign in with Google to connect ${name}.`, "plugins", pluginId); return false; }     setConnectingPluginId(pluginId); handleClearPluginError(pluginId);     try {       const res = await fetch("/api/plugins/connect", { method: "POST", credentials: "same-origin", headers: buildAuthHeaders(true), body: JSON.stringify({ pluginId, credential }) });       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; accountLabel?: string; error?: string };       if (!res.ok || !data.ok) throw new Error(data.error || `${name} connect nahi hua.`);       const saved = { ...credential, accountLabel: data.accountLabel || name };       setAccountCredentials((prev) => { const next = { ...prev, [pluginId]: saved }; saveJson("omni_account_plugins_v1", next); return next; });       setPluginRecords((prev) => ({ ...prev, [pluginId]: { id: pluginId, kind: "oauth", available: true, status: "connected", accountLabel: saved.accountLabel } }));       updatePluginState((prev) => ({ ...prev, connectedIds: Array.from(new Set([...prev.connectedIds, pluginId])), selectedForChatIds: Array.from(new Set([...prev.selectedForChatIds, pluginId])), updatedAt: Date.now() }));       setPendingConnectPluginId(null);       showToast(`${name} connected — ab chat mein use karein`);       return true;     } catch (err) {       const msg = err instanceof Error ? err.message : `${name} connect nahi hua.`;       setPluginErrors((prev) => ({ ...prev, [pluginId]: msg }));       return false;     } finally { setConnectingPluginId(null); }   };   const handleCancelPluginConnect = (pluginId: string) => {
     if (connectingPluginId === pluginId) {
       setConnectingPluginId(null);
     }
@@ -3437,7 +3435,7 @@ export default function App() {
       handleRequireAuth(`Sign in with Google to manage ${name}.`, "plugins", pluginId);
       return;
     }
-    setDisconnectingPluginId(pluginId);
+    if (isAccountPlugin(pluginId)) {       setAccountCredentials((prev) => { const next = { ...prev }; delete next[pluginId]; saveJson("omni_account_plugins_v1", next); return next; });       setPluginRecords((prev) => ({ ...prev, [pluginId]: { id: pluginId, kind: "oauth", available: true, status: "disconnected" } }));       updatePluginState((prev) => disconnectPluginState(prev, pluginId));       showToast(`${name} disconnected`);       return;     }     setDisconnectingPluginId(pluginId);
     handleClearPluginError(pluginId);
     try {
       const res = await fetch("/api/plugins/disconnect", {
@@ -4002,7 +4000,7 @@ export default function App() {
               onClearPluginError={handleClearPluginError}
               pendingConnectPluginId={pendingConnectPluginId}
               onDismissPendingConnect={() => setPendingConnectPluginId(null)}
-              onConnectPlugin={handleConnectPlugin}
+              onConnectPlugin={handleConnectPlugin}               onConnectAccountPlugin={handleConnectAccountPlugin}
               onCancelConnect={handleCancelPluginConnect}
               onDisconnectPlugin={(id) => void handleDisconnectPlugin(id)}
               onToggleChatPlugin={(id) => { updatePluginState((prev) => togglePluginSelectedForChat(prev, id)); handleNavigate("chat"); }}
