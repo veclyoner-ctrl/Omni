@@ -14,7 +14,7 @@ interface Env extends OmniGoogleAuthEnv, GeminiKeyEnv {
   GEMINI_API_KEY_1?: string;
   GEMINI_API_KEY_2?: string;
   GEMINI_API_KEY_3?: string;
-  GEMINI_API_KEY_4?: string;
+  GEMINI_API_KEY_4?: string; GROQ_API_KEY?: string; GROQ_API_KEY_2?: string; OPENROUTER_API_KEY?: string; OPENROUTER_API_KEY_2?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   CLOUDFLARE_API_TOKEN?: string;
   AI_HORDE_API_KEY?: string;

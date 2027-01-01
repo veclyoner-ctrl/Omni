@@ -31,7 +31,7 @@ import {
   generatePollinationsFluxBackground,
   type WorkersAIBindingLike,
 } from "./_shared/geminiImage.ts";
-import { resolvePosterDimensions } from "../../src/utils/freePosterCatalog.ts";
+import { resolvePosterDimensions } from "../../src/utils/freePosterCatalog.ts"; import { freeProviderChat } from "../../src/utils/freeProviders.ts";
 import { getGeminiKeySlots, type GeminiKeyEnv } from "./_shared/geminiKeyRotation.ts";
 import { buildFriendlyImageFailureMessage } from "./_shared/imageRoute.ts";
 import {
@@ -115,7 +115,7 @@ interface Env extends OmniAllowanceEnv, GeminiKeyEnv {
   GEMINI_API_KEY_1?: string;
   GEMINI_API_KEY_2?: string;
   GEMINI_API_KEY_3?: string;
-  GEMINI_API_KEY_4?: string;
+  GEMINI_API_KEY_4?: string; GROQ_API_KEY?: string; GROQ_API_KEY_2?: string; OPENROUTER_API_KEY?: string; OPENROUTER_API_KEY_2?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
@@ -984,13 +984,13 @@ function getImageSuccessCaption(latestPrompt: string, isEdit: boolean): string {
   if (lang === "roman-urdu") {
     if (isEdit) return "Ye rahi aap ki edited tasveer 👇";
     if (kind === "logo") return "Ye raha aap ka logo 👇";
-    if (kind === "banner" || kind === "thumbnail") return "Ye raha aap ka banner 👇";
+    if (kind === "banner" || kind === "thumbnail") return kind === "thumbnail" ? "Ye raha aap ka thumbnail 👇" : "Ye raha aap ka banner 👇";
     if (kind === "poster" || kind === "flyer") return "Ye raha aap ka poster (1080x1350) 👇";
     return "Ye rahi aap ki tasveer 👇";
   }
   if (isEdit) return "Here is your edited image 👇";
   if (kind === "logo") return "Here is your logo 👇";
-  if (kind === "banner" || kind === "thumbnail") return "Here is your banner 👇";
+  if (kind === "banner" || kind === "thumbnail") return kind === "thumbnail" ? "Here is your thumbnail 👇" : "Here is your banner 👇";
   if (kind === "poster" || kind === "flyer") return "Here is your poster (1080x1350) 👇";
   return "Here is your image 👇";
 }
@@ -1985,7 +1985,7 @@ const { request, env } = context;
     if (!apiKey) {
       if (!env?.AI?.run) {
         return errorNdjson(
-          (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })()),
+          (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })()),
           request
         );
       }
@@ -2003,7 +2003,7 @@ const { request, env } = context;
       const imageNote = hasImageInput ? "User ne tasveer bhi bheji hai. Tasveer ka text agar extracted text mein hai to use karo; warna user ke likhe prompt se hi jawab do. Agar business description manga hai aur tafseel kam hai to khubsurat description ka draft bana kar sirf business naam, kaam aur sheher poochho. Jawab user ki zaban mein do, technical ya provider ki baat kabhi na karo." : ""; if (hasImageInput) { try { const src = (typeof body.image === "string" && body.image) || attachments.find((a) => typeof a?.dataUrl === "string" && a.dataUrl.startsWith("data:image/"))?.dataUrl || ""; const parsed = src ? parseDataUrl(src, body.imageMimeType || "image/jpeg") : null; if (parsed && env?.AI?.run) { const bin = atob(parsed.data); const bytes = Array.from({ length: bin.length }, (_, i) => bin.charCodeAt(i)); const vr: any = await (env.AI.run as any)("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: cleanPrompt + " " +
 imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user ki zaban mein do.", image: bytes }); const vt = typeof vr?.description === "string" ? vr.description.trim() : typeof vr?.response === "string" ? vr.response.trim() : ""; if (vt) return ndjsonResponse([{ type: "delta", text: vt }, { type: "done", text: vt, showNextStepLine: false, creditDeducted: 0 }], request); } } catch {} } if (false) {
         return errorNdjson(
-          (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })()),
+          (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })()),
           request
         );
       }
@@ -2022,7 +2022,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
           : typeof body.pluginContext === "string"
           ? body.pluginContext.trim().slice(0, 2400)
           : "";
-      const directLiveResults = earlyLiveBundle.results.filter((r) => r.ok && r.directReply);       const wantsHn = /hacker\s*news|\bhn\b/i.test(cleanPrompt);       const wantsCrypto = /\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(cleanPrompt); const wantsNews = /\b(news|headlines|khabar|khabrein)\b/i.test(cleanPrompt);       const preferredDirect = wantsHn ? directLiveResults.filter((r) => r.pluginId === "hacker-news") : wantsNews ? directLiveResults.filter((r) => r.pluginId === "news") : wantsCrypto ? directLiveResults.filter((r) => r.pluginId === "crypto") : /\b(meaning|definition|dictionary)\b/i.test(cleanPrompt) && !/\b(matlab|urdu|hindi)\b/i.test(cleanPrompt) ? directLiveResults.filter((r) => r.pluginId === "dictionary") : [];       const directPick = preferredDirect.length ? preferredDirect : wantsHn || wantsNews || directLiveResults.length >= 2 ? directLiveResults : [];       if (directPick.length) { const directText = directPick.map((r) => r.directReply).join(String.fromCharCode(10, 10)); return ndjsonResponse([{ type: "delta", text: directText }, { type: "done", text: directText, showNextStepLine: false, creditDeducted: 0, sources: directPick.flatMap((r) => r.sources) }], request); }       if ((wantsHn || wantsNews) && !directLiveResults.length) { const failedLive = earlyLiveBundle.results.find((r) => !r.ok && r.directReply); if (failedLive) return errorNdjson(failedLive.directReply, request); }       const fallbackSystem = ensureEpistemicPolicyIncluded(
+      const directLiveResults = earlyLiveBundle.results.filter((r) => (r.ok || r.pluginId === "google-maps") && r.directReply);       const wantsHn = /hacker\s*news|\bhn\b/i.test(cleanPrompt);       const wantsMaps = /\b(maps?|qareeb|nearest|closest|station|hospital|airport|kahan\s+hai)\b/i.test(cleanPrompt); const wantsCrypto = /\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(cleanPrompt); const wantsNews = /\b(news|headlines|khabar|khabrein)\b/i.test(cleanPrompt);       const preferredDirect = wantsHn ? directLiveResults.filter((r) => r.pluginId === "hacker-news") : wantsNews ? directLiveResults.filter((r) => r.pluginId === "news") : wantsCrypto ? directLiveResults.filter((r) => r.pluginId === "crypto") : wantsMaps ? directLiveResults.filter((r) => r.pluginId === "google-maps") : /\b(meaning|definition|dictionary)\b/i.test(cleanPrompt) && !/\b(matlab|urdu|hindi)\b/i.test(cleanPrompt) ? directLiveResults.filter((r) => r.pluginId === "dictionary") : [];       const directPick = preferredDirect.length ? preferredDirect : wantsHn || wantsNews || directLiveResults.length >= 2 ? directLiveResults : [];       if (directPick.length) { const directText = directPick.map((r) => r.directReply).join(String.fromCharCode(10, 10)); return ndjsonResponse([{ type: "delta", text: directText }, { type: "done", text: directText, showNextStepLine: false, creditDeducted: 0, sources: directPick.flatMap((r) => r.sources) }], request); }       if ((wantsHn || wantsNews) && !directLiveResults.length) { const failedLive = earlyLiveBundle.results.find((r) => !r.ok && r.directReply); if (failedLive) return errorNdjson(failedLive.directReply, request); }       const fallbackSystem = ensureEpistemicPolicyIncluded(
         buildSystemInstruction(
           userName,
           [fallbackBaseInstruction.trim(), fallbackToolContext, fallbackPluginContext, earlyLiveBundle.combinedContext ? wrapUntrustedContext("live_plugin_data", earlyLiveBundle.combinedContext, 6000) : ""]
@@ -2126,7 +2126,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
           errorStatus: fallbackError instanceof Error ? fallbackError.name : "AI_BINDING_ERROR",
         });
         return errorNdjson(
-          earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || (liveWeb.results.length ? liveWeb.results.slice(0, 5).map((r: any, i: number) => `${i + 1}. [${r.title}](${r.url})${r.snippet ? " - " + r.snippet : ""}`).join(String.fromCharCode(10)) : (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })())),
+          earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || (liveWeb.results.length ? liveWeb.results.slice(0, 5).map((r: any, i: number) => `${i + 1}. [${r.title}](${r.url})${r.snippet ? " - " + r.snippet : ""}`).join(String.fromCharCode(10)) : (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })())),
           request
         );
       }
@@ -2721,7 +2721,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
               await refundOmniAllowance(env, chatReservation, fetchFn);
               chatReservationSettled = true;
             }
-            const msg = liveFallbackReply || (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })());
+            const msg = liveFallbackReply || (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })());
             emitLine({ type: "delta", text: msg });
             emitLine({
               type: "done",
@@ -2758,7 +2758,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
                 : {}),
             });
           } else {
-            const msg = (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })());
+            const msg = (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })());
             emitLine({ type: "delta", text: msg });
             emitLine({
               type: "done",

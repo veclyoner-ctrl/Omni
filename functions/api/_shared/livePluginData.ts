@@ -581,7 +581,7 @@ export function extractMapsPlace(prompt: string): string {
       /^(?:google\s+maps?\s+plugin\s*:?|maps?\s+plugin\s*:?|google\s+maps?|maps?|find|locate|show\s+me|where\s+is|location\s+of|address\s+of|directions?\s+to|route\s+to|coordinates?\s+(?:of|for))\s+/gi,
       ""
     )
-    .replace(/\s+\b(?:on\s+(?:google\s+)?maps?|kahan\s+hai|please|right\s+now)\b.*$/i, "")
+    .replace(/\s+\b(?:on\s+(?:google\s+)?maps?|kahan\s+hai|please|right\s+now)\b.*$/i, "").replace(/\b(mein|me|main|sab\s+se|qareeb|nearest|closest|nearby)\b/gi, " ")
     .replace(/[?!.,;:()[\]{}"'’]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -622,7 +622,7 @@ export async function fetchPublicPlaceInfo(
         ok: false,
         errorKind: "not-found",
         contextText: "",
-        directReply: `I couldn't find "${place}" via OpenStreetMap lookup. Try adding a city or country and try again.`,
+        directReply: `I couldn't find "${place}" ke liye Google Maps par yahan dekhein / Open in Google Maps: https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)} — sheher ya mulk jod kar dobara poochhein to aur exact jagah milegi. Try adding a city or country and try again.`,
         sources: [],
       };
     }

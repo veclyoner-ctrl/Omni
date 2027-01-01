@@ -157,7 +157,7 @@ export function detectExplicitLanguageRequest(   input?: string, ): string | nul
 export function needsLiveSearch(text: string): boolean {
   const n = normalizeSimpleText(text);
   const searchKeywords = [
-    "latest",
+    "latest","kya hai","what is","who is","kaun hai","kahan hai","google","search karo","maloomat","information","batao","tell me","kab hai","when is","kyun","why",
     "news",
      "price of",
     "gold rate",
