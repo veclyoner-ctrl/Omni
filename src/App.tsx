@@ -300,7 +300,7 @@ export default function App() {
   const [chats, setChats] = useState<ChatThread[]>(() =>
     deduplicateChats(loadJson<ChatThread[]>(STORAGE_KEYS.chats, []), true)
   );
-  const [projects, setProjects] = useState<ProjectItem[]>(() =>
+  useEffect(() => { const onStorage = (e: StorageEvent) => { if (e.key !== STORAGE_KEYS.chats || !e.newValue) return; try { const incoming = JSON.parse(e.newValue) as ChatThread[]; if (Array.isArray(incoming)) setChats((prev) => mergeChats(prev, incoming)); } catch {} }; window.addEventListener("storage", onStorage); return () => window.removeEventListener("storage", onStorage); }, []); const [projects, setProjects] = useState<ProjectItem[]>(() =>
     loadJson<ProjectItem[]>(STORAGE_KEYS.projects, [])
   );
   const [library, setLibrary] = useState<LibraryItem[]>(() =>
@@ -1686,7 +1686,7 @@ export default function App() {
         sourceImageDataUrl: sourceImageAtt?.dataUrl || null,
         idempotencyKey: seedOverride ? `${assistantId}:${seedOverride}` : assistantId,
         maxAttempts: isEdit ? 3 : 4,
-        totalBudgetMs: isEdit ? 100_000 : 135_000,
+        totalBudgetMs: isEdit ? 100_000 : /POSTER_BACKGROUND_ONLY_NO_TEXT|poster/i.test(imgPrompt) ? 60_000 : 135_000,
         isSignedIn: Boolean(effectiveUser),
         idToken: token,
         signal: inlineCtrl.signal,

@@ -67,7 +67,7 @@ export function mergeChats(
   local: readonly ChatThread[],
   remote: readonly ChatThread[]
 ): ChatThread[] {
-  return deduplicateChats([...remote, ...local], true);
+  return deduplicateChats([...remote, ...local], false);
 }
 
 function getLibraryItemDedupKey(item: LibraryItem): string {
