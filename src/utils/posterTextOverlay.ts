@@ -182,7 +182,7 @@ function resolvePalette(raw: string): PosterPalette {
       bgAccent: "#0f5c41",
       cardBg: "rgba(4, 24, 17, 0.88)",
       yellow: "#FACC15",
-      red: "#EF4444",
+      red: "#D97706",
       cyan: "#34D399",
       white: "#FFFFFF",
       muted: "#D1FAE5",
@@ -359,7 +359,7 @@ export function extractPosterDetails(prompt: string): PosterTextPlan | null {
 }
 
 export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
-  const raw = String(prompt || "").trim().replace(/\bheading\s+(?!:)/gi, "Heading: ").replace(/\btheme\s+(?!:)/gi, "Theme: ");
+  const raw = String(prompt || "").trim().replace(/\bheading\s+(?!:|large\b|at\b)/gi, "Heading: ").replace(/\btheme\s+(?!:)/gi, "Theme: ");
   if (!raw) return null;
 
   // HARD RULE: If the user asks for no text ("no text", "bina text", "text nahi", etc.),
@@ -3112,13 +3112,13 @@ export function renderDeterministicPosterSvg(plan: PosterTextPlan): string {
     y += 62;
   }
   if (fields.checklist.length > 0) {
-    const cardH = 40 + fields.checklist.length * 56;
+    const cardH = Math.max(40 + fields.checklist.length * 56, Math.min(760, (fields.tools.length || fields.duration || fields.cta ? y + 40 + fields.checklist.length * 56 : fields.contact || fields.address ? 1160 : 1260) - y)); const rowStep = Math.floor((cardH - 40) / Math.max(1, fields.checklist.length));
     items.push(`<rect x="64" y="${Math.round(y)}" width="952" height="${cardH}" rx="22" fill="rgba(5,16,38,0.9)" stroke="${p.yellow}" stroke-opacity="0.5" stroke-width="3"/>`);
     fields.checklist.forEach((c, idx) => {
-      const cy = Math.round(y + 48 + idx * 56);
+      const cy = Math.round(y + 20 + rowStep / 2 + idx * rowStep);
       items.push(
-        `<circle cx="114" cy="${cy - 8}" r="16" fill="${p.yellow}"/>` +
-          `<text x="150" y="${cy}" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="700" font-size="28">${escapeXml(c)}</text>`
+        `<circle cx="140" cy="${cy}" r="${Math.min(30, Math.max(16, Math.floor(rowStep * 0.18)))}" fill="${p.yellow}"/>` +
+          `<text x="196" y="${cy + Math.min(19, Math.max(10, Math.floor(rowStep * 0.12)))}" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="${Math.min(54, Math.max(28, Math.floor(rowStep * 0.34)))}">${escapeXml(c)}</text>`
       );
     });
     y += cardH + 34;
