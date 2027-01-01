@@ -198,8 +198,8 @@ describe("Immediate image, poster, logo, icon & photo-edit intent (EN / Roman Ur
 
   it("catches specific image, poster, wallpaper, logo, icon, sketch, sticker requests in EN, Roman Urdu, and Urdu", () => {
     const prompts = [
-      "ek sale poster banao",
-      "poster bna do school function ke liye",
+      "ek sale poster banao, heading Big Sale, items shoes bags watches, theme red gold, location Karachi, contact WhatsApp 0300-1234567",
+      "poster bna do school function ke liye, heading Annual Day, items stage students, theme festive, location Lahore, contact 0300-1234567",
       "mje thumbnail chahiye biology ki video ke liye",
       "logo for a coffee shop called Moon",
       "Make a poster of a blue robot drinking tea",
@@ -363,7 +363,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
         "make a poster, heading Coffee Day, items coffee cake, theme brown, location Karachi, contact 0300-1234567",
         "تصویر بناؤ",
         "Make a poster of a blue robot drinking tea",
-        "poster bna do school function ke liye",
+        "poster bna do school function ke liye, heading Annual Day, items stage students, theme festive, location Lahore, contact 0300-1234567",
         "mje thumbnail chahiye biology ki video ke liye",
         "برفیلے پہاڑ کی تصویر بناؤ",
       ]) {
