@@ -3112,8 +3112,8 @@ export function renderDeterministicPosterSvg(plan: PosterTextPlan): string {
     y += 62;
   }
   if (fields.checklist.length > 0) {
-    const cardH = Math.max(40 + fields.checklist.length * 56, Math.min(760, (fields.tools.length || fields.duration || fields.cta ? y + 40 + fields.checklist.length * 56 : fields.contact || fields.address ? 1160 : 1260) - y)); const rowStep = Math.floor((cardH - 40) / Math.max(1, fields.checklist.length));
-    items.push(`<rect x="64" y="${Math.round(y)}" width="952" height="${cardH}" rx="22" fill="rgba(5,16,38,0.9)" stroke="${p.yellow}" stroke-opacity="0.5" stroke-width="3"/>`);
+    const cardH = Math.max(40 + fields.checklist.length * 56, Math.min(920, (fields.tools.length || fields.duration || fields.cta ? y + 40 + fields.checklist.length * 56 : fields.contact || fields.address ? 1160 : 1260) - y)); const rowStep = Math.floor((cardH - 40) / Math.max(1, fields.checklist.length));
+    items.push(`<rect x="64" y="${Math.round(y)}" width="952" height="${cardH}" rx="22" fill="${p.cardBg}" stroke="${p.yellow}" stroke-opacity="0.5" stroke-width="3"/>`);
     fields.checklist.forEach((c, idx) => {
       const cy = Math.round(y + 20 + rowStep / 2 + idx * rowStep);
       items.push(

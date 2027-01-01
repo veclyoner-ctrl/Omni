@@ -161,7 +161,7 @@ export function SettingsView({
   const [tab, setTab] = useState<SettingsTab>("general");
   const showInstallButton =
     Boolean(onInstallOrUninstall) &&
-    shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) });
+    shouldShowInstallOption({ isInstalled, isLoggedIn: Boolean(user) }) && false; // Install sirf sidebar mein, Settings mein duplicate nahi
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [cleared, setCleared] = useState(false);

@@ -75,9 +75,9 @@ export default function JazzCashPayment() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Payment details unavailable.");
-      setDetails(data);
+      setDetails(data); setTimeout(() => document.getElementById("omni-payment-result")?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
     } catch (e: any) {
-      setError(e?.message || "Payment details unavailable.");
+      setError(/sign in/i.test(String(e?.message || "")) ? "Session purana ho gaya hai. Page refresh karke dobara Get Pro dabayein; phir bhi na khule to ek dafa logout karke dobara sign in karein." : "Payment abhi nahi khul raha. Thodi dair baad dobara Get Pro dabayein."); setTimeout(() => document.getElementById("omni-payment-result")?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
     } finally {
       setLoading(false);
     }
@@ -155,10 +155,10 @@ export default function JazzCashPayment() {
         </article>
       </div>
 
-      {error ? <p className="mt-3 text-sm text-red-400">{error} — pehle sign in karein, phir Get Pro dabayein.</p> : null}
+      {error ? <p id="omni-payment-result" className="mt-3 text-sm text-red-400">{error}</p> : null}
 
       {details ? (
-        <section className="mt-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5">
+        <section id="omni-payment-result" className="mt-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5">
           <h4 className="text-lg font-bold">Payment — JazzCash</h4>
           <p className="mt-1 text-sm opacity-70">Omni Pro · Rs {details.amount} / month · sirf JazzCash se payment karein.</p>
 
