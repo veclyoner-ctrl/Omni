@@ -216,7 +216,7 @@ function loadJson<T>(key: string, fallback: T): T {
 
 function saveJson(key: string, val: unknown): void {
   try {
-    localStorage.setItem(key, JSON.stringify(val));
+    localStorage.setItem(key, JSON.stringify(val, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v));
   } catch {
     // ignore quota errors
   }
@@ -976,7 +976,7 @@ export default function App() {
               fetch("/api/state/chats", {
                 method: "PUT",
                 headers: buildAuthHeaders(true),
-                body: JSON.stringify({ chats: merged }),
+                body: JSON.stringify({ chats: merged }, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v),
               }).catch(() => {});
             }
             return merged;
@@ -996,7 +996,7 @@ export default function App() {
               fetch("/api/state/library", {
                 method: "PUT",
                 headers: buildAuthHeaders(true),
-                body: JSON.stringify({ library: merged }),
+                body: JSON.stringify({ library: merged }, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v),
               }).catch(() => {});
             }
             return merged;
@@ -1047,7 +1047,7 @@ export default function App() {
       fetch("/api/state/chats", {
         method: "PUT",
         headers: buildAuthHeaders(true),
-        body: JSON.stringify({ chats: deduped }),
+        body: JSON.stringify({ chats: deduped }, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v),
       }).catch(() => {});
     }
   };
@@ -1073,7 +1073,7 @@ export default function App() {
       fetch("/api/state/library", {
         method: "PUT",
         headers: buildAuthHeaders(true),
-        body: JSON.stringify({ library: deduped }),
+        body: JSON.stringify({ library: deduped }, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v),
       }).catch(() => {});
     }
   };
@@ -1087,7 +1087,7 @@ export default function App() {
         fetch("/api/state/library", {
           method: "PUT",
           headers: buildAuthHeaders(true),
-          body: JSON.stringify({ library: next }),
+          body: JSON.stringify({ library: next }, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v),
         }).catch(() => {});
       }
       return next;
@@ -1184,7 +1184,7 @@ export default function App() {
           fetch("/api/state/chats", {
             method: "PUT",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${credential}` },
-            body: JSON.stringify({ chats: merged }),
+            body: JSON.stringify({ chats: merged }, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v),
           }).catch(() => {});
         }
         return merged;
@@ -1204,7 +1204,7 @@ export default function App() {
           fetch("/api/state/library", {
             method: "PUT",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${credential}` },
-            body: JSON.stringify({ library: merged }),
+            body: JSON.stringify({ library: merged }, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v),
           }).catch(() => {});
         }
         return merged;
@@ -1647,7 +1647,7 @@ export default function App() {
       });
       addLibraryItem({
         id: `img-${assistantId}`,
-        title: imgPrompt.slice(0, 60) || "Omni image",
+        title: (imgPrompt.match(/Heading:\s*([^,]+)/i)?.[1]?.trim() || imgPrompt.split(/Master prompt|IMPORTANT base/i)[0].slice(0, 60)) || "Omni image",
         type: "image",
         dataUrl: universal.dataUrl,
         prompt: imgPrompt,
@@ -1709,7 +1709,7 @@ export default function App() {
           if (inlineCtrl.signal.aborted) return;
           addLibraryItem({
             id: `img-${assistantId}`,
-            title: imgPrompt.slice(0, 60) || "Omni image",
+            title: (imgPrompt.match(/Heading:\s*([^,]+)/i)?.[1]?.trim() || imgPrompt.split(/Master prompt|IMPORTANT base/i)[0].slice(0, 60)) || "Omni image",
             type: "image",
             dataUrl: interim.dataUrl,
             prompt: imgPrompt,
@@ -1798,7 +1798,7 @@ export default function App() {
 
       addLibraryItem({
         id: `img-${assistantId}`,
-        title: imgPrompt.slice(0, 60) || "Omni image",
+        title: (imgPrompt.match(/Heading:\s*([^,]+)/i)?.[1]?.trim() || imgPrompt.split(/Master prompt|IMPORTANT base/i)[0].slice(0, 60)) || "Omni image",
         type: "image",
         dataUrl: response.dataUrl,
         prompt: imgPrompt,
@@ -2650,7 +2650,7 @@ export default function App() {
                 : "image/png";
               addLibraryItem({
                 id: `img-${assistantId}`,
-                title: posterPrompt.slice(0, 60) || "Omni poster",
+                title: (posterPrompt.match(/Heading:\s*([^,]+)/i)?.[1]?.trim() || posterPrompt.split(/Master prompt|IMPORTANT base/i)[0].slice(0, 60)) || "Omni poster",
                 type: "image",
                 dataUrl: finalUrl,
                 prompt: posterPrompt,
@@ -2998,7 +2998,7 @@ export default function App() {
           fetch("/api/state/chats", {
             method: "PUT",
             headers: buildAuthHeaders(true),
-            body: JSON.stringify({ chats: latest }),
+            body: JSON.stringify({ chats: latest }, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v),
           }).catch(() => {});
           return latest;
         });
@@ -3200,7 +3200,7 @@ export default function App() {
           fetch("/api/state/chats", {
             method: "PUT",
             headers: buildAuthHeaders(true),
-            body: JSON.stringify({ chats: latest }),
+            body: JSON.stringify({ chats: latest }, (k, v) => k === "dataUrl" && typeof v === "string" && v.startsWith("data:") ? undefined : v),
           }).catch(() => {});
           return latest;
         });
@@ -3239,7 +3239,7 @@ export default function App() {
     if (!msg.image) return;
     const item: LibraryItem = {
       id: `img-${msg.id}`,
-      title: msg.image.prompt.slice(0, 60) || "Omni image",
+      title: (msg.image.prompt.match(/Heading:\s*([^,]+)/i)?.[1]?.trim() || msg.image.prompt.split(/Master prompt|IMPORTANT base/i)[0].slice(0, 60)) || "Omni image",
       type: "image",
       dataUrl: msg.image.dataUrl,
       prompt: msg.image.prompt,
