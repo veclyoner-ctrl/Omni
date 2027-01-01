@@ -2729,7 +2729,7 @@ export default function App() {
               return;
             }
             const msgText =
-              ev.message ||
+              /[\u0600-\u06FF]/.test(text) ? "براہ کرم پہلے گوگل سے سائن ان کریں، پھر میں فوراً بنا دوں گا۔" : /\b(iss|is|ker|kar|kardo|background|remove|hatao|change|badlo|banao|bnao|chahiye|mujhe|meri|mera|tasveer)\b/i.test(text) ? "Pehle Google se sign in karein, phir main foran bana doon ga." : ev.message ||
               "Please sign in with Google to use this feature. Plain text chat stays free anytime.";
             pendingRequestRef.current = { text, attachments: sentAtts };
             updateAssistantMessage(chatId, assistantId, (m) => ({
