@@ -772,7 +772,7 @@ export function isVisualClarificationAssistantMessage(text: string): boolean {
   const t = (text || "").trim();
   if (!t) return false;
   return (
-    /poster banane se pehle kuch sawal/i.test(t) || /پوسٹر بنانے سے پہلے کچھ سوال/.test(t) ||    /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
+    /poster banane se pehle kuch sawal/i.test(t) || /before i make the poster, please answer/i.test(t) || /پوسٹر بنانے سے پہلے کچھ سوال/.test(t) ||    /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
     /aap ko kaisa .* design karwana hai/i.test(t) ||
     /کس موضوع \(topic\) پر .* چاہیے.*کیا ٹیکسٹ لکھنا ہے/.test(t) ||
     /what topic or subject should it show.*what text/i.test(t)
