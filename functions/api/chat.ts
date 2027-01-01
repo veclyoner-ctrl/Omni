@@ -2046,7 +2046,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
         role: "system" | "user" | "assistant";
         content: string;
       }> = [{ role: "system", content:
-        fallbackSystem +
+        fallbackSystem.slice(0, 3000) +
         "\n\nLive plugin data above is verified; use it and keep its source links. Fallback-provider limits: no other live web search in this request. Never claim to have searched the web, executed an action, or accessed a connected service. If current information is needed, say it needs a live search."
       }];
       for (const item of history.slice(-12)) {
@@ -2070,8 +2070,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
       try {
         let fallbackResult: any = null; for (const m46 of ["@cf/google/gemma-4-26b-a4b-it", "@cf/meta/llama-3.1-8b-instruct-fast", "@cf/qwen/qwen3-30b-a3b-fp8"]) { try { fallbackResult = await env.AI.run(m46, {
           messages: fallbackMessages,
-          max_tokens: Math.min(
-            4096,
+          max_tokens: Math.min(1024,
             computeChatMaxOutputTokens({
               prompt: cleanPrompt,
               responseLength: typeof body.responseLength === "string" ? body.responseLength : "balanced",
