@@ -283,7 +283,7 @@ export function SmartToolsView({
               onClick={() => setActive(t.id)}
               className={`inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-all cursor-pointer ${
                 active === t.id
-                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                  ? "bg-zinc-900 text-white disabled:opacity-40 disabled:cursor-not-allowed dark:bg-zinc-100 dark:text-zinc-900"
                   : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               }`}
             >
@@ -384,7 +384,7 @@ export function SmartToolsView({
                       <button
                         type="button"
                         onClick={() => handleUseTool(tool)}
-                        className="w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity cursor-pointer"
+                        className="w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white disabled:opacity-40 disabled:cursor-not-allowed dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity cursor-pointer"
                       >
                         <span>
                           {tool.executionMode === "video_studio"
@@ -746,8 +746,8 @@ export function SmartToolsView({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={!waValid} onClick={() => copyText(waUrl)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 cursor-pointer"
+                disabled={!waValid} onClick={() => copyText(waUrl)} data-wa-disabled={!waValid}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-zinc-900 text-white disabled:opacity-40 disabled:cursor-not-allowed dark:bg-zinc-100 dark:text-zinc-900 cursor-pointer"
               >
                 {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 <span>{copied ? "Copied" : "Copy link"}</span>
@@ -756,7 +756,7 @@ export function SmartToolsView({
                 href={waValid ? waUrl : "#"} aria-disabled={!waValid} onClick={(e) => { if (!waValid) e.preventDefault(); }}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
               >
                 <span>Open WhatsApp</span>
                 <ExternalLink className="w-4 h-4" />
@@ -819,7 +819,7 @@ export function SmartToolsView({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-zinc-900 text-white disabled:opacity-40 disabled:cursor-not-allowed dark:bg-zinc-100 dark:text-zinc-900 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
                 <span>Print / Save PDF</span>
