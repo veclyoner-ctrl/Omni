@@ -858,7 +858,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     translated.textPosition !== null;
 
   let backgroundPrompt: string;
-  if (isLandscapeHeading) { backgroundPrompt = `${background || "professional landscape artwork"}. Landscape 16:9 professional thumbnail artwork, main subject large, clear and centered, photorealistic, absolutely NO text, NO letters, NO words, NO signage, NO watermark.`; } else if (isLogoWithBrandText) {
+  if (isLandscapeHeading) { const subject = /biryani/.test(lowerRaw) ? "a steaming plate of chicken biryani rice with mint raita, close-up food photography on a dark green table" : /burger/.test(lowerRaw) ? "a juicy beef burger close-up food photography" : /pizza/.test(lowerRaw) ? "a melted cheese pizza close-up food photography" : /cake/.test(lowerRaw) ? "a decorated celebration cake close-up photography" : (background || "professional landscape artwork"); backgroundPrompt = `${subject}. Landscape 16:9 professional thumbnail artwork, main subject large, clear and centered, photorealistic, NO people, NO abstract shapes, absolutely NO text, NO letters, NO words, NO signage, NO watermark.`; } else if (isLogoWithBrandText) {
     const cleanVisual =
       translated.englishVisualPrompt && translated.hasRomanUrdu
         ? translated.englishVisualPrompt
