@@ -865,7 +865,7 @@ export function MessageList({
                   >
                     <img
                       src={msg.image.dataUrl}
-                      alt={(msg.image.prompt.match(/heading[:\s]+([^,]+)/i)?.[1]?.trim() || "Omni poster")}
+                      alt={(msg.image.prompt.match(/heading[:\s]+([^,]+)/i)?.[1]?.trim() ? `${msg.image.prompt.match(/heading[:\s]+([^,]+)/i)?.[1]?.trim()} poster` : /poster/i.test(msg.image.prompt) ? "Omni poster" : "Omni image")}
                       referrerPolicy="no-referrer"
                       className="w-full h-auto object-cover"
                     />
