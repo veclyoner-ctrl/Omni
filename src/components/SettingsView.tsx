@@ -433,7 +433,7 @@ export function SettingsView({
                     </div>
                   </div>
                   <select
-                    value={settings.languagePreference || "auto"}
+                    value={({ en: "English", ur: "Urdu (اردو)", "roman-urdu": "Roman Urdu", hi: "Hindi (हिन्दी)" } as Record<string, string>)[settings.languagePreference] || settings.languagePreference || "auto"}
                     onChange={(e) =>
                       onUpdateSettings({ languagePreference: e.target.value })
                     }

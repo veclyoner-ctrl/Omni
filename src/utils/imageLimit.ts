@@ -765,14 +765,14 @@ export function buildUnderspecifiedVisualReply(text: string): string {
 
 "Exact text waisa hi likhein jaisa poster par chahiye."].join(String.fromCharCode(10));
   }
-  return "Poster banane se pehle kuch sawal — before I make the poster, please answer in order: 1) Heading/name at the top? 2) Which items/products in the middle, as real photos? 3) Color theme? 4) Location at the bottom? 5) Contact/WhatsApp at the bottom? Write exact text exactly as it should appear.";
+  return "Before I make the poster, please answer a few questions in order: 1) Heading/name at the top? 2) Which items/products in the middle, as real photos? 3) Color theme? 4) Location at the bottom? 5) Contact/WhatsApp at the bottom? Write exact text exactly as it should appear.";
 }
 
 export function isVisualClarificationAssistantMessage(text: string): boolean {
   const t = (text || "").trim();
   if (!t) return false;
   return (
-    /poster banane se pehle kuch sawal/i.test(t) || /پوسٹر بنانے سے پہلے کچھ سوال/.test(t) ||    /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
+    /poster banane se pehle kuch sawal/i.test(t) || /before i make the poster, please answer/i.test(t) || /پوسٹر بنانے سے پہلے کچھ سوال/.test(t) ||    /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
     /aap ko kaisa .* design karwana hai/i.test(t) ||
     /کس موضوع \(topic\) پر .* چاہیے.*کیا ٹیکسٹ لکھنا ہے/.test(t) ||
     /what topic or subject should it show.*what text/i.test(t)

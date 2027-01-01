@@ -81,7 +81,7 @@ export function detectVoiceCallLanguage(text: string): VoiceCallLanguage | null 
   if (/[\u0600-\u06ff]/.test(text)) return "ur";
   if (/[\u3400-\u9fff]/.test(text)) return "zh";
   const t = text.toLowerCase();
-  if (/(kya|hai|mein|mujh|aap|kaise|batao|karo|nahi|chahiye|haal|theek|acha|bolo|sunao)/.test(t)) return "roman-urdu";
+  if (/(assalam|salam|salaam|alaikum|alaikam|shukriya|kya|hai|mein|mujh|aap|kaise|batao|karo|nahi|chahiye|haal|theek|acha|bolo|sunao|ji|haan|nahin|bataiye|madad)/.test(t)) return "roman-urdu";
   if (/[A-Za-z]/.test(text)) return "en";
   return null;
 }

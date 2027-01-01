@@ -20,7 +20,7 @@ test("detects requested and spoken language", () => {
   assert.equal(detectRequestedVoiceLanguage("Arabic mein bolo"), "ar");
   assert.equal(detectRequestedVoiceLanguage("Chinese mein baat karo"), "zh");
   assert.equal(detectVoiceCallLanguage("kya haal hai, batao"), "roman-urdu");
-  assert.equal(detectVoiceCallLanguage("hello there"), "en");
+  assert.equal(detectVoiceCallLanguage("hello there"), "en"); assert.equal(detectVoiceCallLanguage("hello assalamu alaikum"), "roman-urdu"); assert.equal(detectVoiceCallLanguage("assalamu alaikum"), "roman-urdu");
   assert.equal(detectVoiceCallLanguage("こんにちは"), "ja");
   assert.equal(detectVoiceCallLanguage("你好世界"), "zh");
 });

@@ -1615,17 +1615,17 @@ export default function App() {
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
-        content: "Please sign in with Google first, and I will create that right away.",
+        content: (/[\u0600-\u06FF]/.test(imgPrompt) ? "پہلے Google سے سائن ان کریں، پھر میں فوراً بنا دوں گا۔" : /\b(banao|bnao|chahiye|mujhe|meri|mera|tasveer|neelay|chaand)\b/i.test(imgPrompt) ? "Pehle Google se sign in karein, phir main foran bana doon ga." : "Please sign in with Google first, and I will create that right away."),
         loginRequired: true,
         loginAction: isEdit ? "edit" : "image",
         showNextStepLine: false,
       }));
-      handleRequireAuth("Please sign in with Google first, and I will create that right away.");
+      handleRequireAuth((/[\u0600-\u06FF]/.test(imgPrompt) ? "پہلے Google سے سائن ان کریں، پھر میں فوراً بنا دوں گا۔" : /\b(banao|bnao|chahiye|mujhe|meri|mera|tasveer|neelay|chaand)\b/i.test(imgPrompt) ? "Pehle Google se sign in karein, phir main foran bana doon ga." : "Please sign in with Google first, and I will create that right away."));
       return;
     }
 
-    retryingImageIdsRef.current.add(assistantId);
-    const inlineCtrl = new AbortController();
+    retryingImageIdsRef.current.add(assistantId); setIsStreaming(true);
+    const inlineCtrl = new AbortController(); abortRef.current = inlineCtrl;
     const parentCtrl = abortRef.current;
     const onParentAbort = () => inlineCtrl.abort();
     parentCtrl?.signal.addEventListener("abort", onParentAbort, { once: true });
@@ -1847,7 +1847,7 @@ export default function App() {
       }));
     } finally {
       parentCtrl?.signal.removeEventListener("abort", onParentAbort);
-      retryingImageIdsRef.current.delete(assistantId);
+      retryingImageIdsRef.current.delete(assistantId); setIsStreaming(false); if (abortRef.current === inlineCtrl) abortRef.current = null;
     }
   };
 
@@ -3804,8 +3804,7 @@ export default function App() {
                         ? msgs[idx - 1].attachments
                         : undefined;
                     const freshSeed = Math.floor(100_000 + Math.random() * 899_999_999);
-                    const sameImageAtts = imgPrompt.startsWith("Edit this same image") && msgs[idx]?.image ? [{ id: "same-" + msgId, type: "image" as const, name: "same-image.png", mimeType: msgs[idx]?.image?.mimeType || "image/png", dataUrl: msgs[idx]?.image?.dataUrl || "" }] : prevUserAtts; void triggerInlineImage(activeChatId, msgId, imgPrompt, undefined, sameImageAtts, undefined, ratio, freshSeed);
-                  }}
+                    const sameImageAtts = imgPrompt.startsWith("Edit this same image") && msgs[idx]?.image ? [{ id: "same-" + msgId, type: "image" as const, name: "same-image.png", mimeType: msgs[idx]?.image?.mimeType || "image/png", dataUrl: msgs[idx]?.image?.dataUrl || "" }] : prevUserAtts; void triggerInlineImage(activeChatId, msgId, imgPrompt, undefined, sameImageAtts, undefined, ratio, freshSeed); void triggerInlineImage(activeChatId, msgId, imgPrompt, undefined, sameImageAtts || prevUserAtts, undefined, ratio, freshSeed); }}
                   onRetryChat={(msgId, retryPrompt) => {
                     if (activeChatId && retryPrompt.trim()) {
                       removeAssistantPlaceholder(activeChatId, msgId);
