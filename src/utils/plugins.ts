@@ -143,7 +143,7 @@ export const PLUGIN_CONNECT_URLS: Record<string, string> = {
   books: "https://openlibrary.org/",
   "hacker-news": "https://news.ycombinator.com/",
   countries: "https://restcountries.com/",
-  crypto: "https://www.Coinbase / CoinGecko.com/",   "tasveer-text": "https://en.wikipedia.org/wiki/Optical_character_recognition",   "poster-text": "https://www.canva.com/",   "roman-urdu": "https://translate.google.com/",
+  crypto: "https://www.coingecko.com/",   "tasveer-text": "https://en.wikipedia.org/wiki/Optical_character_recognition",   "poster-text": "https://www.canva.com/",   "roman-urdu": "https://translate.google.com/",
 };
 
 export const PLUGIN_OPEN_URLS: Record<string, string> = {
@@ -224,7 +224,7 @@ export const PLUGIN_OPEN_URLS: Record<string, string> = {
   books: "https://openlibrary.org/",
   "hacker-news": "https://news.ycombinator.com/",
   countries: "https://restcountries.com/",
-  crypto: "https://www.Coinbase / CoinGecko.com/",   "tasveer-text": "https://en.wikipedia.org/wiki/Optical_character_recognition",   "poster-text": "https://www.canva.com/",   "roman-urdu": "https://translate.google.com/",
+  crypto: "https://www.coingecko.com/",   "tasveer-text": "https://en.wikipedia.org/wiki/Optical_character_recognition",   "poster-text": "https://www.canva.com/",   "roman-urdu": "https://translate.google.com/",
 };
 
 export const PLUGIN_REGISTRY: PluginDefinition[] = [
