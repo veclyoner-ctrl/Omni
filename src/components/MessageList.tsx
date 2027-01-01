@@ -689,7 +689,7 @@ export function MessageList({
           );
         }
 
-        const hasUrdu = /[\u0600-\u06FF]/.test(msg.content);
+        const urduChars = (msg.content.match(/[\u0600-\u06FF]/g) || []).length; const latinChars = (msg.content.match(/[A-Za-z]/g) || []).length; const hasUrdu = urduChars > 0 && urduChars >= latinChars;
         const cleanedContent = msg.content
           .replace(/\n*\s*(?:More detail, or choose a next step:|Mazeed tafseel chahiye to batayein,\s*ya agla step chunein:|مزید تفصیل چاہیے تو بتائیں،\s*یا اگلا قدم منتخب کریں:)\s*$/gi, "")
           .trim();

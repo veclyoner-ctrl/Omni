@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { LibraryItem, UserProfile } from "../types";
-import type { ImageLimitState } from "../utils/imageLimit";
+import { buildUnderspecifiedVisualReply, isUnderspecifiedVisualRequest, type ImageLimitState } from "../utils/imageLimit";
 import type { ActiveLimitPill } from "../utils/allowances";
 import type { StreamAllowanceSnapshot } from "../utils/chatStream";
 import { downloadImageDataUrl } from "../utils/imageDownload";
@@ -444,7 +444,7 @@ export function ImagesView({
       return;
     }
     const finalPrompt = prompt.trim();
-    if (!finalPrompt) {
+    if (mode === "create" && isUnderspecifiedVisualRequest(finalPrompt)) { setNotice(buildUnderspecifiedVisualReply(finalPrompt)); return; } if (!finalPrompt) {
       setNotice("Please describe what you want to create or change.");
       return;
     }

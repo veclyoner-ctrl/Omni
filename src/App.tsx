@@ -934,7 +934,7 @@ export default function App() {
   // Hydrate any locally saved IndexedDB library items (images/websites) on mount
   useEffect(() => {
     let active = true;
-    void loadLibraryFromIndexedDb().then((idbItems) => {
+    void loadLibraryFromIndexedDb().then((idbItems) => { if (active && idbItems.length > 0) { const byId = new Map(idbItems.filter((i) => i.dataUrl).map((i) => [i.id, i])); setChats((prev) => prev.map((c) => ({ ...c, messages: c.messages.map((m) => { const lib = byId.get(`img-${m.id}`); if (!lib?.dataUrl || m.image) return m; return { ...m, statusText: undefined, isRetryingImage: false, content: /ruk gaya|stopped|Creating/i.test(m.content || "") || !m.content ? getShortGeneratedImageCaption(lib.prompt || "poster", false) : m.content, image: { dataUrl: lib.dataUrl, mimeType: lib.dataUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png", prompt: lib.prompt || lib.title || "Omni poster", aspectRatio: "4:5", savedToLibrary: true } }; }) }))); }
       if (!active || idbItems.length === 0) return;
       setLibrary((prev) => {
         const merged = mergeLibraryItems(prev, idbItems);
@@ -2488,7 +2488,7 @@ export default function App() {
               resolvedW?: number,
               resolvedH?: number
             ) => {
-              const effProvider = resolvedProvider ?? ev.provider;
+              const effProvider = resolvedProvider ?? ev.provider; addLibraryItem({ id: `img-${assistantId}`, title: rawPrompt.slice(0, 60) || "Omni poster", type: "image", dataUrl: finalDataUrl, prompt: rawPrompt, createdAt: Date.now() });
               updateAssistantMessage(chatId, assistantId, (m) => ({
                 ...m,
                 statusText: undefined,
@@ -2517,7 +2517,7 @@ export default function App() {
                   canRegenerateWithAi: Boolean(
                     ev.canRegenerateWithAi || effProvider === "poster-template"
                   ),
-                  savedToLibrary: false,
+                  savedToLibrary: true,
                 },
               }));
             };
@@ -2582,7 +2582,7 @@ export default function App() {
                 posterPlan &&
                   (posterPlan.fields.isPizzaPress ||
                     posterPlan.fields.isFastFood ||
-                    posterPlan.fields.isStructuredAcademy)
+                    posterPlan.fields.isStructuredAcademy || posterPlan.fields.checklist.length > 0)
               );
               const usedTemplate = isServerTemplate || cleanProvider === "poster-template";
               if (posterPlan) {
@@ -2636,7 +2636,7 @@ export default function App() {
               posterPlan &&
                 (posterPlan.fields.isPizzaPress ||
                   posterPlan.fields.isFastFood ||
-                  posterPlan.fields.isStructuredAcademy)
+                  posterPlan.fields.isStructuredAcademy || posterPlan.fields.checklist.length > 0)
             );
             const canAutoUpgrade = Boolean(effectiveUser && !controller.signal.aborted);
             const applyFallbackPoster = (
