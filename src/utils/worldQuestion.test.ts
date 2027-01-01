@@ -131,7 +131,7 @@ describe("World-knowledge short answer system prompt", () => {
 
     // Real media creation requests with subject still route properly
     assert.equal(isImageCreateIntent("create an image of a snowy mountain"), true);
-    assert.equal(isImageCreateIntent("poster banao coffee shop ka"), true);
+    assert.equal(isImageCreateIntent("poster banao coffee shop ka, heading Moon Cafe, items coffee cake, theme brown, location Karachi, contact 0300-1234567"), true);
     assert.equal(isImageCreateIntent("پہاڑ کی تصویر بناؤ"), true);
     assert.equal(isImageCreateIntent("تصویر بناؤ"), true);
     assert.equal(isVideoIntent("make a video of ocean waves"), true);
