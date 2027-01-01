@@ -19,7 +19,7 @@ import {
   sanitizeGreetingName,
   sanitizeModelText,
   stripContinuationOverlap,
-} from "../../src/utils/systemPrompt.ts"; import { buildCurrentDateTimePromptContext, getCurrentDateTimeReply, isCurrentDateTimeQuery, resolveCurrentDateTime, type CurrentDateTimeContext } from "../../src/utils/currentDateTime.ts";
+} from "../../src/utils/systemPrompt.ts"; import { buildCurrentDateTimePromptContext, getBoxedTimeWeatherDateReply, getCurrentDateTimeReply, isCombinedTimeWeatherDateQuery, isCurrentDateTimeQuery, resolveCurrentDateTime, type CurrentDateTimeContext } from "../../src/utils/currentDateTime.ts";
 import {
   computeChatMaxOutputTokens,
   detectAnswerTruncation,
@@ -65,9 +65,9 @@ import {
   getActiveBuiltInPluginFlags,
 } from "../../src/utils/plugins.ts";
 import {
-  gatherLivePluginData, isPureWeatherQuery,
+  extractWeatherPlace, fetchOpenMeteoWeather, gatherLivePluginData, isPureWeatherQuery,
   looksLikeDisconnectedSearchRefusal,
-} from "./_shared/livePluginData.ts"; import { gatherAccountPluginContext, sanitizeAccountPluginCredentials } from "./_shared/accountPlugins.ts";
+} from "./_shared/livePluginData.ts"; import { fetchLiveWebSearchFallback } from "./_shared/webSearchFallback.ts"; import { gatherAccountPluginContext, sanitizeAccountPluginCredentials } from "./_shared/accountPlugins.ts";
 import { verifyOmniGoogleRequest } from "./_shared/google.ts";
 import { loadUserPluginConnections } from "./_shared/pluginOAuth.ts";
 import {
@@ -1474,7 +1474,7 @@ const { request, env } = context;
       );
     }
 
-    // 2c. Instant Date/Day Check
+    /* 2b2 instant language switch */     if (attachments.length === 0 && !body.image && cleanPrompt.split(/\s+/).length <= 8) { const lp = cleanPrompt.toLowerCase(); const langReply = /\b(english|angrezi)\b/.test(lp) && /\b(baat|talk|speak|mein|main|me)\b/.test(lp) ? "I will speak in English from now on. How can I help you?" : /roman\s*urdu/.test(lp) && /\b(baat|mein|main|me)\b/.test(lp) ? "Theek hai, ab main Roman Urdu mein baat karunga. Batayein, kya madad karun?" : /\b(hindi)\b/.test(lp) && /\b(baat|mein|main|me)\b/.test(lp) ? "ठीक है, अब मैं हिंदी में बात करूँगा। बताइए, क्या मदद करूँ?" : /(اردو میں بات|اردو میں جواب)/.test(cleanPrompt) || (/\burdu\b/.test(lp) && !/roman/.test(lp) && /\b(baat|mein|main|me)\b/.test(lp)) ? "ٹھیک ہے، اب میں اردو میں بات کروں گا۔ بتائیے، کیا مدد کروں؟" : ""; if (langReply) { return ndjsonResponse([{ type: "delta", text: langReply }, { type: "done", text: langReply, showNextStepLine: false, creditDeducted: 0 }], request); } }     /* 2b3 combined boxed */     if (attachments.length === 0 && !body.image && isCombinedTimeWeatherDateQuery(cleanPrompt)) { const place = extractWeatherPlace(cleanPrompt) || (dateTimeContext.timeZone === "Asia/Karachi" ? "Karachi" : dateTimeContext.timeZone.split("/").pop()?.replace(/_/g, " ") || "Karachi"); const wx = await fetchOpenMeteoWeather(`${place} weather`, { fetchFn }); const text = getBoxedTimeWeatherDateReply(cleanPrompt, dateTimeContext, wx.directReply); return ndjsonResponse([{ type: "delta", text }, { type: "done", text, showNextStepLine: false, creditDeducted: 0, sources: wx.sources }], request); }     /* 2c instant date */
     if (attachments.length === 0 && !body.image && isBasicDateQuery(cleanPrompt)) {
       const text = getBasicDateReply(cleanPrompt, dateTimeContext);
       return ndjsonResponse(
@@ -2009,7 +2009,7 @@ const { request, env } = context;
           : "";
       const fallbackToolContext =
         typeof body.toolContext === "string" ? body.toolContext.trim().slice(0, 2400) : "";
-      const earlyLiveBundle = attachments.length === 0 && !body.image ? await gatherLivePluginData(cleanPrompt, body.selectedPlugins, { fetchFn }) : ({ results: [], combinedContext: "", sources: [] } as Awaited<ReturnType<typeof gatherLivePluginData>>); const fallbackPluginContext =
+      const earlyLiveBundle = attachments.length === 0 && !body.image ? await gatherLivePluginData(cleanPrompt, body.selectedPlugins, { fetchFn }) : ({ results: [], combinedContext: "", sources: [] } as Awaited<ReturnType<typeof gatherLivePluginData>>); const liveWeb = attachments.length === 0 && !body.image && (needsLiveSearch(cleanPrompt) || /\b(aaj|today|latest|current|abhi|taaza|taza|khabar|news|price|rate|score)\b/i.test(cleanPrompt)) ? await fetchLiveWebSearchFallback(cleanPrompt, { fetchFn }).catch(() => ({ results: [], routeUsed: "none" })) : { results: [], routeUsed: "none" }; const liveWebContext = liveWeb.results.length ? "[LIVE WEB SEARCH RESULTS - ground answer in these and cite sources] " + liveWeb.results.slice(0, 6).map((r: any, i: number) => `${i + 1}. ${r.title} - ${r.url}${r.snippet ? " - " + r.snippet : ""}`).join(String.fromCharCode(10)) : ""; const liveWebSources = liveWeb.results.slice(0, 6).map((r: any) => ({ title: String(r.title || r.url), url: String(r.url) })); const fallbackPluginContext =
         Array.isArray(body.selectedPlugins) && body.selectedPlugins.length > 0
           ? buildSelectedPluginsPromptAddon(body.selectedPlugins)
           : typeof body.pluginContext === "string"
@@ -2031,7 +2031,7 @@ const { request, env } = context;
             isPlaceQuery: needsPlaceOrLocalGrounding(cleanPrompt),
             memoryContext: typeof body.memoryContext === "string" ? body.memoryContext : "",
             intent: detectBrainIntent(cleanPrompt, attachments.length > 0),
-            liveSearchEnabled: false, currentDateTimeContext: buildCurrentDateTimePromptContext(dateTimeContext),
+            liveSearchEnabled: liveWeb.results.length > 0, currentDateTimeContext: buildCurrentDateTimePromptContext(dateTimeContext),
           }
         )
       );
@@ -2096,7 +2096,7 @@ const { request, env } = context;
         const guarded = guardEpistemicOutput(sanitizeModelText(rawAnswer).trim(), {
           userPrompt: cleanPrompt,
         });
-        if (!guarded.text) throw new Error("Workers AI returned an empty response"); const earlyMissing = earlyLiveBundle.sources.filter((s) => s.url && !guarded.text.includes(s.url)); if (earlyMissing.length) guarded.text += String.fromCharCode(10, 10) + earlyMissing.map((s) => "Source: [" + s.title + "](" + s.url + ")").join(String.fromCharCode(10));
+        if (!guarded.text) throw new Error("Workers AI returned an empty response"); const earlyMissing = [...earlyLiveBundle.sources, ...liveWebSources].filter((s) => s.url && !guarded.text.includes(s.url)); if (earlyMissing.length) guarded.text += String.fromCharCode(10, 10) + earlyMissing.map((s) => "Source: [" + s.title + "](" + s.url + ")").join(String.fromCharCode(10));
         return ndjsonResponse(
           [
             { type: "status", text: "Thinking..." },
@@ -2121,7 +2121,7 @@ const { request, env } = context;
           errorStatus: fallbackError instanceof Error ? fallbackError.name : "AI_BINDING_ERROR",
         });
         return errorNdjson(
-          getGracefulFallbackAnswer(cleanPrompt, firstName),
+          earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || getGracefulFallbackAnswer(cleanPrompt, firstName),
           request
         );
       }
