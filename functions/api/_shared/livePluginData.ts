@@ -731,7 +731,7 @@ export async function gatherLivePluginData(
   if (activeBuiltIns.has("countries") && extractCountryName(prompt)) { specificTriggered = true; tasks.push(fetchCountryInfo(prompt, deps)); }
   if (activeBuiltIns.has("crypto") && /\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchCryptoPrice(prompt, deps)); }
   if(isMapsPluginQuery(prompt)||/translate|tarjuma/i.test(prompt))specificTriggered=true;
-  if (activeBuiltIns.has("wikipedia") && !specificTriggered && !isNewsQuery(prompt)) {
+  if (activeBuiltIns.has("wikipedia") && !specificTriggered && !isNewsQuery(prompt) && (/\b(wikipedia|wiki|who is|who was|tell me about|history of|biography|summary of)\b/i.test(prompt) || /(کون ہے|کون تھا|تاریخ|کون ہے|कौन है|कौन था|इतिहास)/.test(prompt))) {
     tasks.push(fetchWikipediaSummary(prompt, deps));
   }
   if (activeBuiltIns.has("google-maps") && isMapsPluginQuery(prompt)) {
