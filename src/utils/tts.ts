@@ -1766,7 +1766,7 @@ export function speakOmniText(rawText: string, options: SpeakOmniOptions): boole
     typeof URL !== "undefined" &&
     typeof URL.createObjectURL === "function";
 
-  if (options.instant || !canUseCloudAudio) {
+  if (!canUseCloudAudio) {
     startBrowserFallback(rawText);
     return true;
   }
