@@ -804,7 +804,7 @@ export function resolveVisualFollowUpPrompt(
   }
   if (lastAssistantIdx < 0) return null;
   const lastAssistantText = String(history[lastAssistantIdx]?.content || "");
-  if (!isVisualClarificationAssistantMessage(lastAssistantText)) return null;
+  const complaintText = trimmed.toLowerCase(); if (/profissnal|professional|profesional|acha nahi|accha nahi|theek nahi|thik nahi|pasand nahi|dobara|improve|better|behtar|khoobsurat|clipart/.test(complaintText)) { const priorDetails = [...history].reverse().find((m) => m?.role === "user" && /heading|items|products|location|contact|poster/i.test(String(m.content || "")))?.content || ""; if (priorDetails) return `poster: ${priorDetails}. User feedback: ${trimmed}. Regenerate as a PROFESSIONAL poster image (never HTML/code): heading large at top, real photorealistic items/products in the middle (no clipart, no burger/pizza/fries unless those are the requested items), theme colors as given, location and contact at bottom, exact text only.`; } if (!isVisualClarificationAssistantMessage(lastAssistantText)) return null;
 
   // Don't hijack obvious new topic questions or bare greetings/acknowledgements
   const n = normalizeMediaText(trimmed);
