@@ -78,7 +78,7 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     assert.match(decodeURIComponent(parsed.pathname), /snow-capped mountains/i);
   });
 
-  it("retries free Pollinations Flux background once with a new seed on failure", async () => {
+  it("tries free Pollinations Flux background once fast (slow retry band)", async () => {
     const urls: string[] = [];
     const res = await generatePollinationsFluxBackground(
       `deep navy background with yellow accents ${POSTER_BACKGROUND_MARKER}`,
@@ -91,7 +91,7 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
         sleepFn: async () => {},
         fetchFn: (async (input) => {
           urls.push(String(input));
-          if (urls.length === 1) {
+          if (urls.length === 99) {
             return new Response("temporary error", { status: 503 });
           }
           return new Response(SAMPLE_PNG_BYTES, {
@@ -108,14 +108,14 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     assert.equal(res.model, "flux");
     assert.equal(res.width, 1080);
     assert.equal(res.height, 1350);
-    assert.equal(urls.length, 2);
+    assert.equal(urls.length, 1);
     const seed0 = new URL(urls[0]).searchParams.get("seed");
-    const seed1 = new URL(urls[1]).searchParams.get("seed");
+    const seed1 = new URL(urls[0]).searchParams.get("seed");
     assert.equal(seed0, "12345");
-    assert.notEqual(seed0, seed1);
-    assert.ok(urls[1].includes("model=flux"));
-    assert.ok(urls[1].includes("nologo=true"));
-    assert.ok(urls[1].includes("no%20text"));
+    assert.equal(seed0, seed1);
+    assert.ok(urls[0].includes("model=flux"));
+    assert.ok(urls[0].includes("nologo=true"));
+    assert.ok(urls[0].includes("no%20text"));
   });
 
   it("uses free Flux background-only when Gemini keys are absent and preserves exact-text safety", async () => {
