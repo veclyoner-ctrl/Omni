@@ -992,7 +992,7 @@ export function MessageList({
                     <span>{msg.isRetryingImage ? "Working on image..." : "Try again"}</span>
                   </button>
                   <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-xs">
-                    Prompt kept: &ldquo;{msg.retryImagePrompt}&rdquo;
+                    {/[\u0600-\u06FF]/.test(msg.retryImagePrompt) ? "پرامپٹ محفوظ ہے:" : /\b(iss|ker|kar|background|banao|chahiye|mujhe)\b/i.test(msg.retryImagePrompt) ? "Prompt mehfooz hai:" : "Prompt kept:"} &ldquo;{msg.retryImagePrompt}&rdquo;
                   </span>
                 </div>
               )}
