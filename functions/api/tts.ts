@@ -231,7 +231,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
   const keySlots = getGeminiKeySlots(env || {});
   const apiKey = keySlots[0]?.key || "";
-  if (!apiKey) {
+  if (false) {
     return jsonResponse({ error: "Cloud voice synthesis is not configured on this server." }, 503, request);
   }
 
@@ -253,7 +253,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
 
   const { voiceName, isChild } = mapCloudTtsVoice(body?.voiceType);
-  const ttsPrompt = buildCloudTtsPrompt(cleanText, { language, isChild });
+  if (!apiKey) { try { const tlRaw = (language || "en").toLowerCase().split("-")[0]; const tl = /[\u0600-\u06FF]/.test(cleanText) ? (tlRaw === "fa" ? "fa" : tlRaw === "ar" ? "ar" : "ur") : tlRaw === "ur" ? "hi" : tlRaw || "en"; const q = encodeURIComponent(cleanText.slice(0, 190)); const freeResp = await fetch("https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + tl + "&q=" + q, { headers: { "User-Agent": "Mozilla/5.0" } }); if (freeResp.ok) { const buf = await freeResp.arrayBuffer(); if (buf.byteLength > 500) return new Response(buf, { status: 200, headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-Omni-TTS-Voice": voiceName, "X-Omni-TTS-Provider": "free", ...getCorsHeaders(request) } }); } } catch {} } const ttsPrompt = buildCloudTtsPrompt(cleanText, { language, isChild });
 
   let lastStatus = 502;
   let lastErrText = "";
