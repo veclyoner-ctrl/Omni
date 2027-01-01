@@ -2246,7 +2246,7 @@ export async function generatePollinationsFluxBackground(
       ),
     width: options?.width,
     height: options?.height,
-    models: options?.models && options.models.length > 0 ? options.models : ["flux", "flux"],
+    models: options?.models && options.models.length > 0 ? options.models : ["flux"],
     pollinationsEndpoint: options?.pollinationsEndpoint,
     pollinationsApiKey: options?.pollinationsApiKey,
     seedGenerator: (attempt) => {
