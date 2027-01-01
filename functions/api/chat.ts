@@ -1509,7 +1509,7 @@ const { request, env } = context;
     let verifiedChatUserId: string | null = null;
     const isContinuationRequest = typeof body.continuationPrefix === "string" && Boolean(body.continuationPrefix.trim());
 
-    if ((hasPersonalAttachment && !hasImageAttachment) || imageEdit || imageCreate || videoAction) {
+    if ((hasPersonalAttachment && !hasImageAttachment) || videoAction) {
       const actionType: "image" | "edit" | "video" | "file" = imageCreate ? "image" : videoAction
         ? "video"
         : imageEdit
