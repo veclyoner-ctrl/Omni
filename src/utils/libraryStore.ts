@@ -5,7 +5,7 @@ const IDB_STORE = "items";
 const IDB_VERSION = 1;
 
 const MAX_LOCAL_CHATS = 120;
-const MAX_LOCAL_LIBRARY = 300;
+const MAX_LOCAL_LIBRARY = 300; export function cleanLibraryTitle(raw: string): string { const t = (raw || "").trim(); const h = t.match(/heading[:\s]+([^,]+)/i); if (h && /poster/i.test(t)) return h[1].trim() + " poster"; return t.replace(/^(poster banao|ek tasveer banao|tasveer banao)[:,]?\s*/i, "").slice(0, 60) || t.slice(0, 60); }
 
 /**
  * Deduplicate chat threads by `id`, keeping the copy with the newest `updatedAt`
@@ -199,7 +199,7 @@ export function buildChatLibraryEntry(chat: ChatThread): LibraryItem {
     id: `chat-${chat.id}`,
     chatId: chat.id,
     type: "chat",
-    title: chat.title || firstUserMsg?.content?.slice(0, 48) || "New chat",
+    title: cleanLibraryTitle(chat.title || firstUserMsg?.content || "New chat"),
     prompt: firstUserMsg?.content?.slice(0, 140),
     content: snippet,
     messageCount: chat.messages.length,
@@ -218,7 +218,7 @@ export function buildCombinedLibraryEntries(
 ): LibraryItem[] {
   const dedupedChats = deduplicateChats(chats).filter((c) => c.messages.length > 0);
   const chatEntries = dedupedChats.map(buildChatLibraryEntry);
-  const nonChatItems = libraryItems.filter((it) => it.type !== "chat");
+  const seenImg = new Set<string>(); const nonChatItems = libraryItems.filter((it) => it.type !== "chat").filter((it) => { const k = it.dataUrl || it.id; if (seenImg.has(k)) return false; seenImg.add(k); return true; }).map((it) => ({ ...it, title: cleanLibraryTitle(it.title || it.prompt || "Omni image") }));
   return mergeLibraryItems(chatEntries, nonChatItems);
 }
 
