@@ -444,7 +444,7 @@ export async function fetchLiveNewsHeadlines(
     ].join("\n");
     const directReply = [
       cleanedTopic.length >= 2
-        ? `**Latest news for "${cleanedTopic}"**`
+        ? `**${promptLang(prompt)==="ur"?"تازہ خبریں":promptLang(prompt)==="hi"?"ताज़ा खबरें":promptLang(prompt)==="roman"?"Taaza khabrein":"Latest news for"} "${cleanedTopic}"**`
         : "**Top news headlines**",
       ...lines,
       "\n_Source: Bing News RSS (live no-key feed)_",
@@ -731,7 +731,7 @@ export async function gatherLivePluginData(
   if (extractDictionaryWord(prompt)) { specificTriggered = true; tasks.push(fetchDictionaryEntry(prompt, deps)); }
   if (/\b(books?|novels?|author)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchBooks(prompt, deps)); }
   if (/hacker\s*news|\bhn\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchHackerNews(prompt, deps)); }
-  if (extractCountryName(prompt)) { specificTriggered = true; tasks.push(fetchCountryInfo(prompt, deps)); }
+  if (extractCountryName(prompt) && (/\b(country|countries|capital|currency|region)\b/i.test(prompt) || /(دارالحکومت|کرنسی|राजधानी|मुद्रा)/.test(prompt))) { specificTriggered = true; tasks.push(fetchCountryInfo(prompt, deps)); }
   if (/\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchCryptoPrice(prompt, deps)); }
   if(isMapsPluginQuery(prompt)||/translate|tarjuma/i.test(prompt))specificTriggered=true;
   if (!specificTriggered && !isNewsQuery(prompt) && (/\b(wikipedia|wiki|who is|who was|tell me about|history of|biography|summary of)\b/i.test(prompt) || /(کون ہے|کون تھا|تاریخ|کون ہے|कौन है|कौन था|इतिहास)/.test(prompt))) {
