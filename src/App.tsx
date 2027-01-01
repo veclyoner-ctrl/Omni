@@ -2951,18 +2951,15 @@ export default function App() {
           showNextStepLine: false,
         }));
       } else if (
-        !finalText &&
-        !result.receivedImage &&
-        !sawReceivedImage &&
-        !result.sawTerminalEvent &&
+        (!finalText || /Aap ke sawal ka jawab tartib se hai|pehle main baat samjhein/i.test(finalText)) && !result.receivedImage && !sawReceivedImage &&
         !result.aborted
       ) {
-        const localized = await (async () => { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = (await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
+        const localized = await (async () => { for (const mm of ["openai","mistral","openai-fast"]) { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0,1500)) + "?model=" + mm); const t46 = (await r46.text()).trim(); if (r46.ok && t46.length > 20 && !/^</.test(t46) && !/free limit/i.test(t46)) return t46; } catch {} await new Promise((res) => setTimeout(res, 16000)); } return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
           timestamp: m.timestamp || Date.now(),
-          content: m.content || localized,
+          content: /tartib se hai|pehle main baat/i.test(m.content || "") ? localized : (m.content || localized),
           retryChatPrompt: text,
           truncated: undefined,
           showNextStepLine: false,
@@ -3010,7 +3007,7 @@ export default function App() {
           await triggerInlineImage(chatId, assistantId, text, activeToken, sentAtts, effectiveUser);
           return;
         }
-        const localized = await (async () => { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = (await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
+        const localized = await (async () => { for (const mm of ["openai","mistral","openai-fast"]) { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0,1500)) + "?model=" + mm); const t46 = (await r46.text()).trim(); if (r46.ok && t46.length > 20 && !/^</.test(t46) && !/free limit/i.test(t46)) return t46; } catch {} await new Promise((res) => setTimeout(res, 16000)); } return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
         updateAssistantMessage(chatId, assistantId, (m) => {
           const partialContent = streamedAccumulated || m.content;
           const partialTrunc = partialContent
