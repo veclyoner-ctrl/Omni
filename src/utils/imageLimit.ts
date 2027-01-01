@@ -765,7 +765,7 @@ export function buildUnderspecifiedVisualReply(text: string): string {
 
 "Exact text waisa hi likhein jaisa poster par chahiye."].join(String.fromCharCode(10));
   }
-  return "Poster banane se pehle kuch sawal — before I make the poster, please answer in order: 1) Heading/name at the top? 2) Which items/products in the middle, as real photos? 3) Color theme? 4) Location at the bottom? 5) Contact/WhatsApp at the bottom? Write exact text exactly as it should appear.";
+  return "Before I make the poster, please answer a few questions in order: 1) Heading/name at the top? 2) Which items/products in the middle, as real photos? 3) Color theme? 4) Location at the bottom? 5) Contact/WhatsApp at the bottom? Write exact text exactly as it should appear.";
 }
 
 export function isVisualClarificationAssistantMessage(text: string): boolean {
