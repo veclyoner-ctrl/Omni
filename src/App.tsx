@@ -934,7 +934,7 @@ export default function App() {
   // Hydrate any locally saved IndexedDB library items (images/websites) on mount
   useEffect(() => {
     let active = true;
-    void loadLibraryFromIndexedDb().then((idbItems) => { if (active && idbItems.length > 0) { const byId = new Map(idbItems.filter((i) => i.dataUrl).map((i) => [i.id, i])); setChats((prev) => prev.map((c) => ({ ...c, messages: c.messages.map((m) => { const lib = byId.get(`img-${m.id}`); if (!lib?.dataUrl || m.image) return m; return { ...m, statusText: undefined, isRetryingImage: false, content: /ruk gaya|stopped|Creating/i.test(m.content || "") || !m.content ? getShortGeneratedImageCaption(lib.prompt || "poster", false) : m.content, image: { dataUrl: lib.dataUrl, mimeType: lib.dataUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png", prompt: lib.prompt || lib.title || "Omni poster", aspectRatio: "4:5", savedToLibrary: true } }; }) }))); }
+    void loadLibraryFromIndexedDb().then((idbItems) => { if (active && idbItems.length > 0) { const byId = new Map(idbItems.filter((i) => i.dataUrl).map((i) => [i.id, i])); setChats((prev) => prev.map((c) => ({ ...c, messages: c.messages.map((m) => { const lib = byId.get(`img-${m.id}`); if (!lib?.dataUrl || m.image?.dataUrl) return m; return { ...m, statusText: undefined, isRetryingImage: false, content: /ruk gaya|stopped|Creating/i.test(m.content || "") || !m.content ? getShortGeneratedImageCaption(lib.prompt || "poster", false) : m.content, image: { dataUrl: lib.dataUrl, mimeType: lib.dataUrl.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/png", prompt: lib.prompt || lib.title || "Omni poster", aspectRatio: "4:5", savedToLibrary: true } }; }) }))); }
       if (!active || idbItems.length === 0) return;
       setLibrary((prev) => {
         const merged = mergeLibraryItems(prev, idbItems);
@@ -2488,7 +2488,7 @@ export default function App() {
               resolvedW?: number,
               resolvedH?: number
             ) => {
-              const effProvider = resolvedProvider ?? ev.provider; addLibraryItem({ id: `img-${assistantId}`, title: rawPrompt.slice(0, 60) || "Omni poster", type: "image", dataUrl: finalDataUrl, prompt: rawPrompt, createdAt: Date.now() });
+              const effProvider = resolvedProvider ?? ev.provider; addLibraryItem({ id: `img-${assistantId}`, title: (rawPrompt.match(/Heading:\s*([^,]+)/i)?.[1]?.trim() || rawPrompt.split(/Master prompt|IMPORTANT base/i)[0].slice(0, 60)) || "Omni poster", type: "image", dataUrl: finalDataUrl, prompt: rawPrompt, createdAt: Date.now() });
               updateAssistantMessage(chatId, assistantId, (m) => ({
                 ...m,
                 statusText: undefined,
