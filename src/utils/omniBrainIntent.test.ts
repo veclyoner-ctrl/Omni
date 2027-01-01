@@ -124,7 +124,7 @@ test("detectOmniIntent - direct visual requests immediately route to image acros
   assert.strictEqual(bannerRes.mediaType, "banner");
   assert.strictEqual(bannerRes.aspectRatio, "16:9");
 
-  const posterRes = detectOmniIntent("poster banao Eid sale");
+  const posterRes = detectOmniIntent("poster banao Eid sale, heading Moon Store, items shoes bags, theme green, location Karachi, contact 03001234567");
   assert.strictEqual(posterRes.kind, "image");
   assert.strictEqual(posterRes.mediaType, "poster");
   assert.strictEqual(posterRes.aspectRatio, "3:4");
