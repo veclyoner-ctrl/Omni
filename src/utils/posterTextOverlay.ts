@@ -664,7 +664,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
 
   const earlyQuotedMatchCount = Array.from(raw.matchAll(/["“]([^"”\n]{2,})["”]/g)).length;
   const isLogoWithBrandCandidate = Boolean(
-    hasLogoWord && !hasPosterWord && (fields.brand || earlyQuotedMatchCount === 1)
+    hasLogoWord && !hasPosterWord && (fields.brand || fields.headline || earlyQuotedMatchCount === 1)
   );
 
   const hasRichStructure = (isLandscapeHeading && Boolean(fields.headline)) ||
@@ -753,14 +753,14 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
 
   const isLogoWithBrandText = Boolean(
     isLogoWithBrandCandidate &&
-      (fields.brand || quotedOrSemicolonLabels[0]) &&
+      (fields.brand || fields.headline || quotedOrSemicolonLabels[0]) &&
       !isPizzaPress &&
       !fields.checklist.length &&
       !fields.tools.length
   );
 
   if (isLogoWithBrandText) {
-    const logoBrand = fields.brand || quotedOrSemicolonLabels[0] || "";
+    const logoBrand = fields.brand || fields.headline || quotedOrSemicolonLabels[0] || "";
     fields.brand = logoBrand;
     fields.headline = logoBrand;
     fields.isLogoWithBrandText = true;
@@ -3684,7 +3684,7 @@ export async function renderPosterCanvas(
 
   const canvas = document.createElement("canvas");
   canvas.width = plan.fields.isLandscapeHeading ? 1600 : POSTER_CANVAS_WIDTH;
-  canvas.height = plan.fields.isLandscapeHeading ? 900 : POSTER_CANVAS_HEIGHT;
+  canvas.height = plan.fields.isLandscapeHeading ? 900 : plan.fields.isLogoWithBrandText ? 1080 : POSTER_CANVAS_HEIGHT;
   const ctx = canvas.getContext("2d");
   if (!ctx) return backgroundImageUrl || buildDeterministicPosterDataUrl(plan);
 
@@ -3704,7 +3704,7 @@ export async function renderPosterCanvas(
     }
   }
 
-  if (plan.fields.isLandscapeHeading) { if (loadedImg) { const iw=loadedImg.naturalWidth||1600, ih=loadedImg.naturalHeight||900, s=Math.max(1600/iw,900/ih); ctx.drawImage(loadedImg,(1600-iw*s)/2,(900-ih*s)/2,iw*s,ih*s); } else { ctx.fillStyle=plan.fields.palette.bgDeep; ctx.fillRect(0,0,1600,900); } const head=plan.fields.headline||plan.lines[0]||""; if(head){ ctx.fillStyle="rgba(0,0,0,0.72)"; ctx.fillRect(0,720,1600,180); ctx.fillStyle=plan.fields.palette.yellow; ctx.fillRect(0,720,1600,8); const fit=fitFont(ctx,head,900,96,44,1480,1); ctx.font=fit.font; ctx.fillStyle="#FFFFFF"; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(fit.lines[0],800,812); } } else { renderProfessionalPosterToContext(ctx, plan, loadedImg); }
+  if (plan.fields.isLandscapeHeading) { if (loadedImg) { const iw=loadedImg.naturalWidth||1600, ih=loadedImg.naturalHeight||900, s=Math.max(1600/iw,900/ih); ctx.drawImage(loadedImg,(1600-iw*s)/2,(900-ih*s)/2,iw*s,ih*s); } else { ctx.fillStyle=plan.fields.palette.bgDeep; ctx.fillRect(0,0,1600,900); } const head=plan.fields.headline||plan.lines[0]||""; if(head){ ctx.fillStyle="rgba(0,0,0,0.72)"; ctx.fillRect(0,720,1600,180); ctx.fillStyle=plan.fields.palette.yellow; ctx.fillRect(0,720,1600,8); const fit=fitFont(ctx,head,900,96,44,1480,1); ctx.font=fit.font; ctx.fillStyle="#FFFFFF"; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(fit.lines[0],800,812); } } else if (plan.fields.isLogoWithBrandText) { if (loadedImg) { const iw=loadedImg.naturalWidth||1080, ih=loadedImg.naturalHeight||1080, s=Math.max(1080/iw,880/ih); ctx.drawImage(loadedImg,(1080-iw*s)/2,(880-ih*s)/2,iw*s,ih*s); } else { ctx.fillStyle=plan.fields.palette.bgDeep; ctx.fillRect(0,0,1080,880); } const head=plan.fields.brand||plan.fields.headline||plan.lines[0]||""; ctx.fillStyle="#FFFFFF"; ctx.fillRect(0,880,1080,200); ctx.fillStyle=plan.fields.palette.yellow; ctx.fillRect(0,880,1080,8); if(head){ const fit=fitFont(ctx,head,900,96,44,980,1); ctx.font=fit.font; ctx.fillStyle=plan.fields.palette.bgDeep; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(fit.lines[0],540,985); } } else { renderProfessionalPosterToContext(ctx, plan, loadedImg); }
   return canvas.toDataURL("image/png");
 }
 
