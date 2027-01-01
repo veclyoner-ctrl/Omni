@@ -336,7 +336,7 @@ export function VoiceCallModal({
     } catch (err: unknown) {
       const name = (err as { name?: string })?.name || "";
       if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-        setMicHint("Microphone permission is blocked. Allow mic access in browser settings.");
+        setMicHint("Mic band hai. Browser settings mein microphone allow karein. / Microphone permission is blocked. Allow mic access in browser settings.");
       } else {
         setMicHint("Could not access microphone. Check device permissions and try again.");
       }
@@ -388,7 +388,7 @@ export function VoiceCallModal({
         if (errCode === "aborted") return;
         if (errCode === "not-allowed" || errCode === "service-not-allowed") {
           userStopRef.current = true;
-          setMicHint("Microphone permission is blocked. Allow mic access in browser settings.");
+          setMicHint("Mic band hai. Browser settings mein microphone allow karein. / Microphone permission is blocked. Allow mic access in browser settings.");
           if (activeRef.current) setStatus("Ready");
           return;
         }
