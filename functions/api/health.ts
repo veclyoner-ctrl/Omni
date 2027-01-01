@@ -14,7 +14,7 @@ interface Env {
   GEMINI_API_KEY_1?: string;
   GEMINI_API_KEY_2?: string;
   GEMINI_API_KEY_3?: string;
-  GEMINI_API_KEY_4?: string;
+  GEMINI_API_KEY_4?: string; GROQ_API_KEY?: string; GROQ_API_KEY_2?: string; OPENROUTER_API_KEY?: string; OPENROUTER_API_KEY_2?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
   SUPABASE_URL?: string;

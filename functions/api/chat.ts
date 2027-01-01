@@ -115,7 +115,7 @@ interface Env extends OmniAllowanceEnv, GeminiKeyEnv {
   GEMINI_API_KEY_1?: string;
   GEMINI_API_KEY_2?: string;
   GEMINI_API_KEY_3?: string;
-  GEMINI_API_KEY_4?: string;
+  GEMINI_API_KEY_4?: string; GROQ_API_KEY?: string; GROQ_API_KEY_2?: string; OPENROUTER_API_KEY?: string; OPENROUTER_API_KEY_2?: string;
   GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
@@ -984,13 +984,13 @@ function getImageSuccessCaption(latestPrompt: string, isEdit: boolean): string {
   if (lang === "roman-urdu") {
     if (isEdit) return "Ye rahi aap ki edited tasveer 👇";
     if (kind === "logo") return "Ye raha aap ka logo 👇";
-    if (kind === "banner" || kind === "thumbnail") return "Ye raha aap ka banner 👇";
+    if (kind === "banner" || kind === "thumbnail") return kind === "thumbnail" ? "Ye raha aap ka thumbnail 👇" : "Ye raha aap ka banner 👇";
     if (kind === "poster" || kind === "flyer") return "Ye raha aap ka poster (1080x1350) 👇";
     return "Ye rahi aap ki tasveer 👇";
   }
   if (isEdit) return "Here is your edited image 👇";
   if (kind === "logo") return "Here is your logo 👇";
-  if (kind === "banner" || kind === "thumbnail") return "Here is your banner 👇";
+  if (kind === "banner" || kind === "thumbnail") return kind === "thumbnail" ? "Here is your thumbnail 👇" : "Here is your banner 👇";
   if (kind === "poster" || kind === "flyer") return "Here is your poster (1080x1350) 👇";
   return "Here is your image 👇";
 }
@@ -2022,7 +2022,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
           : typeof body.pluginContext === "string"
           ? body.pluginContext.trim().slice(0, 2400)
           : "";
-      const directLiveResults = earlyLiveBundle.results.filter((r) => r.ok && r.directReply);       const wantsHn = /hacker\s*news|\bhn\b/i.test(cleanPrompt);       const wantsCrypto = /\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(cleanPrompt); const wantsNews = /\b(news|headlines|khabar|khabrein)\b/i.test(cleanPrompt);       const preferredDirect = wantsHn ? directLiveResults.filter((r) => r.pluginId === "hacker-news") : wantsNews ? directLiveResults.filter((r) => r.pluginId === "news") : wantsCrypto ? directLiveResults.filter((r) => r.pluginId === "crypto") : /\b(meaning|definition|dictionary)\b/i.test(cleanPrompt) && !/\b(matlab|urdu|hindi)\b/i.test(cleanPrompt) ? directLiveResults.filter((r) => r.pluginId === "dictionary") : [];       const directPick = preferredDirect.length ? preferredDirect : wantsHn || wantsNews || directLiveResults.length >= 2 ? directLiveResults : [];       if (directPick.length) { const directText = directPick.map((r) => r.directReply).join(String.fromCharCode(10, 10)); return ndjsonResponse([{ type: "delta", text: directText }, { type: "done", text: directText, showNextStepLine: false, creditDeducted: 0, sources: directPick.flatMap((r) => r.sources) }], request); }       if ((wantsHn || wantsNews) && !directLiveResults.length) { const failedLive = earlyLiveBundle.results.find((r) => !r.ok && r.directReply); if (failedLive) return errorNdjson(failedLive.directReply, request); }       const fallbackSystem = ensureEpistemicPolicyIncluded(
+      const directLiveResults = earlyLiveBundle.results.filter((r) => (r.ok || r.pluginId === "google-maps") && r.directReply);       const wantsHn = /hacker\s*news|\bhn\b/i.test(cleanPrompt);       const wantsMaps = /\b(maps?|qareeb|nearest|closest|station|hospital|airport|kahan\s+hai)\b/i.test(cleanPrompt); const wantsCrypto = /\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(cleanPrompt); const wantsNews = /\b(news|headlines|khabar|khabrein)\b/i.test(cleanPrompt);       const preferredDirect = wantsHn ? directLiveResults.filter((r) => r.pluginId === "hacker-news") : wantsNews ? directLiveResults.filter((r) => r.pluginId === "news") : wantsCrypto ? directLiveResults.filter((r) => r.pluginId === "crypto") : wantsMaps ? directLiveResults.filter((r) => r.pluginId === "google-maps") : /\b(meaning|definition|dictionary)\b/i.test(cleanPrompt) && !/\b(matlab|urdu|hindi)\b/i.test(cleanPrompt) ? directLiveResults.filter((r) => r.pluginId === "dictionary") : [];       const directPick = preferredDirect.length ? preferredDirect : wantsHn || wantsNews || directLiveResults.length >= 2 ? directLiveResults : [];       if (directPick.length) { const directText = directPick.map((r) => r.directReply).join(String.fromCharCode(10, 10)); return ndjsonResponse([{ type: "delta", text: directText }, { type: "done", text: directText, showNextStepLine: false, creditDeducted: 0, sources: directPick.flatMap((r) => r.sources) }], request); }       if ((wantsHn || wantsNews) && !directLiveResults.length) { const failedLive = earlyLiveBundle.results.find((r) => !r.ok && r.directReply); if (failedLive) return errorNdjson(failedLive.directReply, request); }       const fallbackSystem = ensureEpistemicPolicyIncluded(
         buildSystemInstruction(
           userName,
           [fallbackBaseInstruction.trim(), fallbackToolContext, fallbackPluginContext, earlyLiveBundle.combinedContext ? wrapUntrustedContext("live_plugin_data", earlyLiveBundle.combinedContext, 6000) : ""]
