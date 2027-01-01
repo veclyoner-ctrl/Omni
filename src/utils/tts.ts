@@ -1766,7 +1766,7 @@ export function speakOmniText(rawText: string, options: SpeakOmniOptions): boole
     typeof URL !== "undefined" &&
     typeof URL.createObjectURL === "function";
 
-  if (options.instant || !canUseCloudAudio) {
+  if (!canUseCloudAudio) {
     startBrowserFallback(rawText);
     return true;
   }
@@ -1786,7 +1786,7 @@ export function speakOmniText(rawText: string, options: SpeakOmniOptions): boole
     const promise = (async () => {
       const ctrl = new AbortController();
       activeFetchControllers.add(ctrl);
-      const timer = setTimeout(() => ctrl.abort(), options.instant && idx === 0 ? 2500 : 16000);
+      const timer = setTimeout(() => ctrl.abort(), options.instant && idx === 0 ? 6000 : 16000);
       try {
         const resp = await fetch("/api/tts", {
           method: "POST",
