@@ -137,8 +137,8 @@ export function detectExplicitLanguageRequest(   input?: string, ): string | nul
         : "";
     return `MANDATORY TRANSLATION TASK: Translate accurately into the EXACT target language and script requested by the user (including Roman Urdu <-> Urdu script <-> English or any other language), preserving exact meaning, names, numbers, and punctuation. Do NOT mix languages or add unnecessary commentary.${urduScriptHint}`;
   }
-  if (pref && pref.toLowerCase() !== "auto" && detectLanguage(text) === "other") {
-    return `MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Respond strictly in ${pref} ONLY, unless the user explicitly asks for a different language or translation in this message.`;
+  if (pref && pref.toLowerCase() !== "auto") {
+    return `MANDATORY OUTPUT LANGUAGE FOR THIS TURN: Respond strictly in ${pref === "ur" ? "Urdu script (Nastaliq, Arabic-Persian script)" : pref} ONLY, even if the user wrote in another language or script, unless the user explicitly asks for a different language or translation in this message.`;
   }
   if (!text) return "";
   const lang = detectLanguage(text);
