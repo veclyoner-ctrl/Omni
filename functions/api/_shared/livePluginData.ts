@@ -402,7 +402,7 @@ export async function fetchLiveNewsHeadlines(
   prompt: string,
   deps: LivePluginFetchDeps = {}
 ): Promise<LivePluginDataResult> {
-  const cleanedTopic = (prompt || "").replace(/\b(aaj|taaza|taza|khabar|khabrein|batao|bataiye|source|ke|ki|ka|saath|short|please|links?)\b/gi, " ")
+  const cleanedTopic = (prompt || "").replace(/\b(aaj|taaza|taza|khabar|khabrein|batao|bataiye|source|ke|ki|ka|saath|short|please|links?|roman|urdu|mein|main|me|english|hindi)\b/gi, " ")
     .replace(
       /\b(what(?:'s| is)?|tell\s+me|give\s+me|show\s+me|fetch|get|latest|today(?:'s)?|top|breaking|current|news|headlines|stories|updates|about|on|for|from|in|the|please|now|khabar|khabrein|batao)\b/gi,
       " "
@@ -423,7 +423,7 @@ export async function fetchLiveNewsHeadlines(
     });
     if (!res.ok) throw new Error(`Bing News RSS HTTP ${res.status}`);
     const xml = await res.text();
-    const items = parseGoogleNewsRss(xml).slice(0, 6);
+    let items = parseGoogleNewsRss(xml).slice(0, 6); if (items.length === 0) { const gRes = await fetchWithTimeout(`https://news.google.com/rss/search?q=${encodeURIComponent((cleanedTopic || "Pakistan").slice(0, 120))}&hl=en-PK&gl=PK&ceid=PK:en`, { ...deps, accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5" }); if (gRes.ok) items = parseGoogleNewsRss(await gRes.text()).slice(0, 6); }
     if (items.length === 0) {
       return {
         pluginId: "news",
@@ -447,7 +447,7 @@ export async function fetchLiveNewsHeadlines(
         ? `**${promptLang(prompt, deps.languagePreference)==="ur"?"تازہ خبریں":promptLang(prompt, deps.languagePreference)==="hi"?"ताज़ा खबरें":promptLang(prompt, deps.languagePreference)==="roman"?"Taaza khabrein":"Latest news for"} "${cleanedTopic}"**`
         : "**Top news headlines**",
       ...lines,
-      "\n_Source: Bing News RSS (live no-key feed)_",
+      "\n_Source: Bing News / Google News RSS (live no-key feed)_",
     ].join("\n");
 
     return {
