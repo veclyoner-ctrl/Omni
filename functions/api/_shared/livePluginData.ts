@@ -430,7 +430,7 @@ export async function fetchLiveNewsHeadlines(
         ok: false,
         errorKind: "not-found",
         contextText: "",
-        directReply: `I couldn't find live news headlines for "${cleanedTopic || "your topic"}" right now. Try a broader keyword or try again shortly.`,
+        directReply: (/\b(khabar|batao|aaj|taaza)\b/i.test(prompt) ? "Abhi taaza khabar nahi mil saki. Thodi der baad dobara try karein." : `I couldn't find live news headlines for "${cleanedTopic || "your topic"}" right now. Try a broader keyword or try again shortly.`),
         sources: [],
       };
     }
