@@ -2260,7 +2260,7 @@ async function startServer() {
       return;
     }
 
-    if (attachments.length === 0 && isPureWeatherQuery(cleanPrompt)) { const wb = await gatherLivePluginData(cleanPrompt, selectedPlugins); const wr = wb.primaryWeatherResult; if (wr) { sendEvent({ type: "delta", text: wr.directReply }); sendEvent({ type: "done", text: wr.directReply, showNextStepLine: false, creditDeducted: 0, sources: wb.sources }); res.end(); return; } } // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
+    if (attachments.length === 0 && isPureWeatherQuery(cleanPrompt)) { const wb = await gatherLivePluginData(cleanPrompt, selectedPlugins, { languagePreference }); const wr = wb.primaryWeatherResult; if (wr) { sendEvent({ type: "delta", text: wr.directReply }); sendEvent({ type: "done", text: wr.directReply, showNextStepLine: false, creditDeducted: 0, sources: wb.sources }); res.end(); return; } } // 3. Server-side Login Gate (plain text chat is free; image/video/personal files require verified Google ID token)
     const safeAttachments = Array.isArray(attachments) ? attachments : [];
     const hasImageAttachment = safeAttachments.some(
       (att: Record<string, unknown>) =>
@@ -2555,7 +2555,7 @@ async function startServer() {
     // Fetch real no-key live data for enabled built-in plugins (and weather queries)
     const liveBundle =
       attachments.length === 0
-        ? await gatherLivePluginData(cleanPrompt, selectedPlugins)
+        ? await gatherLivePluginData(cleanPrompt, selectedPlugins, { languagePreference })
         : { results: [], combinedContext: "", sources: [] };
     const liveOkResults = liveBundle.results.filter((r) => r.ok);
     const liveFailedResults = liveBundle.results.filter((r) => !r.ok);
