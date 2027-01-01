@@ -364,7 +364,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
 
   // HARD RULE: If the user asks for no text ("no text", "bina text", "text nahi", etc.),
   // NEVER create a text overlay plan or invent any text.
-  if (/\b(thumbnails?|banners?|logos?)\b/i.test(raw) && !/\bposters?\b/i.test(raw)) return null; if (hasNoTextDirective(raw) && !/\b(?:Heading|Items|Products|Location|Contact WhatsApp)\s*:/i.test(raw)) return null;
+  if (/\b(thumbnails?|banners?)\b/i.test(raw) && !/\bposters?\b/i.test(raw)) return null; if (hasNoTextDirective(raw) && !/\b(?:Heading|Items|Products|Location|Contact WhatsApp)\s*:/i.test(raw)) return null;
 
   const segments = parseStructuredSegments(raw);
   const hasAllFivePizzaPressItems =
