@@ -645,7 +645,7 @@ export function VideoStudio({ authToken, isSignedIn = false, onAllowanceUpdated,
             </button>
           )}
         </div>
-        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+        {statusNote && <p className="text-xs font-medium text-amber-600 dark:text-amber-400" role="status">{statusNote}</p>} <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
           Requires Gemini API Paid Tier 1. Google API billing applies (720p is currently listed at about $0.07/second; check Google pricing for other settings).
         </p>
       </section>
