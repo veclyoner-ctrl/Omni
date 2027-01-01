@@ -413,7 +413,7 @@ export async function fetchLiveNewsHeadlines(
 
   const rssUrl =
     cleanedTopic.length >= 2
-      ? `https://news.google.com/rss/search?q=${encodeURIComponent(cleanedTopic.slice(0, 120))}&hl=en-US&gl=US&ceid=US:en`
+      ? `https://www.bing.com/news/search?q=${encodeURIComponent(cleanedTopic.slice(0, 120))}&format=RSS`
       : `https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en`;
 
   try {
@@ -421,7 +421,7 @@ export async function fetchLiveNewsHeadlines(
       ...deps,
       accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5",
     });
-    if (!res.ok) throw new Error(`Google News RSS HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`Bing News RSS HTTP ${res.status}`);
     const xml = await res.text();
     const items = parseGoogleNewsRss(xml).slice(0, 6);
     if (items.length === 0) {
@@ -439,7 +439,7 @@ export async function fetchLiveNewsHeadlines(
       (item, i) => `${i + 1}. **${item.title}** — ${item.url}`
     );
     const contextText = [
-      `[LIVE NEWS HEADLINES — GOOGLE NEWS RSS]`,
+      `[LIVE NEWS HEADLINES — Bing News RSS]`,
       ...lines,
     ].join("\n");
     const directReply = [
@@ -447,7 +447,7 @@ export async function fetchLiveNewsHeadlines(
         ? `**Latest news for "${cleanedTopic}"**`
         : "**Top news headlines**",
       ...lines,
-      "\n_Source: Google News RSS (live no-key feed)_",
+      "\n_Source: Bing News RSS (live no-key feed)_",
     ].join("\n");
 
     return {
@@ -464,7 +464,7 @@ export async function fetchLiveNewsHeadlines(
       errorKind: "network",
       contextText: "",
       directReply:
-        (/\b(khabar|batao|aaj|taaza)\b/i.test(prompt) ? "Abhi taaza khabar nahi mil saki. Thodi der baad dobara try karein." : "I couldn't reach Google News RSS right now to fetch live headlines. Please try again in a moment."),
+        (/\b(khabar|batao|aaj|taaza)\b/i.test(prompt) ? "Abhi taaza khabar nahi mil saki. Thodi der baad dobara try karein." : "I couldn't reach Bing News RSS right now to fetch live headlines. Please try again in a moment."),
       sources: [],
     };
   }
