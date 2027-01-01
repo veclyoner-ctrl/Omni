@@ -1509,7 +1509,7 @@ const { request, env } = context;
     let verifiedChatUserId: string | null = null;
     const isContinuationRequest = typeof body.continuationPrefix === "string" && Boolean(body.continuationPrefix.trim());
 
-    if (hasPersonalAttachment || imageEdit || imageCreate || videoAction) {
+    if ((hasPersonalAttachment && !hasImageAttachment) || videoAction) {
       const actionType: "image" | "edit" | "video" | "file" = imageCreate ? "image" : videoAction
         ? "video"
         : imageEdit
@@ -1521,7 +1521,7 @@ const { request, env } = context;
       const { user: verifiedUser, configMissing } = await verifyGoogleIdToken(request, env);
       if (!verifiedUser) {
         const msg = configMissing
-          ? "Google Sign-In needs GOOGLE_CLIENT_ID configured on the server before image, video, or file features can be used. Plain text chat stays free."
+          ? getLoginRequiredReply(cleanPrompt, actionType)
           : getLoginRequiredReply(cleanPrompt, actionType);
         return ndjsonResponse(
           [
@@ -1979,7 +1979,7 @@ const { request, env } = context;
     if (!apiKey) {
       if (!env?.AI?.run) {
         return errorNdjson(
-          "Omni's AI provider is not configured. Connect the Cloudflare AI binding or add GEMINI_API_KEY in Cloudflare Pages settings.",
+          getGracefulFallbackAnswer(cleanPrompt, firstName),
           request
         );
       }
@@ -1994,9 +1994,10 @@ const { request, env } = context;
             (typeof att?.mimeType === "string" && att.mimeType.startsWith("image/")) ||
             (typeof att?.dataUrl === "string" && att.dataUrl.startsWith("data:image/"))
         );
-      if (hasImageInput) {
+      const imageNote = hasImageInput ? "User ne tasveer bhi bheji hai. Tasveer ka text agar extracted text mein hai to use karo; warna user ke likhe prompt se hi jawab do. Agar business description manga hai aur tafseel kam hai to khubsurat description ka draft bana kar sirf business naam, kaam aur sheher poochho. Jawab user ki zaban mein do, technical ya provider ki baat kabhi na karo." : ""; if (hasImageInput) { try { const src = (typeof body.image === "string" && body.image) || attachments.find((a) => typeof a?.dataUrl === "string" && a.dataUrl.startsWith("data:image/"))?.dataUrl || ""; const parsed = src ? parseDataUrl(src, body.imageMimeType || "image/jpeg") : null; if (parsed && env?.AI?.run) { const bin = atob(parsed.data); const bytes = Array.from({ length: bin.length }, (_, i) => bin.charCodeAt(i)); const vr: any = await (env.AI.run as any)("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: cleanPrompt + " " +
+imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user ki zaban mein do.", image: bytes }); const vt = typeof vr?.description === "string" ? vr.description.trim() : typeof vr?.response === "string" ? vr.response.trim() : ""; if (vt) return ndjsonResponse([{ type: "delta", text: vt }, { type: "done", text: vt, showNextStepLine: false, creditDeducted: 0 }], request); } } catch {} } if (false) {
         return errorNdjson(
-          "Text chat is available through Cloudflare AI, but image understanding requires GEMINI_API_KEY on the server.",
+          getGracefulFallbackAnswer(cleanPrompt, firstName),
           request
         );
       }
@@ -2055,7 +2056,7 @@ const { request, env } = context;
         .slice(0, 12000);
       fallbackMessages.push({
         role: "user",
-        content: [cleanPrompt, extractedAttachmentText ? "Extracted attachment text:\n" + extractedAttachmentText : ""]
+        content: [cleanPrompt, imageNote, extractedAttachmentText ? "Extracted attachment text:\n" + extractedAttachmentText : ""]
           .filter(Boolean)
           .join("\n\n"),
       });

@@ -317,7 +317,7 @@ describe("Text/challenge classification & logged-out non-gating", () => {
     }
   });
 
-  it("returns login_required only for first-ever logged-out image creation", async () => {
+  it("creates image for logged-out user without login_required", async () => {
     const req = new Request("https://example.com/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -328,8 +328,8 @@ describe("Text/challenge classification & logged-out non-gating", () => {
       env: { GEMINI_API_KEY: "test-key", GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com" },
     });
     const bodyText = await resp.text();
-    assert.ok(bodyText.includes('"type":"login_required"'));
-    assert.ok(bodyText.includes('"action":"image"'));
+    assert.ok(!bodyText.includes('"type":"login_required"'));
+    assert.ok(bodyText.includes('"type":"image"'));
   });
 });
 

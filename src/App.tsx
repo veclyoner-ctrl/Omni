@@ -1292,7 +1292,7 @@ export default function App() {
 
   useEffect(() => { const onHash = () => { const v = parseViewHash(window.location.hash); if (v) { setNotFoundHash(null); setActiveView(v); } else if (isUnknownViewHash(window.location.hash)) { setNotFoundHash(window.location.hash); } else { setNotFoundHash(null); } }; window.addEventListener("hashchange", onHash); return () => window.removeEventListener("hashchange", onHash); }, []);
   const handleNavigate = (view: AppView) => {
-    const gated: AppView[] = ["images", "tools"];
+    const gated: AppView[] = ["tools"];
     if (gated.includes(view) && !user && !window.location.hostname.includes("ais-dev")) {
       const labelMap: Record<string, string> = {
         images: "create or edit images",
@@ -1610,7 +1610,7 @@ export default function App() {
     );
     const isEdit = Boolean(sourceImageAtt); const effectivePrompt = isEdit && /background/i.test(imgPrompt) && /(remove|hatao|hatana|transparent|delete)/i.test(imgPrompt) ? "Edit this same image: remove the background completely, keep the main subject exactly unchanged, transparent or clean white background, no text. User request: " + imgPrompt : isEdit && /background/i.test(imgPrompt) ? "Edit this same image: change only the background as requested, keep the main subject, face, clothes and pose exactly unchanged, photorealistic, no text. User request: " + imgPrompt : imgPrompt;
 
-    if (!effectiveUser) {
+    if (false) {
       pendingRequestRef.current = { text: imgPrompt, attachments: sourceAtts || [] };
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
