@@ -15,7 +15,7 @@ const FREE_FEATURES = [
   "Roz 10 websites banana (limit raat 12 baje reset)",
   "Voice chat aur voice replies included",
   "Photo 25 MB, file 10 MB, audio 8 MB tak upload",
-  "120 saved chats, 100 library items, 50 memories",
+  "120 saved chats, 300 library items, 50 memories",
   "Card nahi chahiye — free plan hamesha free, koi achanak block nahi",
 ];
 
@@ -35,7 +35,7 @@ const COMPARE_ROWS: Array<[string, string, string]> = [
   ["Uploads", "Photo 25 MB, file 10 MB, audio 8 MB", "Zyada badi files"],
   ["Images aur video", "Images bina roz cap; video provider par", "Images bina roz cap; video provider par"],
   ["Voice chat aur replies", "Included", "Included"],
-  ["Saved chats / library / memories", "120 / 100 / 50", "Zyada"],
+  ["Saved chats / library / memories", "120 / 300 / 50", "Zyada"],
   ["Advanced models", "—", "Yes"],
   ["Priority access", "—", "Yes"],
   ["Websites banana", "Roz 10 (raat 12 baje reset)", "Roz 10 se zyada"],
