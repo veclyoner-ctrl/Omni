@@ -1198,14 +1198,12 @@ async function runCloudflareModel(
         body: isMultipartForm,
       });
       const contentType = formRequest.headers.get("content-type") || "multipart/form-data";
-      return options.ai.run(model, {
+      return Promise.race([options.ai.run(model, {
         multipart: {
           body: formRequest.body,
-          contentType,
-        },
-      });
-    }
-    return options.ai.run(model, inputPayload);
+          contentType, }, }), new Promise((_, reject) => setTimeout(() => reject(new Error("WORKERS_AI_TIMEOUT")), options.timeoutMs))]); }
+        
+    return Promise.race([options.ai.run(model, inputPayload), new Promise((_, reject) => setTimeout(() => reject(new Error("WORKERS_AI_TIMEOUT")), options.timeoutMs))]);
   }
 
   if (options.cloudflareAccountId && options.cloudflareApiToken) {
@@ -1273,8 +1271,8 @@ export async function generateWorkersAiImageEdit(
   const rawBytes = base64ToBytes(sourceImage.data);
   const fluxDims = getWorkersAiDimensions(aspectRatio, 768);
   const sdDims = getWorkersAiDimensions(aspectRatio, 512);
-  const strength = options.editMode === "beautify" ? 0.42 : 0.58;
-  const cleanEditPrompt = instructionPrompt.replace(/\s+/g, " ").trim().slice(0, 460);
+  const strength = options.editMode === "beautify" ? 0.35 : 0.38;
+  const bgRemove = /background[^.]{0,40}(remove|hatao|hatana|transparent|delete)/i.test(instructionPrompt); const bgChange = /background/i.test(instructionPrompt) && !bgRemove; const preserve = bgRemove ? "Remove the background completely, keep the main subject exactly unchanged, clean white background, no text. " : bgChange ? "Change only the background as requested, keep the main subject, face, clothes, pose and position exactly unchanged, photorealistic, no text. " : "Edit this same image, keep the main subject exactly unchanged. "; const cleanEditPrompt = (preserve + instructionPrompt.replace(/\s+/g, " ").trim()).slice(0, 460);
   const ext = sourceImage.mimeType.includes("png")
     ? "png"
     : sourceImage.mimeType.includes("webp")
@@ -2248,7 +2246,7 @@ export async function generatePollinationsFluxBackground(
       ),
     width: options?.width,
     height: options?.height,
-    models: options?.models && options.models.length > 0 ? options.models : ["flux", "flux"],
+    models: options?.models && options.models.length > 0 ? options.models : ["flux"],
     pollinationsEndpoint: options?.pollinationsEndpoint,
     pollinationsApiKey: options?.pollinationsApiKey,
     seedGenerator: (attempt) => {
