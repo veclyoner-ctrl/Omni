@@ -53,7 +53,7 @@ export interface PosterFields {
   isFastFood: boolean;
   isPizzaPress?: boolean;
   isStructuredAcademy: boolean;
-  isLogoWithBrandText?: boolean;
+  isLogoWithBrandText?: boolean; isLandscapeHeading?: boolean;
   backgroundColor?: string | null;
   isLightBackground?: boolean;
   textPosition?: PosterTextPosition | null;
@@ -364,7 +364,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
 
   // HARD RULE: If the user asks for no text ("no text", "bina text", "text nahi", etc.),
   // NEVER create a text overlay plan or invent any text.
-  if (/\b(thumbnails?|banners?)\b/i.test(raw) && !/\bposters?\b/i.test(raw)) return null; if (hasNoTextDirective(raw) && !/\b(?:Heading|Items|Products|Location|Contact WhatsApp)\s*:/i.test(raw)) return null;
+  const isLandscapeHeading = /\b(thumbnails?|banners?)\b/i.test(raw) && !/\bposters?\b/i.test(raw); if (!isLandscapeHeading && hasNoTextDirective(raw) && !/\b(?:Heading|Items|Products|Location|Contact WhatsApp)\s*:/i.test(raw)) return null;
 
   const segments = parseStructuredSegments(raw);
   const hasAllFivePizzaPressItems =
@@ -379,7 +379,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     checklist: [],
     tools: [],
     extraLines: [],
-    palette: resolvePalette(raw),
+    palette: resolvePalette(raw), isLandscapeHeading,
     hasPsSplash: /\bps\s*(?:paint\s*)?splash\b|\bpaint\s*splash\b|\bphotoshop\b|\bgraphic\s+design/i.test(raw),
     isFastFood,
     isPizzaPress,
@@ -422,7 +422,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       fields.tagline = val;
       structuredFieldCount++;
     } else if (k === "headline" || k === "title" || k === "heading" || k === "main title") {
-      fields.headline = val;
+      fields.headline = val.split(",")[0].trim();
       structuredFieldCount++;
     } else if (k === "ribbon" || k === "course line" || k === "badge" || k === "offer") {
       fields.ribbon = val;
@@ -667,7 +667,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     hasLogoWord && !hasPosterWord && (fields.brand || earlyQuotedMatchCount === 1)
   );
 
-  const hasRichStructure =
+  const hasRichStructure = (isLandscapeHeading && Boolean(fields.headline)) ||
     isPizzaPress ||
     isLogoWithBrandCandidate ||
     structuredFieldCount >= 2 ||
@@ -858,7 +858,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     translated.textPosition !== null;
 
   let backgroundPrompt: string;
-  if (isLogoWithBrandText) {
+  if (isLandscapeHeading) { backgroundPrompt = `${background || "professional landscape artwork"}. Landscape 16:9 professional thumbnail artwork, main subject large, clear and centered, photorealistic, absolutely NO text, NO letters, NO words, NO signage, NO watermark.`; } else if (isLogoWithBrandText) {
     const cleanVisual =
       translated.englishVisualPrompt && translated.hasRomanUrdu
         ? translated.englishVisualPrompt
@@ -3683,8 +3683,8 @@ export async function renderPosterCanvas(
   }
 
   const canvas = document.createElement("canvas");
-  canvas.width = POSTER_CANVAS_WIDTH;
-  canvas.height = POSTER_CANVAS_HEIGHT;
+  canvas.width = plan.fields.isLandscapeHeading ? 1600 : POSTER_CANVAS_WIDTH;
+  canvas.height = plan.fields.isLandscapeHeading ? 900 : POSTER_CANVAS_HEIGHT;
   const ctx = canvas.getContext("2d");
   if (!ctx) return backgroundImageUrl || buildDeterministicPosterDataUrl(plan);
 
@@ -3704,7 +3704,7 @@ export async function renderPosterCanvas(
     }
   }
 
-  renderProfessionalPosterToContext(ctx, plan, loadedImg);
+  if (plan.fields.isLandscapeHeading) { if (loadedImg) { const iw=loadedImg.naturalWidth||1600, ih=loadedImg.naturalHeight||900, s=Math.max(1600/iw,900/ih); ctx.drawImage(loadedImg,(1600-iw*s)/2,(900-ih*s)/2,iw*s,ih*s); } else { ctx.fillStyle=plan.fields.palette.bgDeep; ctx.fillRect(0,0,1600,900); } const head=plan.fields.headline||plan.lines[0]||""; if(head){ ctx.fillStyle="rgba(0,0,0,0.72)"; ctx.fillRect(0,720,1600,180); ctx.fillStyle=plan.fields.palette.yellow; ctx.fillRect(0,720,1600,8); const fit=fitFont(ctx,head,900,96,44,1480,1); ctx.font=fit.font; ctx.fillStyle="#FFFFFF"; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(fit.lines[0],800,812); } } else { renderProfessionalPosterToContext(ctx, plan, loadedImg); }
   return canvas.toDataURL("image/png");
 }
 
