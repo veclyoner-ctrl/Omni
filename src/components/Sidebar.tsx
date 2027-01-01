@@ -108,9 +108,9 @@ export function Sidebar({
     }));
 
   const uniqueChats = React.useMemo(() => { const allChats = deduplicateChats(chats); const seen = new Set<string>(allChats.filter((c) => c.id === activeChatId).map((c) => (c.title || "").trim().toLowerCase()).filter(Boolean)); return allChats.filter((c) => { const k = (c.title || "").trim().toLowerCase(); if (!k || c.id === activeChatId) return true; if (seen.has(k)) return false; seen.add(k); return true; }); }, [chats, activeChatId]);
-  const visibleChats = activeProjectId
+  const visibleChatsAll = activeProjectId
     ? uniqueChats.filter((c) => c.projectId === activeProjectId)
-    : uniqueChats;
+    : uniqueChats; const visibleChats = (() => { const top = visibleChatsAll.slice(0, 20); const active = visibleChatsAll.find((c) => c.id === activeChatId); return active && !top.some((c) => c.id === active.id) ? [active, ...top] : top; })();
 
   const content = (
     <div className="flex flex-col h-full omni-theme-sidebar border-r border-zinc-200/50 dark:border-zinc-800/60 select-none">
