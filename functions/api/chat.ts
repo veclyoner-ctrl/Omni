@@ -2101,9 +2101,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
         const guarded = guardEpistemicOutput(sanitizeModelText(rawAnswer).trim(), {
           userPrompt: cleanPrompt,
         });
-        if (!guarded.text) throw new Error("Workers AI returned an empty response"); guarded.text = guarded.text.replace(/
-?Source:[^
-]*/g, "").trim(); const earlyMissing = [...earlyLiveBundle.sources, ...liveWebSources].filter((s) => s.url && !guarded.text.includes(s.url)); if (earlyMissing.length) guarded.text += String.fromCharCode(10, 10) + earlyMissing.map((s) => "Source: [" + s.title + "](" + s.url + ")").join(String.fromCharCode(10));
+        if (!guarded.text) throw new Error("Workers AI returned an empty response"); guarded.text = guarded.text.replace(/\n?Source:[^\n]*/g, "").trim(); const earlyMissing = [...earlyLiveBundle.sources, ...liveWebSources].filter((s) => s.url && !guarded.text.includes(s.url)); if (earlyMissing.length) guarded.text += String.fromCharCode(10, 10) + earlyMissing.map((s) => "Source: [" + s.title + "](" + s.url + ")").join(String.fromCharCode(10));
         return ndjsonResponse(
           [
             { type: "status", text: "Thinking..." },
