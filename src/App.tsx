@@ -1292,7 +1292,7 @@ export default function App() {
 
   useEffect(() => { const onHash = () => { const v = parseViewHash(window.location.hash); if (v) { setNotFoundHash(null); setActiveView(v); } else if (isUnknownViewHash(window.location.hash)) { setNotFoundHash(window.location.hash); } else { setNotFoundHash(null); } }; window.addEventListener("hashchange", onHash); return () => window.removeEventListener("hashchange", onHash); }, []);
   const handleNavigate = (view: AppView) => {
-    const gated: AppView[] = ["tools"];
+    const gated: AppView[] = [];
     if (gated.includes(view) && !user && !window.location.hostname.includes("ais-dev")) {
       const labelMap: Record<string, string> = {
         images: "create or edit images",
