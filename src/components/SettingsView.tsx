@@ -435,7 +435,7 @@ export function SettingsView({
                   <select
                     value={({ en: "English", ur: "Urdu (اردو)", "roman-urdu": "Roman Urdu", hi: "Hindi (हिन्दी)" } as Record<string, string>)[settings.languagePreference] || settings.languagePreference || "auto"}
                     onChange={(e) =>
-                      onUpdateSettings({ languagePreference: e.target.value })
+                      onUpdateSettings({ languagePreference: ({ English: "en", "Urdu (اردو)": "ur", "Roman Urdu": "roman-urdu", "Hindi (हिन्दी)": "hi", "Auto-detect": "auto" } as Record<string, string>)[e.target.value] || e.target.value })
                     }
                     aria-label="Language preference"
                     className={selectClass}
