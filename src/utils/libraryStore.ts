@@ -5,7 +5,7 @@ const IDB_STORE = "items";
 const IDB_VERSION = 1;
 
 const MAX_LOCAL_CHATS = 120;
-const MAX_LOCAL_LIBRARY = 100;
+const MAX_LOCAL_LIBRARY = 300;
 
 /**
  * Deduplicate chat threads by `id`, keeping the copy with the newest `updatedAt`
@@ -292,7 +292,7 @@ export async function saveLibraryToIndexedDb(items: readonly LibraryItem[]): Pro
     try {
       const tx = db.transaction(IDB_STORE, "readwrite");
       const store = tx.objectStore(IDB_STORE);
-      store.clear();
+      
       for (const item of items.slice(0, MAX_LOCAL_LIBRARY)) {
         if (item.type === "chat") continue;
         store.put(item);
