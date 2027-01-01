@@ -209,7 +209,7 @@ describe("Immediate image, poster, logo, icon & photo-edit intent (EN / Roman Ur
       "make a pencil sketch of mountains",
       "I want a poster for my shop, heading Moon Store, items shoes bags, theme blue, location Karachi, contact 0300-1234567",
       "Please create a banner for my website",
-      "سکول فنکشن کا پوسٹر بنا دیں",
+      "سکول فنکشن کا پوسٹر بنا دیں، heading Moon School, items books trophies, theme blue, location Karachi, contact 03001234567",
       "مجھے ایک کافی شاپ کا پوسٹر چاہیے، heading Moon Cafe, items coffee cake, theme brown, location Karachi, contact 0300-1234567",
       "میرے لیے پہاڑ کی تصویر بنا کر دیں",
       "کافی شاپ کا لوگو بنا دو",
