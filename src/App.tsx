@@ -3656,7 +3656,7 @@ export default function App() {
         )}
 
         {notFoundHash && (<div className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6 text-center omni-theme-bg" role="alert"><p className="text-5xl font-semibold text-zinc-900 dark:text-zinc-100">404</p><h1 className="mt-3 text-xl font-semibold text-zinc-900 dark:text-zinc-100">Page not found</h1><p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 max-w-sm">This Omni link ({notFoundHash}) does not exist or was deleted.</p><button type="button" onClick={() => handleNavigate("chat")} className="mt-5 px-5 py-2.5 rounded-full bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 text-sm font-medium">Back to Omni home</button></div>)} {/* Active View Content */}
-        <div className="flex-1 min-h-0 flex flex-col">
+        {!notFoundHash && (<div className="flex-1 min-h-0 flex flex-col">
           {activeView === "chat" && isEmptyHome && (
             <>
               {/* Clean empty home: ONLY "Ready when you are." and Ask Omni bar — NO chips, NO cards, NO greeting */}
@@ -4182,8 +4182,7 @@ export default function App() {
               </div>
             </div>
           )}
-        </div>
-      </main>
+        </div>)}</main>
 
       {/* Modals */}
       <AuthModal
