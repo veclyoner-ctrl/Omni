@@ -720,21 +720,21 @@ export async function gatherLivePluginData(
     weatherTriggered = true;
     tasks.push(fetchOpenMeteoWeather(prompt, deps));
   }
-  if (activeBuiltIns.has("news") && isNewsQuery(prompt)) {
+  if (isNewsQuery(prompt)) {
     tasks.push(fetchLiveNewsHeadlines(prompt, deps));
   }
   let specificTriggered = weatherTriggered;
   if (isCurrencyQuery(prompt)) { specificTriggered = true; tasks.push(fetchCurrencyRate(prompt, deps)); }
   if (extractDictionaryWord(prompt)) { specificTriggered = true; tasks.push(fetchDictionaryEntry(prompt, deps)); }
-  if (activeBuiltIns.has("books") && /\b(books?|novels?|author)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchBooks(prompt, deps)); }
-  if (activeBuiltIns.has("hacker-news") && /hacker\s*news|\bhn\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchHackerNews(prompt, deps)); }
-  if (activeBuiltIns.has("countries") && extractCountryName(prompt)) { specificTriggered = true; tasks.push(fetchCountryInfo(prompt, deps)); }
-  if (activeBuiltIns.has("crypto") && /\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchCryptoPrice(prompt, deps)); }
+  if (/\b(books?|novels?|author)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchBooks(prompt, deps)); }
+  if (/hacker\s*news|\bhn\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchHackerNews(prompt, deps)); }
+  if (extractCountryName(prompt)) { specificTriggered = true; tasks.push(fetchCountryInfo(prompt, deps)); }
+  if (/\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchCryptoPrice(prompt, deps)); }
   if(isMapsPluginQuery(prompt)||/translate|tarjuma/i.test(prompt))specificTriggered=true;
-  if (activeBuiltIns.has("wikipedia") && !specificTriggered && !isNewsQuery(prompt) && (/\b(wikipedia|wiki|who is|who was|tell me about|history of|biography|summary of)\b/i.test(prompt) || /(کون ہے|کون تھا|تاریخ|کون ہے|कौन है|कौन था|इतिहास)/.test(prompt))) {
+  if (!specificTriggered && !isNewsQuery(prompt) && (/\b(wikipedia|wiki|who is|who was|tell me about|history of|biography|summary of)\b/i.test(prompt) || /(کون ہے|کون تھا|تاریخ|کون ہے|कौन है|कौन था|इतिहास)/.test(prompt))) {
     tasks.push(fetchWikipediaSummary(prompt, deps));
   }
-  if (activeBuiltIns.has("google-maps") && isMapsPluginQuery(prompt)) {
+  if (isMapsPluginQuery(prompt)) {
     tasks.push(fetchPublicPlaceInfo(prompt, deps));
   }
 
