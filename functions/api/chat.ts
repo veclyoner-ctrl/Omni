@@ -1178,7 +1178,7 @@ function buildContents(
 ): GeminiContent[] {
   const contents: GeminiContent[] = [];
 
-  for (const item of history.slice(-6)) {
+  for (const item of history.slice(-24)) {
     const text = typeof item?.content === "string" ? item.content.trim() : "";
     if (!text) continue;
     const role: "user" | "model" =
