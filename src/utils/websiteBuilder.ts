@@ -2158,7 +2158,7 @@ export function parseGoogleNewsRss(xml: string): WebSearchResult[] {
     const publisherName = sourceTag?.[2] ? stripTagsAndNormalizeSpace(sourceTag[2]) : "";
 
     const rawUrl = decodeHtmlEntities(linkRaw).trim() || decodeHtmlEntities(sourceUrlAttr).trim();
-    const normUrl = normalizeSourceUrl(rawUrl);
+    let unwrappedUrl = rawUrl; try { const u = new URL(rawUrl); const inner = u.searchParams.get("url"); if (inner && /(^|\.)bing\.com$/i.test(u.hostname)) unwrappedUrl = inner; } catch {} const normUrl = normalizeSourceUrl(unwrappedUrl);
     if (!normUrl) continue;
 
     let title = stripTagsAndNormalizeSpace(titleRaw);
