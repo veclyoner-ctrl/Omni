@@ -125,7 +125,7 @@ import {
   isVideoGenerationIntent,
   isMediaNegationOrExplainOnly,
   loadImageLimit,
-  resolveVisualFollowUpPrompt,
+  resolveVisualFollowUpPrompt, resolvePreviousWorkReply, isPreviousWorkRequest,
   saveImageLimit,
   type ImageLimitState,
 } from "./utils/imageLimit";
@@ -2098,7 +2098,7 @@ export default function App() {
         }
       }
 
-      // Multi-step workflow builder card
+      const _langReq = /roman urdu (mein|main|ma) (baat|jawab|likh)/i.test(text) ? "roman-urdu" : /\burdu (mein|main|ma) (baat|jawab|likh)/i.test(text) || /اردو میں بات/.test(text) ? "ur" : /english (mein|main|ma|in) (baat|jawab|likh|speak|talk|reply)/i.test(text) || /(speak|talk|reply) in english/i.test(text) ? "en" : /hindi (mein|main|ma|in) (baat|jawab|likh)/i.test(text) ? "hi" : null; if (_langReq && settings.languagePreference !== _langReq) updateSettings({ languagePreference: _langReq as any }); const _prevReply = sentAtts.length === 0 ? resolvePreviousWorkReply(text, existingHistory) : null; if (_prevReply) { updateAssistantMessage(chatId, assistantId, (m) => ({ ...m, statusText: undefined, content: _prevReply, showNextStepLine: false })); sendLockRef.current = false; return; } // Multi-step workflow builder card
       if (isWorkflowPlanRequest(text)) {
         const wf = buildWorkflowFromPrompt(text);
         updateAssistantMessage(chatId, assistantId, (m) => ({
@@ -2136,7 +2136,7 @@ export default function App() {
     const isAuthenticated = Boolean(effectiveUser);
     const followUpVisualPrompt =
       !hasImgAttForBrain && !hasVideoAtt && !explainOnly
-        ? resolveVisualFollowUpPrompt(text, existingHistory)
+        ? (isPreviousWorkRequest(text) && !/poster|image|tasveer/i.test(text) ? null : resolveVisualFollowUpPrompt(text, existingHistory))
         : null;
     const effectiveIntentInput = followUpVisualPrompt || text;
 

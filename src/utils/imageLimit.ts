@@ -785,7 +785,7 @@ export function isVisualClarificationAssistantMessage(text: string): boolean {
  * (without repeating the artifact noun), promote it cleanly to a specific visual prompt.
  * Never promotes unrelated questions, negations, or bare yes/no messages.
  */
-export function resolveVisualFollowUpPrompt(
+export function isPreviousWorkRequest(t:string){return /(pichl[ae]|previous|last message|پچھلا|پچھلے)/i.test(t||"")&&/(message|jawab|kaam|data|poster|text|dobara|edit|bhejo|do|کام|پیغام|دوبارہ)/i.test(t||"");} export function resolvePreviousWorkReply(t:string,h:Array<{role:string;content:string}>){if(!isPreviousWorkRequest(t))return null; if(/\b(edit|tabdil|change|badal)/i.test(t))return null; const a=[...(h||[])].reverse().find(m=>m?.role==="assistant"&&String(m.content||"").trim()); const c=String(a?.content||"").trim(); if(!c||/^(here is your|ye raha|ye rahi|آپ کا|آپ کی)/i.test(c))return null; return c;} export function resolveVisualFollowUpPrompt(
   currentText: string,
   history?: Array<{ role?: string; content?: string }> | null
 ): string | null {

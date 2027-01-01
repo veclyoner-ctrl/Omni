@@ -359,7 +359,7 @@ export function extractPosterDetails(prompt: string): PosterTextPlan | null {
 }
 
 export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
-  const raw = String(prompt || "").trim();
+  const raw = String(prompt || "").trim().replace(/\bheading\s+(?!:)/gi, "Heading: ").replace(/\btheme\s+(?!:)/gi, "Theme: ");
   if (!raw) return null;
 
   // HARD RULE: If the user asks for no text ("no text", "bina text", "text nahi", etc.),
