@@ -2152,7 +2152,7 @@ export function parseGoogleNewsRss(xml: string): WebSearchResult[] {
       block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i)?.[1] ||
       block.match(/<guid\b[^>]*>(https?:\/\/[\s\S]*?)<\/guid>/i)?.[1] ||
       "";
-    const descRaw = block.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i)?.[1] || "";
+    const descRaw = block.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i)?.[1] || ""; const pubRaw = block.match(/<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i)?.[1] || ""; const pubTs = pubRaw ? Date.parse(decodeHtmlEntities(pubRaw).trim()) : NaN; if (Number.isFinite(pubTs) && Date.now() - pubTs > 45 * 24 * 60 * 60 * 1000) continue;
     const sourceTag = block.match(/<source\b([^>]*)>([\s\S]*?)<\/source>/i);
     const sourceUrlAttr = sourceTag?.[1]?.match(/url=["']([^"']+)["']/i)?.[1] || "";
     const publisherName = sourceTag?.[2] ? stripTagsAndNormalizeSpace(sourceTag[2]) : "";
