@@ -73,7 +73,7 @@ export async function onRequestPost(context: EventContext): Promise<Response> {
   }
 
   const verifiedUser = await verifyOmniGoogleRequest(request, env);
-  const userId = verifiedUser?.sub || null;
+  const userId = verifiedUser?.sub || "guest";
   if (!userId) {
     return jsonResponse(
       {
