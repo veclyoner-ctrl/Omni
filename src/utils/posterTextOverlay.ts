@@ -142,7 +142,7 @@ function cleanStrict(value: string): string {
     .trim()
     .replace(/^["“”'`•\-*✓✔]+\s*/, "")
     .replace(/["“”'`]+$/g, "")
-    .replace(/\.+$/g, "")
+    .replace(/[,.;:]+$/g, "")
     .trim();
 }
 
@@ -227,7 +227,7 @@ function stripTrailingPromptDirectives(value: string): string {
     .replace(/\s+(?:Join\s+Now|Enroll\s+Now|Register\s+Now|Apply\s+Now|Order\s+Now|Book\s+Now)\s*[!.]?$/i, "")
     .replace(/\.\s*(?:Call(?:\s+us)?(?:\s+at)?|Contact(?:\s+us)?(?:\s+at)?|WhatsApp(?:\s+us)?(?:\s+at)?)\s*(?:\+?\d[\d\s\-]{7,}).*$/i, "")
     .replace(/\.\s*(?:Colors?|Colours?|Theme|Style|Font|Ratio|Size|With\s+a?\s*Ps|Ps\s+paint\s+splash|Ab\s+poster|No\s+watermark)\b.*$/i, "")
-    .replace(/\.+$/g, "")
+    .replace(/[,.;:]+$/g, "")
     .trim();
 }
 
