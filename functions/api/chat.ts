@@ -2068,7 +2068,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
       });
 
       try {
-        const fallbackResult = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+        let fallbackResult: any = null; for (const m46 of ["@cf/google/gemma-4-26b-a4b-it", "@cf/meta/llama-3.1-8b-instruct-fast", "@cf/qwen/qwen3-30b-a3b-fp8"]) { try { fallbackResult = await env.AI.run(m46, {
           messages: fallbackMessages,
           max_tokens: Math.min(
             4096,
@@ -2079,7 +2079,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
               hasAttachments: attachments.length > 0,
             })
           ),
-          temperature: 0.35,
+          temperature: 0.35, }); const t46 = typeof fallbackResult?.response === "string" ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content; if (t46 && String(t46).trim()) break; fallbackResult = null; } catch { fallbackResult = null; } } if (!fallbackResult) throw new Error("Workers AI all models failed"); const unused46 = { temperature: 0.35,
         });
         const resultObject =
           fallbackResult && typeof fallbackResult === "object"
