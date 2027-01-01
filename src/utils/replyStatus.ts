@@ -1,4 +1,4 @@
-import { isClientImageIntent, isImageEditIntent } from "./imageLimit.ts";
+import { isClientImageIntent, isImageEditIntent, isUnderspecifiedVisualRequest } from "./imageLimit.ts";
 
 export type ReplyStatusKind = "searching" | "thinking" | "writing";
 export type ReplyStatusPhase = "searching" | "thinking" | "writing" | "almost_ready" | "done" | "error";
@@ -120,7 +120,7 @@ export function createInitialReplyStatus(
   prompt: string,
   hasAttachments = false
 ): ReplyStatusState {
-  if (isClientImageIntent(prompt, hasAttachments)) {
+  if (!hasAttachments && isUnderspecifiedVisualRequest(prompt)) { return { phase: "thinking", text: "Poster ke sawal tayyar kar raha hoon..." }; }  if (isClientImageIntent(prompt, hasAttachments)) {
     const isEdit = isImageEditIntent(prompt, hasAttachments);
     return {
       phase: "thinking",
