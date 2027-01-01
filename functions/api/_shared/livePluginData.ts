@@ -720,11 +720,11 @@ export async function gatherLivePluginData(
     weatherTriggered = true;
     tasks.push(fetchOpenMeteoWeather(prompt, deps));
   }
-  if (isNewsQuery(prompt)) {
+  if (isNewsQuery(prompt) && !/hacker\s*news|\bhn\b/i.test(prompt)) {
     tasks.push(fetchLiveNewsHeadlines(prompt, deps));
   }
   let specificTriggered = weatherTriggered;
-  if (isCurrencyQuery(prompt)) { specificTriggered = true; tasks.push(fetchCurrencyRate(prompt, deps)); }
+  if (isCurrencyQuery(prompt) && !(/\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(prompt) && !/\b(convert|exchange|pkr|rupee|rupees|kitne|kitna)\b/i.test(prompt))) { specificTriggered = true; tasks.push(fetchCurrencyRate(prompt, deps)); }
   if (extractDictionaryWord(prompt)) { specificTriggered = true; tasks.push(fetchDictionaryEntry(prompt, deps)); }
   if (/\b(books?|novels?|author)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchBooks(prompt, deps)); }
   if (/hacker\s*news|\bhn\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchHackerNews(prompt, deps)); }
