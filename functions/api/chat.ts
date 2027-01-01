@@ -2668,7 +2668,7 @@ const { request, env } = context;
           }
 
           const finalClean = sanitizeModelText(emittedToClient).trim();
-          const finalGuarded = guardEpistemicOutput(finalClean, { userPrompt: cleanPrompt });
+          const finalGuarded = guardEpistemicOutput(finalClean, { userPrompt: cleanPrompt }); const missingSources = liveBundle.sources.filter((s) => s.url && !finalGuarded.text.includes(s.url)); if (missingSources.length > 0 && finalGuarded.text && !looksLikeDisconnectedSearchRefusal(finalGuarded.text)) { const srcLine = missingSources.slice(0, 3).map((s) => `Source: [${s.title}](${s.url})`).join(" · "); const srcText = String.fromCharCode(10, 10) + "_" + srcLine + "_"; emitLine({ type: "delta", text: srcText }); finalGuarded.text += srcText; }
           if (liveFallbackReply && looksLikeDisconnectedSearchRefusal(finalGuarded.text)) {
             chatReservationSettled = true;
             emitLine({ type: "delta", text: `\n\n${liveFallbackReply}` });
