@@ -1974,7 +1974,7 @@ export default function App() {
       if (!settings.childMode) updateSettings({ childMode: true });
     }
 
-    if (sentAtts.length === 0 && isPreviousWorkRequest(text)) { const prevReply = resolvePreviousWorkReply(text, existingHistory); if (prevReply) { updateAssistantMessage(chatId, assistantId, (m) => ({ ...m, statusText: undefined, content: prevReply, showNextStepLine: false })); sendLockRef.current = false; return; } }     // Local reminder creation / list (NO login required, instant response)
+    if (sentAtts.length === 0 && isPreviousWorkRequest(text)) { const editMatch = text.match(/(\S+)\s+(?:ki|ke)\s+jagah\s+(\S+)/i); const prevAssistant = [...existingHistory].reverse().find((m) => m.role === "assistant")?.content || ""; const prevReply = editMatch && prevAssistant.includes(editMatch[1]) ? prevAssistant.split(editMatch[1]).join(editMatch[2].replace(/[.,!?]+$/, "")) : resolvePreviousWorkReply(text, existingHistory); if (prevReply) { updateAssistantMessage(chatId, assistantId, (m) => ({ ...m, statusText: undefined, content: prevReply, showNextStepLine: false })); sendLockRef.current = false; return; } }     // Local reminder creation / list (NO login required, instant response)
     if (sentAtts.length === 0 && isListRemindersRequest(text)) {
       const listMsg =
         reminders.length === 0
