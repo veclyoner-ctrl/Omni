@@ -77,8 +77,8 @@ export function buildCurrentDateTimePromptContext(ctx: CurrentDateTimeContext): 
 
 export function isCurrentDateTimeQuery(text: string): boolean {
   const trimmed = (text || "").trim();
-  if (!trimmed || trimmed.split(/\s+/).length > 12) return false;
-  if (/[\u0600-\u06FF]/.test(trimmed)) {
+  if (!trimmed || trimmed.split(/\s+/).length > 20) return false;
+  if (/[\u0900-\u097F]/.test(trimmed)) { return /(समय|वक्त|तारीख|दिन)/.test(trimmed) && /(क्या|कितना|कितने|बताओ|बताइए|अभी|आज|कौन)/.test(trimmed); } if (/[\u0600-\u06FF]/.test(trimmed)) {
     return /(وقت|تاریخ|دن)/.test(trimmed) && /(کیا|کتنا|کتنے|بتاؤ|بتائیں|ابھی|آج|کونسا|کون سا)/.test(trimmed);
   }
   const n = trimmed.toLowerCase().replace(/[!.,?'"`~]+/g, "").replace(/\s+/g, " ");
@@ -112,7 +112,8 @@ export function getCurrentDateTimeReply(text: string, ctx: CurrentDateTimeContex
     const urduDate = ctx.dateLabel.replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/, (m) => URDU_MONTHS[m] || m);
     return `آج ${URDU_WEEKDAYS[ctx.weekday] || ctx.weekday}، ${urduDate} ہے۔\nابھی وقت ${ctx.timeLabel} ہے (${ctx.timeZone})۔`;
   }
-  if (/\b(aaj|abhi|waqt|tareekh|tarikh|din|konsa|batao)\b/i.test(text)) {
+  if (/[\u0900-\u097F]/.test(text)) { const hindiWeekdays: Record<string, string> = { Monday: "सोमवार", Tuesday: "मंगलवार", Wednesday: "बुधवार", Thursday: "गुरुवार", Friday: "शुक्रवार", Saturday: "शनिवार", Sunday: "रविवार" }; const hindiMonths: Record<string, string> = { January: "जनवरी", February: "फ़रवरी", March: "मार्च", April: "अप्रैल", May: "मई", June: "जून", July: "जुलाई", August: "अगस्त", September: "सितंबर", October: "अक्टूबर", November: "नवंबर", December: "दिसंबर" }; const hindiDate = ctx.dateLabel.replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/g, (m) => hindiMonths[m] || m); return `आज ${hindiWeekdays[ctx.weekday] || ctx.weekday}, ${hindiDate} है।
+अभी समय ${ctx.timeLabel} है (${ctx.timeZone})।`; } if (/\b(aaj|abhi|waqt|tareekh|tarikh|din|konsa|batao)\b/i.test(text)) {
     return `Aaj ${ctx.weekday}, ${ctx.dateLabel} hai.\nAbhi waqt ${ctx.timeLabel} hai (${ctx.timeZone}).`;
   }
   return `Today is ${ctx.weekday}, ${ctx.dateLabel}.\nThe current time is ${ctx.timeLabel} (${ctx.timeZone}).`;
