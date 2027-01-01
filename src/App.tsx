@@ -1974,7 +1974,7 @@ export default function App() {
       if (!settings.childMode) updateSettings({ childMode: true });
     }
 
-    // Local reminder creation / list (NO login required, instant response)
+    if (sentAtts.length === 0 && isPreviousWorkRequest(text)) { const prevReply = resolvePreviousWorkReply(text, existingHistory); if (prevReply) { updateAssistantMessage(chatId, assistantId, (m) => ({ ...m, statusText: undefined, content: prevReply, showNextStepLine: false })); sendLockRef.current = false; return; } }     // Local reminder creation / list (NO login required, instant response)
     if (sentAtts.length === 0 && isListRemindersRequest(text)) {
       const listMsg =
         reminders.length === 0
@@ -1991,7 +1991,7 @@ export default function App() {
         content: listMsg,
         showNextStepLine: false,
       }));
-      speakIfEnabled(listMsg);
+      speakIfEnabled(listMsg); sendLockRef.current = false;
       return;
     }
 
@@ -2008,7 +2008,7 @@ export default function App() {
           showNextStepLine: false,
         }));
         speakIfEnabled(confirmText);
-        showToast("Reminder saved");
+        showToast("Reminder saved"); sendLockRef.current = false;
         return;
       }
     }
@@ -2028,11 +2028,11 @@ export default function App() {
           content: msg,
           showNextStepLine: false,
         }));
-        showToast("Local memory cleared");
+        showToast("Local memory cleared"); sendLockRef.current = false;
         return;
       }
       if (isRecallMemoryRequest(text)) {
-        const reply = formatMemoriesReply(memories, text);
+        const reply = formatMemoriesReply(memories, text); sendLockRef.current = false;
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
@@ -2043,7 +2043,7 @@ export default function App() {
       }
       const forgetTarget = parseForgetRequest(text);
       if (forgetTarget) {
-        const { remaining, removed } = removeMatchingMemories(memories, forgetTarget);
+        const { remaining, removed } = removeMatchingMemories(memories, forgetTarget); sendLockRef.current = false;
         persistMemories(remaining);
         const reply =
           removed.length > 0
@@ -2073,7 +2073,7 @@ export default function App() {
           content: reply,
           showNextStepLine: false,
         }));
-        showToast("Saved to local memory");
+        showToast("Saved to local memory"); sendLockRef.current = false;
         return;
       }
 
@@ -2084,7 +2084,7 @@ export default function App() {
         .trim();
       if (/[0-9]/.test(calcCandidate) && /[+\-*/%^×÷]/.test(calcCandidate)) {
         const calcVal = evaluateSafeMath(calcCandidate);
-        if (calcVal !== null) {
+        if (calcVal !== null) { sendLockRef.current = false;
           const formatted = Number.isInteger(calcVal)
             ? calcVal.toLocaleString()
             : calcVal.toLocaleString(undefined, { maximumFractionDigits: 6 });
@@ -2099,7 +2099,7 @@ export default function App() {
       }
 
       const _langReq = /roman urdu (mein|main|ma) (baat|jawab|likh)/i.test(text) ? "roman-urdu" : /\burdu (mein|main|ma) (baat|jawab|likh)/i.test(text) || /اردو میں بات/.test(text) ? "ur" : /english (mein|main|ma|in) (baat|jawab|likh|speak|talk|reply)/i.test(text) || /(speak|talk|reply) in english/i.test(text) ? "en" : /hindi (mein|main|ma|in) (baat|jawab|likh)/i.test(text) ? "hi" : null; if (_langReq && settings.languagePreference !== _langReq) updateSettings({ languagePreference: _langReq as any }); const _prevReply = sentAtts.length === 0 ? resolvePreviousWorkReply(text, existingHistory) : null; if (_prevReply) { updateAssistantMessage(chatId, assistantId, (m) => ({ ...m, statusText: undefined, content: _prevReply, showNextStepLine: false })); sendLockRef.current = false; return; } // Multi-step workflow builder card
-      if (isWorkflowPlanRequest(text)) {
+      if (isWorkflowPlanRequest(text)) { sendLockRef.current = false;
         const wf = buildWorkflowFromPrompt(text);
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
