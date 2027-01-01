@@ -440,7 +440,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       const items = splitChecklistValue(rawVal);
       for (const item of items) {
         if (!isInstructionOrStyleLine(item) && !fields.checklist.includes(item)) {
-          fields.checklist.push(item);
+          fields.checklist.push(item.replace(/\b[a-z]/g, (ch) => ch.toUpperCase()));
         }
       }
       structuredFieldCount++;
@@ -449,7 +449,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
         const items = splitChecklistValue(rawVal);
         for (const item of items) {
           if (!isInstructionOrStyleLine(item) && !fields.checklist.includes(item)) {
-            fields.checklist.push(item);
+            fields.checklist.push(item.replace(/\b[a-z]/g, (ch) => ch.toUpperCase()));
           }
         }
       } else {
@@ -612,7 +612,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       fields.ribbon = unlabelled[3];
       fields.subtitle = unlabelled[4];
       for (const item of unlabelled.slice(5)) {
-        if (!fields.checklist.includes(item)) fields.checklist.push(item);
+        if (!fields.checklist.includes(item)) fields.checklist.push(item.replace(/\b[a-z]/g, (ch) => ch.toUpperCase()));
       }
       structuredFieldCount += 5;
     } else if (unlabelled.length === 5) {
@@ -3118,7 +3118,7 @@ export function renderDeterministicPosterSvg(plan: PosterTextPlan): string {
       const cy = Math.round(y + 20 + rowStep / 2 + idx * rowStep);
       items.push(
         `<circle cx="140" cy="${cy}" r="${Math.min(30, Math.max(16, Math.floor(rowStep * 0.18)))}" fill="${p.yellow}"/>` +
-          `<text x="196" y="${cy + Math.min(19, Math.max(10, Math.floor(rowStep * 0.12)))}" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="${Math.min(54, Math.max(28, Math.floor(rowStep * 0.34)))}">${escapeXml(c)}</text>`
+          `<text x="196" y="${cy + Math.min(19, Math.max(10, Math.floor(rowStep * 0.12)))}" fill="${p.white}" font-family="Inter,Segoe UI,Arial,sans-serif" font-weight="800" font-size="${Math.min(54, Math.max(28, Math.floor(rowStep * 0.34)))}">${escapeXml(c.replace(/\b[a-z]/g, (ch) => ch.toUpperCase()))}</text>`
       );
     });
     y += cardH + 34;

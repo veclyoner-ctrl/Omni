@@ -120,8 +120,8 @@ describe("extractPosterTextPlan", () => { it("text sirf: exact poster text deter
     assert.equal(plan.fields.ribbon, "COMPLETE COURSE");
     assert.equal(plan.fields.subtitle, "Learn Creative Skills for Better Future");
     assert.deepEqual(plan.fields.checklist, [
-      "Learn from Basic to Advanced",
-      "Work on Real Projects",
+      "Learn From Basic To Advanced",
+      "Work On Real Projects",
       "100% Practical Training",
       "Certificate Provided",
     ]);
@@ -165,8 +165,8 @@ describe("extractPosterTextPlan", () => { it("text sirf: exact poster text deter
       "GRAPHIC DESIGNING",
       "COMPLETE COURSE",
       "Learn Creative Skills for Better Future",
-      "Learn from Basic to Advanced",
-      "Work on Real Projects",
+      "Learn From Basic To Advanced",
+      "Work On Real Projects",
       "100% Practical Training",
       "Certificate Provided",
       "TOOLS YOU WILL LEARN: Adobe Photoshop, Illustrator (Ai), Gemini",
@@ -188,8 +188,8 @@ describe("extractPosterTextPlan", () => { it("text sirf: exact poster text deter
     assert.equal(plan.fields.ribbon, "COMPLETE COURSE");
     assert.equal(plan.fields.subtitle, "Learn Creative Skills for Better Future");
     assert.deepEqual(plan.fields.checklist, [
-      "Learn from Basic to Advanced",
-      "Work on Real Projects",
+      "Learn From Basic To Advanced",
+      "Work On Real Projects",
       "100% Practical Training",
       "Certificate Provided",
     ]);
@@ -254,8 +254,8 @@ describe("extractPosterTextPlan", () => { it("text sirf: exact poster text deter
 
     // Checklist items all drawn in order
     const checkCalls = [
-      "Learn from Basic to Advanced",
-      "Work on Real Projects",
+      "Learn From Basic To Advanced",
+      "Work On Real Projects",
       "100% Practical Training",
       "Certificate Provided",
     ].map((item) => {

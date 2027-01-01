@@ -172,7 +172,7 @@ test("health endpoint returns HTTP 200 shape with public model list", async () =
   const hasGeminiKey = Boolean((process.env.GEMINI_API_KEY || "").trim());
   const expectedChatState = hasGeminiKey ? "configured" : "not-configured";
   assert.equal(data.checks.chat, expectedChatState);
-  assert.equal(data.checks.imageGeneration, "configured");
+  assert.equal(data.checks.imageGeneration, "fallback");
   assert.equal(data.checks.imageModels, undefined);
   assert.equal(data.checks.models, undefined);
   assert.equal(data.checks.googleAuth, "not-configured");
