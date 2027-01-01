@@ -74,7 +74,7 @@ const GENERIC_LABEL_RE =
   /^\s*(?:title|heading|headline|subheading|subtitle|sub|text|date|time|venue|location|details|contact|phone|whatsapp|mobile|tel|address|brand|company|business|academy|institute|school|tagline|slogan|ribbon|course|offer|checklist|features|points|highlights|benefits|tools(?:\s+you\s+will\s+learn)?|duration|cta|likho|likhna(?: hai)?|write|order)\s*[:\-]\s*(.+)$/i;
 
 const KNOWN_KEY_PATTERN =
-  "(?:Items|Products|Item|Product|Contact WhatsApp|Brand|Company\\s*\\/\\s*business\\s*name|Company\\s*name|Business\\s*name|Company|Business|Academy|Institute|School|Restaurant|Naam|Tagline|Slogan|Motto|Headline|Main\\s*title|Title|Heading|Ribbon|Course\\s*line|Badge|Offer|Subheading|Subtitle|Sub-heading|Sub|Checklist|Features|Points|Highlights|Benefits|Details|TOOLS\\s+YOU\\s+WILL\\s+LEARN|Tools|Software|Skills|Course\\s+duration|DURATION|Duration|Length|CTA|Action|Button|CONTACT|Contact|Phone|WhatsApp|Mobile|Tel|Call|Order|ADDRESS|Address|Location|Venue|Date|Time|Colors?|Colours?|Theme|Style|Font|Ratio|Size)";
+  "(?:Heading|Theme|Items|Products|Item|Product|Contact WhatsApp|Brand|Company\\s*\\/\\s*business\\s*name|Company\\s*name|Business\\s*name|Company|Business|Academy|Institute|School|Restaurant|Naam|Tagline|Slogan|Motto|Headline|Main\\s*title|Title|Heading|Ribbon|Course\\s*line|Badge|Offer|Subheading|Subtitle|Sub-heading|Sub|Checklist|Features|Points|Highlights|Benefits|Details|TOOLS\\s+YOU\\s+WILL\\s+LEARN|Tools|Software|Skills|Course\\s+duration|DURATION|Duration|Length|CTA|Action|Button|CONTACT|Contact|Phone|WhatsApp|Mobile|Tel|Call|Order|ADDRESS|Address|Location|Venue|Date|Time|Colors?|Colours?|Theme|Style|Font|Ratio|Size)";
 
 const PHONE_RE = /(?:\+92[-\s]?|0)3\d{2}[-\s]?\d{7}\b|\+?\d{1,3}[-\s]?\d{3,4}[-\s]?\d{6,8}\b/;
 
