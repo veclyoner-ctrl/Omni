@@ -11,7 +11,7 @@ type JazzCashDetails = {
 
 const FREE_FEATURES = [
   "AI chat (Omni ki taraf se roz ki cap nahi) — roz bina limit baat karein",
-  "Images aur video creation (Omni ki taraf se roz ki cap nahi)",
+  "Images creation bina roz cap; video provider available honay par",
   "Roz 10 websites banana (limit raat 12 baje reset)",
   "Voice chat aur voice replies included",
   "Photo 25 MB, file 10 MB, audio 8 MB tak upload",
@@ -21,9 +21,9 @@ const FREE_FEATURES = [
 
 const PRO_FEATURES = [
   "Free ki har cheez, aur:",
-  "Chat, images, video aur voice Free jaisi hi bina roz cap — bina limit baat karein",
+  "Chat, images aur voice Free jaisi hi bina roz cap; video provider available honay par — bina limit baat karein",
   "Advanced models ke saath behtar jawab",
-  "Images/video par Free se zyada dawa nahi, wahi bina roz cap",
+  "Images par Free se zyada dawa nahi; video provider available honay par",
   "Lambi memory aur zyada context",
   "Priority access — jawab pehle",
   "Files, documents aur tools ka zyada istemal",
@@ -33,7 +33,7 @@ const PRO_FEATURES = [
 const COMPARE_ROWS: Array<[string, string, string]> = [
   ["AI chat", "Bina roz cap", "Bina roz cap"],
   ["Uploads", "Photo 25 MB, file 10 MB, audio 8 MB", "Zyada badi files"],
-  ["Images aur video", "Bina roz cap", "Bina roz cap + advanced"],
+  ["Images aur video", "Images bina roz cap; video provider par", "Images bina roz cap; video provider par"],
   ["Voice chat aur replies", "Included", "Included"],
   ["Saved chats / library / memories", "120 / 100 / 50", "Zyada"],
   ["Advanced models", "—", "Yes"],
@@ -67,7 +67,7 @@ export default function JazzCashPayment() {
     setLoading(true);
     setError("");
     try {
-      const token = loadPersistedSession().session?.idToken;
+      const token = loadPersistedSession().session?.idToken; if (!token) { setError("Pehle Google se login karein, phir Get Pro dabayein."); setLoading(false); return; }
       const res = await fetch("/api/jazzcash-payment", {
         method: "POST",
         credentials: "same-origin",
