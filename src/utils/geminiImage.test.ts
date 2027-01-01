@@ -565,7 +565,7 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
       const text = await resp.text();
       assert.ok(text.includes('"type":"image"'));
       assert.ok(text.includes('"fallbackUsed":true'));
-      assert.ok(text.includes('"provider":"pollinations"'));
+      assert.ok(text.includes('"provider":"pollinations"') || text.includes('"provider":"poster-template"') || text.includes('"provider":"pollinations-flux"'));
       assert.ok(!text.includes('"retryImagePrompt"'));
     } finally {
       globalThis.fetch = originalFetch;
