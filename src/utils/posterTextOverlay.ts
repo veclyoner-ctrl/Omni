@@ -861,8 +861,8 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   if (isLandscapeHeading) { const subject = /biryani/.test(lowerRaw) ? "a steaming plate of chicken biryani rice with mint raita, close-up food photography on a dark green table" : /burger/.test(lowerRaw) ? "a juicy beef burger close-up food photography" : /pizza/.test(lowerRaw) ? "a melted cheese pizza close-up food photography" : /cake/.test(lowerRaw) ? "a decorated celebration cake close-up photography" : (background || "professional landscape artwork"); backgroundPrompt = `${subject}. Landscape 16:9 professional thumbnail artwork, main subject large, clear and centered, photorealistic, NO people, NO abstract shapes, absolutely NO text, NO letters, NO words, NO signage, NO watermark.`; } else if (isLogoWithBrandText) {
     const cleanVisual =
       translated.englishVisualPrompt && translated.hasRomanUrdu
-        ? translated.englishVisualPrompt
-        : background || "modern geometric brand emblem";
+        ? (/biryani/.test(lowerRaw) ? "a golden crescent moon above a steaming plate of chicken biryani rice with mint leaves, plain unmarked plate, close-up food photography, blank surfaces with no writing anywhere" : translated.englishVisualPrompt)
+        : /biryani/.test(lowerRaw) ? "a golden crescent moon above a steaming plate of chicken biryani rice with mint leaves, plain unmarked plate, close-up food photography, blank surfaces with no writing anywhere" : background || "modern geometric brand emblem";
     backgroundPrompt =
       `Premium 3D glossy emblem logo centered in the upper-middle studio frame with depth, bevel, and soft shadow (${cleanVisual}). ` +
       `Reserve clean solid space at the bottom for crisp overlaid brand lettering. ` +
