@@ -753,7 +753,7 @@ export async function gatherLivePluginData(
     okResults.length > 0
       ? [
           "IMPORTANT: Live data below was ALREADY fetched from real no-key APIs for this exact request. Ground your answer directly in these exact numbers, headlines, or facts. Include the place/title, units, and source. NEVER say your search tool is disconnected when live data is provided below.",
-          ...okResults.map((r) => r.contextText), ...okResults.flatMap((r) => r.sources.map((s) => `Source: [${s.title}](${s.url}) — end your reply with this exact source link. Never drop it.`)),
+          ...okResults.map((r) => r.contextText), ...okResults.flatMap((r) => r.sources.filter((s) => !r.contextText.includes(s.url) && !r.directReply.includes(s.url)).map((s) => `Source: [${s.title}](${s.url}) — end your reply with this exact source link. Never drop it.`)),
         ].join("\n\n")
       : isCurrencyQuery(prompt)
         ? "IMPORTANT: The live exchange rate could NOT be fetched for this request. Do NOT state any exchange rate number and do NOT call any rate live/current. Clearly say the live rate could not be confirmed right now."
