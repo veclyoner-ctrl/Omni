@@ -20,7 +20,7 @@ export function deduplicateChats(chats: readonly ChatThread[], clearStaleStatus 
       ...chat,
       id,
       title: typeof chat.title === "string" && chat.title.trim() ? chat.title : "New chat",
-      messages: Array.isArray(chat.messages) ? chat.messages.map((m) => m && m.statusText && !m.image && (clearStaleStatus || (Number.isFinite(m.timestamp) && Date.now() - m.timestamp > 180_000)) ? { ...m, statusText: undefined, isRetryingImage: false, content: m.content && m.content.trim() && m.content.trim() !== m.statusText.trim() ? m.content : "Image banana ruk gaya tha. Dobara try karein." } : m) : [],
+      messages: Array.isArray(chat.messages) ? chat.messages.map((m) => m && m.statusText && !m.image && (clearStaleStatus || (Number.isFinite(m.timestamp) && Date.now() - m.timestamp > 180_000)) ? { ...m, statusText: undefined, isRetryingImage: false, content: m.content && m.content.trim() && m.content.trim() !== m.statusText.trim() ? m.content : "Jawab ruk gaya tha. Dobara try karein." } : m) : [],
       createdAt: Number.isFinite(chat.createdAt) ? chat.createdAt : 0,
       updatedAt: Number.isFinite(chat.updatedAt) ? chat.updatedAt : chat.createdAt || 0,
     };
