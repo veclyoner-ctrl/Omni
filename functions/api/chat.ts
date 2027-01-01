@@ -2079,8 +2079,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
               hasAttachments: attachments.length > 0,
             })
           ),
-          temperature: 0.35, }); const t46 = typeof fallbackResult?.response === "string" ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content; if (t46 && String(t46).trim()) break; fallbackResult = null; } catch { fallbackResult = null; } } if (!fallbackResult) throw new Error("Workers AI all models failed"); const unused46 = { temperature: 0.35,
-        });
+          temperature: 0.35, }); const t46 = typeof fallbackResult?.response === "string" ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content; if (t46 && String(t46).trim()) break; fallbackResult = null; } catch { fallbackResult = null; } } if (!fallbackResult) throw new Error("Workers AI all models failed"); void 0;
         const resultObject =
           fallbackResult && typeof fallbackResult === "object"
             ? (fallbackResult as Record<string, unknown>)
