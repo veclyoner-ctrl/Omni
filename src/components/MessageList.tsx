@@ -865,7 +865,7 @@ export function MessageList({
                   >
                     <img
                       src={msg.image.dataUrl}
-                      alt={(msg.image.prompt.match(/heading[:\s]+([^,]+)/i)?.[1]?.trim() ? `${msg.image.prompt.match(/heading[:\s]+([^,]+)/i)?.[1]?.trim()} poster` : /poster/i.test(msg.image.prompt) ? "Omni poster" : "Omni image")}
+                      alt={(msg.image.prompt.match(/heading[:\s]+([^,]+)/i)?.[1]?.trim() ? `${msg.image.prompt.match(/heading[:\s]+([^,]+)/i)?.[1]?.trim()} ${/\blogo\b/i.test(msg.image.prompt) ? "logo" : /\bthumbnail\b/i.test(msg.image.prompt) ? "thumbnail" : /\bbanner\b/i.test(msg.image.prompt) ? "banner" : "poster"}` : /poster/i.test(msg.image.prompt) ? "Omni poster" : "Omni image")}
                       referrerPolicy="no-referrer"
                       className="w-full h-auto object-cover"
                     />
