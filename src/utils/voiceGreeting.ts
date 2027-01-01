@@ -10,9 +10,9 @@ export function instantVoiceGreetingReply(text: string): string | null {
     .trim();
   if (!n) return null;
   if (
-    /^(assalamu alaikum|assalamualaikum|asalam alaikum|salam|salaam|السلام علیکم)( omni)?$/.test(n)
+    /^((hi|hello|hey) )?(assalamu alaikum|assalamualaikum|asalam alaikum|assalam o alaikum|salam|salaam|السلام علیکم)( omni)?( wa rahmatullah.*)?$/.test(n)
   ) {
-    return "Wa alaikum assalam! Ji, main hazir hoon. Bataiye, kya madad karoon?";
+    return /[\u0600-\u06FF]/.test(n) ? "وعلیکم السلام! جی، میں حاضر ہوں۔ بتائیے، کیا مدد کروں؟" : "Wa alaikum assalam! Ji, main hazir hoon. Bataiye, kya madad karoon?";
   }
   if (/^(hi|hello|hey|hii+|helo)( there| omni)?$/.test(n)) {
     return "Hi! I'm listening. How can I help you?";
