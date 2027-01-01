@@ -89,7 +89,7 @@ export function isTranslationRequest(input?: string): boolean {
 const ROMAN_URDU_STRONG_RE =
   /\b(hai|hain|hoon|hun|hy|tha|thi|mera|meri|mere|tera|teri|tere|tum|tumhe|tumhein|tumhen|tumhara|tumko|tujhe|aap|aapka|aapko|apko|apka|kya|kiya|kyun|kyu|kaise|kaisa|kaisi|batao|btao|bta|batayein|bataein|karo|kro|krna|karna|krni|karni|krny|karny|kru|krun|kroon|karoon|karun|karega|krega|karein|kren|krte|karte|nhi|nahi|nahin|nahee|mujhe|mujh|mujhay|mje|mjhe|mjhy|mene|mainey|maine|hum|humein|hamain|mein|lekin|magar|bohat|bahut|boht|bht|acha|accha|achha|theek|thik|bhai|yaar|dost|pagal|bewaqoof|bakwas|gussa|naraz|shukriya|meharbani|salam|assalam|pani|paani|kitna|kitni|kitne|kaun|kon|konsa|konsi|konsay|kaunsa|kaunsi|kahaan|kahan|kidhar|kab|kuch|kch|zyada|ziyada|hota|hoti|hote|gaya|gayi|gaye|raha|rahi|rahe|sakta|sakti|sakte|skta|skti|skte|chahiye|chaheye|chahye|zaroor|zaroori|roz|kal|subah|shaam|raat|yaad|dilana|baje|banao|bnao|bnaya|banaya|tarjuma|tarjama|bazar|bazaar|shehar|mashoor|sahi|ghalat|galat|waghaira|wagera|pehle|phle|baad|abhi|jab|tab|agr|agar|phir|phr|sirf|srf|isliye|kyunke|kyunki|qk|waqt|wakt|paisa|paise|kaam|samajh|smjh|madad|puchna|poochna|pucho|suno|dekho|likho|parho|bhejo|lagao|lgao|hatao|htao|badlo|waqe|waqai|bilkul|asaan|asan|mushkil|matlab|mtlb|jaldi|jldi|aao|jao|dedo)\b/gi;
 
-const ROMAN_URDU_SOFT_RE = /\b(pr|sy|h|me|ap|main|ko|ka|ki|ke|ne|se|bhi|hi|toh|the)\b/gi;
+const ROMAN_URDU_SOFT_RE = /\b(pr|sy|h|me|ap|main|ko|ka|ki|ke|ne|se|bhi|hi|toh|the|iss|is|ker|kar|kardo|hatao|badlo|laga|lagao|do|banao|bnao|tasveer)\b/gi;
 
 export function detectLanguage(input?: string): "urdu" | "roman-urdu" | "english" | "other" {
   const text = (input || "").trim();
