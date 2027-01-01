@@ -196,7 +196,7 @@ export function AuthModal({ open, reason, onClose, onSuccess, autoPrompt = false
                 <span>Continue with Google</span>
               </button>
               <p className="text-xs text-center text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3 py-2">
-                Google Sign-In is not configured yet. Set VITE_GOOGLE_CLIENT_ID (and GOOGLE_CLIENT_ID on the server) to enable real Google login.
+                Google sign-in abhi available nahi hai. Thodi der baad dobara try karein; text chat baghair login free chalti rahegi.
               </p>
             </>
           ) : (
