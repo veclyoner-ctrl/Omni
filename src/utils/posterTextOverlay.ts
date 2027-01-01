@@ -74,7 +74,7 @@ const GENERIC_LABEL_RE =
   /^\s*(?:title|heading|headline|subheading|subtitle|sub|text|date|time|venue|location|details|contact|phone|whatsapp|mobile|tel|address|brand|company|business|academy|institute|school|tagline|slogan|ribbon|course|offer|checklist|features|points|highlights|benefits|tools(?:\s+you\s+will\s+learn)?|duration|cta|likho|likhna(?: hai)?|write|order)\s*[:\-]\s*(.+)$/i;
 
 const KNOWN_KEY_PATTERN =
-  "(?:Brand|Company\\s*\\/\\s*business\\s*name|Company\\s*name|Business\\s*name|Company|Business|Academy|Institute|School|Restaurant|Naam|Tagline|Slogan|Motto|Headline|Main\\s*title|Title|Heading|Ribbon|Course\\s*line|Badge|Offer|Subheading|Subtitle|Sub-heading|Sub|Checklist|Features|Points|Highlights|Benefits|Details|TOOLS\\s+YOU\\s+WILL\\s+LEARN|Tools|Software|Skills|Course\\s+duration|DURATION|Duration|Length|CTA|Action|Button|CONTACT|Contact|Phone|WhatsApp|Mobile|Tel|Call|Order|ADDRESS|Address|Location|Venue|Date|Time|Colors?|Colours?|Theme|Style|Font|Ratio|Size)";
+  "(?:Items|Products|Item|Product|Contact WhatsApp|Brand|Company\\s*\\/\\s*business\\s*name|Company\\s*name|Business\\s*name|Company|Business|Academy|Institute|School|Restaurant|Naam|Tagline|Slogan|Motto|Headline|Main\\s*title|Title|Heading|Ribbon|Course\\s*line|Badge|Offer|Subheading|Subtitle|Sub-heading|Sub|Checklist|Features|Points|Highlights|Benefits|Details|TOOLS\\s+YOU\\s+WILL\\s+LEARN|Tools|Software|Skills|Course\\s+duration|DURATION|Duration|Length|CTA|Action|Button|CONTACT|Contact|Phone|WhatsApp|Mobile|Tel|Call|Order|ADDRESS|Address|Location|Venue|Date|Time|Colors?|Colours?|Theme|Style|Font|Ratio|Size)";
 
 const PHONE_RE = /(?:\+92[-\s]?|0)3\d{2}[-\s]?\d{7}\b|\+?\d{1,3}[-\s]?\d{3,4}[-\s]?\d{6,8}\b/;
 
@@ -251,7 +251,7 @@ function parseStructuredSegments(raw: string): Array<{ key: string; value: strin
   for (let i = 0; i < matches.length; i++) {
     const end = i + 1 < matches.length ? matches[i + 1].start : raw.length;
     const rawVal = raw.slice(matches[i].valueStart, end).trim();
-    const cleaned = rawVal.replace(/^[.;\s]+/, "").replace(/[;\s]+$/, "").trim();
+    const cleaned = rawVal.replace(/\s+\d+\)\s*$/, "").replace(/^[.;\s]+/, "").replace(/[;\s]+$/, "").trim();
     if (cleaned) {
       segments.push({ key: matches[i].key, value: cleaned });
     }
@@ -261,9 +261,9 @@ function parseStructuredSegments(raw: string): Array<{ key: string; value: strin
 
 function splitChecklistValue(value: string): string[] {
   const stripped = cleanStrict(value);
-  if (/[\/|•]/.test(stripped)) {
+  if (/[\/|•,]/.test(stripped)) {
     return stripped
-      .split(/\s*[\/|•]\s*/)
+      .split(/\s*[\/|•,]\s*/)
       .map((s) => cleanStrict(s))
       .filter((s) => s.length >= 2);
   }
@@ -393,7 +393,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     // For checklist, allow multiline slashes/bullets across lines if no style line follows;
     // for all other fields keep strictly clean line without leaking into Join Now / Colors.
     const rawVal =
-      k === "checklist" || k === "features" || k === "points" || k === "highlights" || k === "benefits"
+      k === "items" || k === "products" || k === "item" || k === "product" || k === "checklist" || k === "features" || k === "points" || k === "highlights" || k === "benefits"
         ? seg.value
             .split(/\r?\n/)
             .map((l) => l.trim())
@@ -431,7 +431,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       fields.subtitle = val;
       structuredFieldCount++;
     } else if (
-      k === "checklist" ||
+      k === "items" || k === "products" || k === "item" || k === "product" || k === "checklist" ||
       k === "features" ||
       k === "points" ||
       k === "highlights" ||
@@ -476,7 +476,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     } else if (k === "cta" || k === "action" || k === "button") {
       fields.cta = val;
       structuredFieldCount++;
-    } else if (k === "whatsapp") {
+    } else if (k === "whatsapp" || k === "contact whatsapp") {
       const lowerVal = val.toLowerCase();
       if (!/^(?:contact|location|address|venue|whatsapp|icons?|and|footer|none|n\/a)$/i.test(lowerVal)) {
         fields.whatsappLabel = "WHATSAPP";
@@ -585,7 +585,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     }
   }
 
-  // Populate unlabelled multiline poster copy lines (brand, tagline, headline, ribbon, sub, checklist)
+  if (fields.whatsapp && !fields.contact) { fields.contact = fields.whatsapp; fields.contactLabel = "WHATSAPP"; }  // Populate unlabelled multiline poster copy lines (brand, tagline, headline, ribbon, sub, checklist)
   const unlabelled = extractUnlabelledCopyLines(raw, fields);
   const hasAnyTopField = Boolean(
     fields.brand || fields.tagline || fields.headline || fields.ribbon || fields.subtitle
@@ -3655,9 +3655,9 @@ export function renderProfessionalPosterToContext(
       plan.lines,
       false
     );
-  } else if (plan.fields.isFastFood) {
+  } else if (plan.fields.isFastFood && plan.fields.checklist.length === 0) {
     renderFastFoodPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields, plan.lines);
-  } else if (plan.fields.isStructuredAcademy) {
+  } else if (plan.fields.isStructuredAcademy || plan.fields.checklist.length > 0) {
     renderStructuredAcademyPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.fields);
   } else {
     renderGenericEventPoster(ctx, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, plan.lines, plan.fields.palette, {
