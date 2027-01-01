@@ -4019,7 +4019,7 @@ export default function App() {
           )}
 
           {activeView === "tools" &&
-            (user ? (
+            (true ? (
               <SmartToolsView
                 idToken={idToken || ""}
                 onAllowanceUpdated={syncAllowanceFromServer}
@@ -4044,7 +4044,7 @@ export default function App() {
                   Smart Tools
                 </h1>
                 <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 max-w-sm">
-                  Sign in with Google to access Smart Tools.
+                  Smart Tools guest ke liye bhi khula hai.
                 </p>
                 <button
                   type="button"
