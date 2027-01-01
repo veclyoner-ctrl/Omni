@@ -759,7 +759,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       !fields.tools.length
   );
 
-  if (isLogoWithBrandText) {
+  if (isLandscapeHeading) { backgroundPrompt = `${background || "professional landscape artwork"}. Landscape 16:9 professional thumbnail artwork, main subject large, clear and centered, photorealistic, absolutely NO text, NO letters, NO words, NO signage, NO watermark.`; } else if (isLogoWithBrandText) {
     const logoBrand = fields.brand || quotedOrSemicolonLabels[0] || "";
     fields.brand = logoBrand;
     fields.headline = logoBrand;
@@ -858,7 +858,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     translated.textPosition !== null;
 
   let backgroundPrompt: string;
-  if (isLogoWithBrandText) {
+  if (isLandscapeHeading) { backgroundPrompt = `${background || "professional landscape artwork"}. Landscape 16:9 professional thumbnail artwork, main subject large, clear and centered, photorealistic, absolutely NO text, NO letters, NO words, NO signage, NO watermark.`; } else if (isLogoWithBrandText) {
     const cleanVisual =
       translated.englishVisualPrompt && translated.hasRomanUrdu
         ? translated.englishVisualPrompt
