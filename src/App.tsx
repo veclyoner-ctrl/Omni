@@ -906,7 +906,7 @@ export default function App() {
   // Silently refresh Google ID token before/after expiry or when returning to tab
   useEffect(() => {
     if (!user) return;
-    if (needsTokenRefresh(sessionExpiresAt)) {
+    if (needsTokenRefresh(sessionExpiresAt) || !isTokenUsable(idToken, sessionExpiresAt)) {
       const retryId = window.setTimeout(() => trySilentGoogleRefresh(), 1200);
       return () => window.clearTimeout(retryId);
     }
@@ -917,19 +917,19 @@ export default function App() {
     );
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, sessionExpiresAt]);
+  }, [user?.id, sessionExpiresAt, idToken]);
 
   useEffect(() => {
     if (!user) return;
     const onVisibility = () => {
-      if (document.visibilityState === "visible" && needsTokenRefresh(sessionExpiresAt)) {
+      if (document.visibilityState === "visible" && (needsTokenRefresh(sessionExpiresAt) || !isTokenUsable(idToken, sessionExpiresAt))) {
         trySilentGoogleRefresh();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, sessionExpiresAt]);
+  }, [user?.id, sessionExpiresAt, idToken]);
 
   // Hydrate any locally saved IndexedDB library items (images/websites) on mount
   useEffect(() => {
@@ -1003,7 +1003,7 @@ export default function App() {
           });
         }
         if (data.settings) {
-          const merged: AppSettings = { ...DEFAULT_SETTINGS, ...data.settings };
+          const merged: AppSettings = { ...DEFAULT_SETTINGS, ...data.settings }; if (settings.languagePreference && settings.languagePreference !== "auto") merged.languagePreference = settings.languagePreference;
           if (!OMNI_MODELS.some((m) => m.id === merged.model)) {
             merged.model = DEFAULT_SETTINGS.model;
           }
@@ -1936,7 +1936,7 @@ export default function App() {
       const baseMessages = baseMessagesOverride ?? target.messages;
       existingHistory = baseMessages
         .filter((m) => m.content)
-        .slice(-6)
+        .slice(-24)
         .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
       userMsg.chatId = chatId;
       assistantMsg.chatId = chatId;
@@ -3080,7 +3080,7 @@ export default function App() {
       prevUserIdx >= 0 ? targetChat.messages.slice(0, prevUserIdx) : targetChat.messages.slice(0, msgIdx)
     )
       .filter((m) => m.content)
-      .slice(-6)
+      .slice(-24)
       .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
 
     sendLockRef.current = true;
@@ -3630,7 +3630,7 @@ export default function App() {
         </header>
 
         {/* Single dismissible install banner (hidden when installed or dismissed) */}
-        {shouldShowInstallBanner({ isInstalled, dismissed: installBannerDismissed }) && !user && (
+        {false && shouldShowInstallBanner({ isInstalled, dismissed: installBannerDismissed }) && !user && (
           <div className="mx-3 sm:mx-4 mb-1.5 flex items-center justify-between gap-3 rounded-xl border border-blue-200/70 dark:border-blue-900/60 bg-blue-50/75 dark:bg-blue-950/35 px-3.5 py-2 text-xs sm:text-sm animate-omni-in shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <Download className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
