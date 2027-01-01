@@ -402,7 +402,7 @@ export async function fetchLiveNewsHeadlines(
   prompt: string,
   deps: LivePluginFetchDeps = {}
 ): Promise<LivePluginDataResult> {
-  const cleanedTopic = (prompt || "")
+  const cleanedTopic = (prompt || "").replace(/\b(aaj|taaza|taza|khabar|khabrein|batao|bataiye|source|ke|ki|ka|saath|short|please|links?)\b/gi, " ")
     .replace(
       /\b(what(?:'s| is)?|tell\s+me|give\s+me|show\s+me|fetch|get|latest|today(?:'s)?|top|breaking|current|news|headlines|stories|updates|about|on|for|from|in|the|please|now|khabar|khabrein|batao)\b/gi,
       " "
@@ -464,7 +464,7 @@ export async function fetchLiveNewsHeadlines(
       errorKind: "network",
       contextText: "",
       directReply:
-        "I couldn't reach Google News RSS right now to fetch live headlines. Please try again in a moment.",
+        (/\b(khabar|batao|aaj|taaza)\b/i.test(prompt) ? "Abhi taaza khabar nahi mil saki. Thodi der baad dobara try karein." : "I couldn't reach Google News RSS right now to fetch live headlines. Please try again in a moment."),
       sources: [],
     };
   }
