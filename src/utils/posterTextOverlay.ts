@@ -175,7 +175,7 @@ function resolvePalette(raw: string): PosterPalette {
       muted: "#FDE8E8",
     };
   }
-  if (/\bemerald\b|\bgreen\b/.test(lower) && !/\bnavy\b|\bred\b/.test(lower)) {
+  if (/\bemerald\b|\bgreen\b/.test(lower) && !/\bnavy\b/.test(lower)) {
     return {
       bgDeep: "#041c14",
       bgMid: "#093828",
@@ -779,7 +779,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   }
 
   fields.isStructuredAcademy = Boolean(
-    !isFastFood &&
+    (!isFastFood || fields.checklist.length > 0) &&
       !isSingleQuotedPoster &&
       !isLogoWithBrandText &&
       (fields.brand ||
@@ -2933,7 +2933,7 @@ export function renderDeterministicPosterSvg(plan: PosterTextPlan): string {
 </svg>`;
   }
 
-  if (fields.isFastFood) {
+  if (fields.isFastFood && fields.checklist.length === 0) {
     const headlineText = fields.headline || lines[0] || "";
     const headlineLines = svgSplitLines(headlineText, 12, 2);
     const headlineSize = headlineLines.length > 1 ? 92 : headlineText.length > 14 ? 76 : 96;
