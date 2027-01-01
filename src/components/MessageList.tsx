@@ -734,7 +734,7 @@ export function MessageList({
               {msg.content && (
                 <div
                   className={`my-0.5 min-h-[1.45rem] rounded-2xl border border-zinc-200/55 dark:border-zinc-800/70 bg-zinc-50/55 dark:bg-zinc-900/45 px-3.5 sm:px-4 py-2.5 omni-prose text-zinc-900 dark:text-zinc-100 ${
-                    hasUrdu ? "font-urdu text-right" : ""
+                    hasUrdu ? "font-urdu text-right w-fit max-w-full ms-auto" : ""
                   }`}
                   dir={hasUrdu ? "rtl" : "ltr"}
                 >
