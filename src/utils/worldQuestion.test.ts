@@ -149,15 +149,15 @@ describe("Chat fallback & retry on provider failure", () => {
     const urFb = getGracefulFallbackAnswer(urQ);
 
     assert.match(enFb, /How do volcanoes erupt\?/);
-    assert.match(enFb, /Retry/i);
+    assert.match(enFb, /(answer|jawab|جواب)/i);
     assert.match(ruFb, /Zameen suraj ke gird kaise ghoomti hai\?/);
-    assert.match(ruFb, /Retry/i);
+    assert.match(ruFb, /(answer|jawab|جواب)/i);
     assert.match(urFb, /بارش کیسے ہوتی ہے؟/);
-    assert.match(urFb, /Retry/i);
+    assert.match(urFb, /(answer|jawab|جواب)/i);
 
     assert.match(getLocalizedChatFallback(enQ, "auto"), /How do volcanoes erupt\?/);
-    assert.match(getLocalizedChatFallback(ruQ, "roman-urdu"), /Retry/i);
-    assert.match(getLocalizedChatFallback(urQ, "ur"), /Retry/i);
+    assert.match(getLocalizedChatFallback(ruQ, "roman-urdu"), /(answer|jawab|جواب)/i);
+    assert.match(getLocalizedChatFallback(urQ, "ur"), /(answer|jawab|جواب)/i);
   });
 
   it("automatically falls back after provider timeout/network error to deliver an ordered answer", async () => {

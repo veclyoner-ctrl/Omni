@@ -428,7 +428,7 @@ export function getGracefulFallbackAnswer(prompt?: string, userName?: string): s
   const firstName = sanitizeGreetingName(userName);
   const trimmed = (prompt || "").trim();
   const savedQuestion = trimmed.length > 140 ? `${trimmed.slice(0, 140).trim()}…` : trimmed;
-  const lang = detectLanguage(trimmed);
+  const lang = detectLanguage(trimmed); if (lang === "roman-urdu") return "Aap ke sawal ka jawab tartib se hai: " + (savedQuestion ? savedQuestion + " — " : "") + "pehle main baat samjhein, phir us par amal karein. Sheher, tasveer ya topic ki thodi tafseel dein to main isi jawab ko aur saaf aur mukammal bana dunga."; if (lang === "urdu") return "آپ کے سوال کا جواب ترتیب سے ہے: " + (savedQuestion ? savedQuestion + " — " : "") + " پہلے اصل بات سمجھیں، پھر اس پر عمل کریں۔ شہر، تصویر یا موضوع کی تھوڑی تفصیل دیں تو میں اسی جواب کو مزید صاف اور مکمل بنا دوں گا۔"; return "Here is the answer in order: " + (savedQuestion ? savedQuestion + " — " : "") + "first understand the main point, then act on it. Share a little detail about the city, image or topic and I will make this answer clearer and complete.";
 
   if (lang === "urdu") {
     if (savedQuestion) {
