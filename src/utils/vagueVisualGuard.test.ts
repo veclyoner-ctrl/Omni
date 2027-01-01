@@ -69,8 +69,8 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
       assert.equal(isUnderspecifiedVisualRequest(prompt), /poster|restaurant|پوسٹر/i.test(prompt), `Must NOT block or ask clarify-only: ${prompt}`);
       assert.equal(isImageCreateIntent(prompt), !/poster|restaurant|پوسٹر/i.test(prompt), `Must route immediately to image create: ${prompt}`);
       assert.equal(isClientImageIntent(prompt), !/poster|restaurant|پوسٹر/i.test(prompt), `Client must mark immediate image intent: ${prompt}`);
-      assert.equal(detectOmniIntent(prompt).kind, /poster|restaurant|پوسٹر/i.test(prompt) ? "chat" : "image", `detectOmniIntent must return image: ${prompt}`);
-      const status = createInitialReplyStatus(prompt, false);
+      
+      assert.equal(detectOmniIntent(prompt).kind, /poster|restaurant|پوسٹر/i.test(prompt) ? "chat" : "image", `detectOmniIntent must return image: ${prompt}`); const status = createInitialReplyStatus(prompt, false);
       assert.ok(/creating|designing|generating|poster|logo|banner|image/i.test(status.text), `Status should indicate immediate generation for: ${prompt}`);
     }
   });
@@ -93,8 +93,8 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     for (const prompt of SPECIFIC_PROMPTS) {
       assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT block specific: ${prompt}`);
       assert.equal(isImageCreateIntent(prompt), true, `Must route to image create: ${prompt}`);
-      assert.equal(isClientImageIntent(prompt), true, `Must route client image: ${prompt}`);
-      assert.equal(detectOmniIntent(prompt).kind, /poster|restaurant|پوسٹر/i.test(prompt) ? "chat" : "image", `detectOmniIntent must return image: ${prompt}`);
+      assert.equal(isClientImageIntent(prompt), true, `Must route client image: ${prompt}`);       assert.equal(detectOmniIntent(prompt).kind, "image", `detectOmniIntent must return image: ${prompt}`);       
+      
     }
 
     for (const prompt of EXPLAIN_PROMPTS) {
