@@ -893,7 +893,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       ? ", dynamic abstract blue cyan yellow and red liquid paint splash artwork on the right side (NO letters or Ps symbol)"
       : "";
     backgroundPrompt =
-      `${colorHint}${splashHint}. ${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
+      `${colorHint}${splashHint}. ${isFastFood && fields.checklist.length ? `Real photorealistic items/products large and appetizing in the center, exactly these: ${fields.checklist.join(", ")}. ` : ""}${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
       `${POSTER_BACKGROUND_MARKER}: background artwork only, ` +
       "absolutely NO text, NO letters, NO words, NO numbers, NO icons with letters, " +
       `${noLogoRequested ? "STRICTLY NO logos, NO brand marks, NO emblems, " : "NO logos, "}` +
@@ -3637,7 +3637,7 @@ export function renderProfessionalPosterToContext(
   if (backgroundImage && !plan.fields.isPizzaPress) {
     drawCoverBackgroundImage(ctx, backgroundImage, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, {
       isLightBackground: isLight,
-      skipScrim: Boolean(plan.fields.isPizzaPress) || isLight,
+      skipScrim: Boolean(plan.fields.isPizzaPress) || isLight || plan.fields.checklist.length > 0,
     });
   } else if (isLight && !plan.fields.isFastFood && !plan.fields.isStructuredAcademy) {
     ctx.fillStyle = "#FFFFFF";
