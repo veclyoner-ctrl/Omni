@@ -2957,7 +2957,7 @@ export default function App() {
         !result.sawTerminalEvent &&
         !result.aborted
       ) {
-        const localized = getLocalizedChatFallback(text, settings.languagePreference || "auto");
+        const localized = await (async () => { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = (await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
@@ -3010,7 +3010,7 @@ export default function App() {
           await triggerInlineImage(chatId, assistantId, text, activeToken, sentAtts, effectiveUser);
           return;
         }
-        const localized = getLocalizedChatFallback(text, settings.languagePreference || "auto");
+        const localized = await (async () => { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = (await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
         updateAssistantMessage(chatId, assistantId, (m) => {
           const partialContent = streamedAccumulated || m.content;
           const partialTrunc = partialContent
