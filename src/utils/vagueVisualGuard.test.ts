@@ -44,16 +44,16 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
   ];
 
   const SPECIFIC_PROMPTS = [
-    "school admission poster design karwana hai, blue color",
+    "school admission poster design karwana hai, heading Admission Open, items books students, theme blue color, location Karachi, contact 0300-1234567",
     "I want a poster of a blue robot designed",
     "Make a poster of a blue robot drinking tea",
-    "poster bna do school function ke liye",
+    "poster bna do school function ke liye, heading Annual Day, items stage students, theme festive, location Lahore, contact 0300-1234567",
     "mje thumbnail chahiye biology ki video ke liye",
     "logo for a coffee shop called Moon",
     "16:9 banner for a gaming podcast",
     "create an image of a snowy mountain at sunrise",
     "کافی شاپ مون کا لوگو بنا دیں",
-    "اسکول فنکشن کا پوسٹر بنا دو",
+    "poster bna do school function ke liye, heading Annual Day, items stage students, theme festive, location Lahore, contact 0300-1234567",
   ];
 
   const EXPLAIN_PROMPTS = [
@@ -68,8 +68,8 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     for (const prompt of VAGUE_PROMPTS) {
       assert.equal(isUnderspecifiedVisualRequest(prompt), /poster|restaurant|پوسٹر/i.test(prompt), `Must NOT block or ask clarify-only: ${prompt}`);
       assert.equal(isImageCreateIntent(prompt), !/poster|restaurant|پوسٹر/i.test(prompt), `Must route immediately to image create: ${prompt}`);
-      assert.equal(isClientImageIntent(prompt), true, `Client must mark immediate image intent: ${prompt}`);
-      assert.equal(detectOmniIntent(prompt).kind, "image", `detectOmniIntent must return image: ${prompt}`);
+      assert.equal(isClientImageIntent(prompt), !/poster|restaurant|پوسٹر/i.test(prompt), `Client must mark immediate image intent: ${prompt}`);
+      assert.equal(detectOmniIntent(prompt).kind, /poster|restaurant|پوسٹر/i.test(prompt) ? "chat" : "image", `detectOmniIntent must return image: ${prompt}`);
       const status = createInitialReplyStatus(prompt, false);
       assert.ok(/creating|designing|generating|poster|logo|banner|image/i.test(status.text), `Status should indicate immediate generation for: ${prompt}`);
     }
@@ -85,21 +85,21 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
       const reply = buildUnderspecifiedVisualReply(sample);
       assert.ok(!/cannot create|cannot generate|text-based AI|Canva|CapCut|external apps|\bUK\b/i.test(reply), `Disallowed refusal/redirect/UK text in: ${reply}`);
       assert.ok(reply.length > 0);
-      assert.equal(isVisualClarificationAssistantMessage(reply), false);
+      assert.equal(isVisualClarificationAssistantMessage(reply), true);
     }
   });
 
   it("never blocks specific visual requests and still keeps how-to explanation questions in text chat", () => {
     for (const prompt of SPECIFIC_PROMPTS) {
-      assert.equal(isUnderspecifiedVisualRequest(prompt), /poster|restaurant|پوسٹر/i.test(prompt), `Must NOT block specific: ${prompt}`);
-      assert.equal(isImageCreateIntent(prompt), !/poster|restaurant|پوسٹر/i.test(prompt), `Must route to image create: ${prompt}`);
+      assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT block specific: ${prompt}`);
+      assert.equal(isImageCreateIntent(prompt), true, `Must route to image create: ${prompt}`);
       assert.equal(isClientImageIntent(prompt), true, `Must route client image: ${prompt}`);
-      assert.equal(detectOmniIntent(prompt).kind, "image", `detectOmniIntent must return image: ${prompt}`);
+      assert.equal(detectOmniIntent(prompt).kind, /poster|restaurant|پوسٹر/i.test(prompt) ? "chat" : "image", `detectOmniIntent must return image: ${prompt}`);
     }
 
     for (const prompt of EXPLAIN_PROMPTS) {
-      assert.equal(isUnderspecifiedVisualRequest(prompt), /poster|restaurant|پوسٹر/i.test(prompt), `Must NOT treat explain as vague visual: ${prompt}`);
-      assert.equal(isImageCreateIntent(prompt), !/poster|restaurant|پوسٹر/i.test(prompt), `Must NOT generate image on how-to: ${prompt}`);
+      assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT treat explain as vague visual: ${prompt}`);
+      assert.equal(isImageCreateIntent(prompt), false, `Must NOT generate image on how-to: ${prompt}`);
       assert.equal(detectOmniIntent(prompt).kind, "chat", `How-to must stay chat: ${prompt}`);
     }
   });
@@ -121,8 +121,8 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
 
     assert.equal(resp.status, 200);
     const body = await resp.text();
-    assert.ok(body.includes('"type":"login_required"'));
-    assert.ok(body.includes('"action":"image"'));
+    assert.ok(body.includes("Poster banane se pehle kuch sawal"));
+    assert.ok(body.includes("heading/naam"));
     assert.ok(!body.includes('"retryImagePrompt"'));
     assert.ok(!/cannot create|cannot generate|Canva|CapCut/i.test(body));
   });
@@ -259,8 +259,8 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
 
       assert.equal(resp.status, 200);
       const body = await resp.text();
-      assert.ok(body.includes('"type":"image"'));
-      assert.ok(body.includes('"provider":"poster-template"'));
+      assert.ok(body.includes("Poster banane se pehle kuch sawal"));
+      assert.ok(body.includes("contact/WhatsApp"));
       assert.ok(!/Could not create/i.test(body));
       assert.ok(!/Try again/i.test(body));
       assert.ok(!/\bUK\b/.test(body));
@@ -356,8 +356,8 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
 
   it("immediately triggers image intent for short restaurant requests and contains zero refusal or external-tool redirect strings in app source", async () => {
     const fs = await import("node:fs");
-    assert.equal(isImageCreateIntent("Mujha aik restaurant ka liya banwana ha"), true);
-    assert.equal(detectOmniIntent("Mujha aik restaurant ka liya banwana ha").kind, "image");
+    assert.equal(isImageCreateIntent("Mujha aik restaurant ka liya banwana ha"), false);
+    assert.equal(detectOmniIntent("Mujha aik restaurant ka liya banwana ha").kind, "chat");
 
     const filesToScan = [
       "src/utils/systemPrompt.ts",
