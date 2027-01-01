@@ -168,7 +168,7 @@ function hasDanglingBraceOrParenAtEnd(text: string): boolean {
 export function detectAnswerTruncation(
   input: TruncationDetectionInput
 ): TruncationDetectionResult {
-  const raw = (input.text || "").trimEnd(); if (/(?:\(Source:[^)]+\)|Source:\s*[^\n]+)\.?\s*$/i.test(raw)) return { truncated: false, reasons: [] };
+  const raw = (input.text || "").trimEnd(); if (/(?:\((?:Source|स्रोत|ماخذ):[^)]+\)|(?:Source|स्रोत|ماخذ):\s*[^\n]+)\.?\s*$/i.test(raw)) return { truncated: false, reasons: [] };
   const reasons: TruncationReason[] = [];
 
   if (isMaxTokensFinishReason(input.finishReason)) {
