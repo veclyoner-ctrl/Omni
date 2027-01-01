@@ -873,7 +873,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       `reserve clean uncluttered negative space at the TOP 22% for a bold title, showcase 5 distinct hero items in the CENTER — ` +
       `giant melted-cheese pepperoni pizza with bubbling cheese pull in the middle largest, crispy loaded cheese fries bottom-left, juicy double cheeseburger upper-left, toasted chicken shawarma wrap upper-right, and frosted iced cold drink glass with condensation bottom-right — ` +
       `with cinematic warm studio lighting on a dark ember wood surface, and reserve a clean dark strip at the BOTTOM 14% for footer icons. ` +
-      `${POSTER_BACKGROUND_MARKER}: absolutely NO text, NO words, NO letters, NO numbers, NO restaurant signs, NO logos, NO typography, NO watermark.`;
+      `${POSTER_BACKGROUND_MARKER}: absolutely NO text, NO words, NO letters, NO numbers, NO restaurant signs, NO menu boards, NO shopfront, NO signage, plain blank background, NO logos, NO typography, NO watermark.`;
   } else if (useTranslatedEnglishPrompt && translated.englishVisualPrompt) {
     backgroundPrompt =
       `${translated.englishVisualPrompt}. ` +
