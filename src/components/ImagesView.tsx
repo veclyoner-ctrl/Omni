@@ -439,10 +439,7 @@ export function ImagesView({
 
   const runGeneration = async (overrideSeed?: number) => {
     if (inFlightRef.current || loading || preparingUpload) return;
-    if (false) {
-      onRequireAuth("Sign in with Google to create or edit images.");
-      return;
-    }
+    void 0;
     const finalPrompt = prompt.trim();
     if (mode === "create" && isUnderspecifiedVisualRequest(finalPrompt)) { setNotice(buildUnderspecifiedVisualReply(finalPrompt)); return; } if (!finalPrompt) {
       setNotice("Please describe what you want to create or change.");
@@ -636,21 +633,7 @@ export function ImagesView({
           </div>
         </div>
 
-        {false && (
-          <div className="mb-6 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-zinc-700 dark:text-zinc-300">
-              Sign in with Google to generate and edit images.
-            </p>
-            <button
-              type="button"
-              onClick={() => onRequireAuth("Sign in with Google to create or edit images.")}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium hover:bg-zinc-700 dark:hover:bg-zinc-300 transition-colors cursor-pointer"
-            >
-              <GoogleGIcon className="w-3.5 h-3.5 bg-white rounded-full p-0.5 shrink-0" />
-              <span>Continue with Google</span>
-            </button>
-          </div>
-        )}
+        {null}
 
         <div className="inline-flex rounded-xl border border-zinc-200 dark:border-zinc-800 p-1 mb-6">
           <button
