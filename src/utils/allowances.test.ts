@@ -207,10 +207,10 @@ describe("Immediate image, poster, logo, icon & photo-edit intent (EN / Roman Ur
       "create a minimalist app icon",
       "draw a cute cat sticker",
       "make a pencil sketch of mountains",
-      "I want a poster for my shop",
+      "I want a poster for my shop, heading Moon Store, items shoes bags, theme blue, location Karachi, contact 0300-1234567",
       "Please create a banner for my website",
       "سکول فنکشن کا پوسٹر بنا دیں",
-      "مجھے ایک کافی شاپ کا پوسٹر چاہیے",
+      "مجھے ایک کافی شاپ کا پوسٹر چاہیے، heading Moon Cafe, items coffee cake, theme brown, location Karachi, contact 0300-1234567",
       "میرے لیے پہاڑ کی تصویر بنا کر دیں",
       "کافی شاپ کا لوگو بنا دو",
     ];
