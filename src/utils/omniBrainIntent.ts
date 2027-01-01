@@ -3,7 +3,7 @@ import { inferCategoryFromPrompt } from "./websiteBuilder";
 import {
   isImageCreateIntent,
   isMediaNegationOrExplainOnly,
-  isSpecificNatureScenePrompt,
+  isSpecificNatureScenePrompt,  isUnderspecifiedVisualRequest,
 } from "./imageLimit";
 
 export type OmniIntent =
@@ -24,7 +24,7 @@ const NEGATED_MEDIA = /\b(without|don't|do not|not|explain|how to|what is|meanin
 
 export function detectOmniIntent(input: string, hasImageAttachment = false): OmniIntent {
   const prompt = (input || "").trim();
-  if (!prompt || NEGATED_MEDIA.test(prompt) || isMediaNegationOrExplainOnly(prompt)) return { kind: "chat" };
+  if (!prompt || NEGATED_MEDIA.test(prompt) || isMediaNegationOrExplainOnly(prompt)) return { kind: "chat" };  if (!hasImageAttachment && isUnderspecifiedVisualRequest(prompt)) return { kind: "chat" };
   if (/^(kuch|something|anything)\s+(bana|banao|make|create)|^(banao|bana\s+do)$/i.test(prompt)) return { kind: "unclear" };
   const aspect = prompt.match(/\b(1:1|16:9|9:16|4:5|3:4|4:3|3:2|2:3)\b/)?.[1];
   if (hasImageAttachment && /\b(edit|change|remove|replace|add|fix|enhance|background)\b/i.test(prompt)) {

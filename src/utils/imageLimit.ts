@@ -746,7 +746,7 @@ export function isSpecificNatureScenePrompt(text: string): boolean {
  */
 export function isVagueBusinessCreationRequest(text: string): boolean { const tokens = normalizeMediaText(text || "").split(/\s+/).filter(Boolean); const biz = new Set(["restaurant", "resturant", "cafe", "cafeteria", "hotel", "dhaba", "bakery", "shop", "store", "salon", "gym", "clinic", "school", "academy", "business"]); const verb = new Set(["banwana", "banvana", "banana", "banani", "bana", "banao", "banado", "chahiye", "chahie", "chaiye", "make", "create", "design", "need", "want"]); const filler = new Set(["mujhe", "mujha", "mujhko", "hamen", "hamein", "humein", "aik", "ek", "one", "something", "it", "ka", "ke", "ki", "liya", "liye", "lia", "waste", "wasty", "ha", "hai", "he", "please", "i", "for", "my", "a", "an", "the", "kuch"]); return tokens.some((t) => biz.has(t)) && tokens.some((t) => verb.has(t)) && tokens.every((t) => biz.has(t) || verb.has(t) || filler.has(t)); }
 
-export function isUnderspecifiedVisualRequest(_text: string, _hasImageAttachment = false): boolean {
+export function isUnderspecifiedVisualRequest(text: string, hasImageAttachment = false): boolean { const trimmed = (text || "").trim(); if (!trimmed || hasImageAttachment) return false; if (isMediaNegationOrExplainOnly(trimmed) || hasTextMathCodeOrChallengeSignal(trimmed)) return false; const kind = detectVisualArtifactKind(trimmed); if (isVagueBusinessCreationRequest(trimmed)) return true; if (kind !== "poster") return false; const n = normalizeMediaText(trimmed); if (!hasVisualCreationOrNeedVerb(trimmed, n)) return false; const meaningful = n.split(/\s+/).filter((t) => t && !VISUAL_CLARIFY_FILLER_TOKENS.has(t)); if (meaningful.length === 0) return true; const hasPosterDetails = /\b(heading|naam|name|title|text|likha|items?|products?|theme|color|colour|rang|location|address|pata|contact|whatsapp|phone|number)\b/i.test(n) || /\d{4,}/.test(n); return kind === "poster" && meaningful.length <= 2 && !hasPosterDetails && !/\b(blue|red|green|black|white|yellow|pink|purple|orange|golden|silver|neela|laal|hara|kala|safed|peela)\b/i.test(n); //
   // Rule: Always generate immediately for every image, poster, banner, or logo request — never block or defer for details.
   return false;
 }
@@ -754,19 +754,25 @@ export function isUnderspecifiedVisualRequest(_text: string, _hasImageAttachment
 export function buildUnderspecifiedVisualReply(text: string): string {
   const lang = detectSimpleLang(text);
   if (lang === "urdu") {
-    return "آپ کا ڈیزائن تیار کیا جا رہا ہے — مزید تفصیلات دینے پر ان کے مطابق دوبارہ بنا دیا جائے گا۔";
+    return "پوسٹر بنانے سے پہلے کچھ سوال، ترتیب سے جواب دیں: 1) اوپر heading/نام کیا لکھنا ہے؟ 2) کون سے items/products بیچ میں اصل تصویروں جیسے ڈالنے ہیں؟ 3) Color theme کون سی ہو؟ 4) نیچے location کیا لکھنی ہے؟ 5) نیچے contact/WhatsApp کیا لکھنا ہے؟ Exact text ویسا ہی لکھیں جیسا پوسٹر پر چاہیے۔";
   }
   if (lang === "roman-urdu") {
-    return "Aap ka design abhi banaya ja raha hai — agar aap naam, rang ya exact text batana chahein to woh bhi shamil ho jayega.";
+    return ["Poster banane se pehle kuch sawal, tartib se jawab dein (jo pehle bata chuke hain woh dobara nahi):",
+"1) Upar heading/naam kya likhna hai?",
+"2) Kon kon se items/products beech mein real tasveeron jaise daalne hain?",
+"3) Color theme konsi ho?",
+"4) Neeche location kya likhni hai?",
+"5) Neeche contact/WhatsApp kya likhna hai?",
+"Exact text waisa hi likhein jaisa poster par chahiye."].join(String.fromCharCode(10));
   }
-  return "Creating your design now — share any brand name, colors, or exact text anytime if you'd like a customized variation.";
+  return "Poster banane se pehle kuch sawal — before I make the poster, please answer in order: 1) Heading/name at the top? 2) Which items/products in the middle, as real photos? 3) Color theme? 4) Location at the bottom? 5) Contact/WhatsApp at the bottom? Write exact text exactly as it should appear.";
 }
 
 export function isVisualClarificationAssistantMessage(text: string): boolean {
   const t = (text || "").trim();
   if (!t) return false;
   return (
-    /poster banane se pehle kuch sawal/i.test(t) ||    /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
+    /poster banane se pehle kuch sawal/i.test(t) || /پوسٹر بنانے سے پہلے کچھ سوال/.test(t) ||    /kis topic par .* chahiye.*kya text likhna hai/i.test(t) ||
     /aap ko kaisa .* design karwana hai/i.test(t) ||
     /کس موضوع \(topic\) پر .* چاہیے.*کیا ٹیکسٹ لکھنا ہے/.test(t) ||
     /what topic or subject should it show.*what text/i.test(t)
@@ -837,7 +843,7 @@ export function isImageCreateIntent(text: string): boolean {
   if (isMediaNegationOrExplainOnly(trimmed)) return false;
   if (/profile pic|profile picture|display picture|avatar/.test(trimmed.toLowerCase()) && /banao|banwani|banwana|banwa|make|create|chahiye/.test(trimmed.toLowerCase())) return true; if (isCvPosterRequest(trimmed)) return true;
   if (/\b(poster|image|tasveer|banner|thumbnail|logo|flyer)\b[^.!?\n]{0,40}\b(generate\s*(karo|karke|kar\s*do|kar\s*dein))\b/i.test(trimmed) && !/\b(do not|don't|never|mat|nahi|nahin|nhi)\s+(?:\w+\s+){0,2}(generate|banao|bana)\b/i.test(trimmed)) return true;
-  if (isVagueBusinessCreationRequest(trimmed)) return true;
+  if (isUnderspecifiedVisualRequest(trimmed)) return false; if (isVagueBusinessCreationRequest(trimmed)) return true;
   if (isSpecificNatureScenePrompt(trimmed)) return true;
 
   // Evaluate per-clause so "create" in sentence 1 cannot pair with a noun in sentence 2

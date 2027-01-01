@@ -74,7 +74,7 @@ describe("Unlimited usage (no app-level limits, caps, or timers)", () => {
 
   it("always returns friendly visual messages without limit-full, countdown, or refusal wording", () => {
     const start = 1_700_000_000_000;
-    for (const samplePrompt of ["make a poster", "poster banao", "پوسٹر بناؤ"]) {
+    for (const samplePrompt of ["make a poster, heading Coffee Day, items coffee cake, theme brown, location Karachi, contact 0300-1234567", "poster banao", "پوسٹر بناؤ"]) {
       const msg = buildImageLimitReply(
         { limitedUntil: start + 3600_000, isEstimated: true, setAt: start },
         samplePrompt
@@ -198,8 +198,8 @@ describe("Immediate image, poster, logo, icon & photo-edit intent (EN / Roman Ur
 
   it("catches specific image, poster, wallpaper, logo, icon, sketch, sticker requests in EN, Roman Urdu, and Urdu", () => {
     const prompts = [
-      "ek sale poster banao",
-      "poster bna do school function ke liye",
+      "ek sale poster banao, heading Big Sale, items shoes bags watches, theme red gold, location Karachi, contact WhatsApp 0300-1234567",
+      "poster bna do school function ke liye, heading Annual Day, items stage students, theme festive, location Lahore, contact 0300-1234567",
       "mje thumbnail chahiye biology ki video ke liye",
       "logo for a coffee shop called Moon",
       "Make a poster of a blue robot drinking tea",
@@ -207,10 +207,10 @@ describe("Immediate image, poster, logo, icon & photo-edit intent (EN / Roman Ur
       "create a minimalist app icon",
       "draw a cute cat sticker",
       "make a pencil sketch of mountains",
-      "I want a poster for my shop",
+      "I want a poster for my shop, heading Moon Store, items shoes bags, theme blue, location Karachi, contact 0300-1234567",
       "Please create a banner for my website",
-      "سکول فنکشن کا پوسٹر بنا دیں",
-      "مجھے ایک کافی شاپ کا پوسٹر چاہیے",
+      "سکول فنکشن کا پوسٹر بنا دیں، heading Moon School, items books trophies, theme blue, location Karachi, contact 03001234567",
+      "مجھے ایک کافی شاپ کا پوسٹر چاہیے، heading Moon Cafe, items coffee cake, theme brown, location Karachi, contact 0300-1234567",
       "میرے لیے پہاڑ کی تصویر بنا کر دیں",
       "کافی شاپ کا لوگو بنا دو",
     ];
@@ -355,15 +355,15 @@ describe("Cloudflare Pages chat generates images immediately with no options men
 
     try {
       for (const directPrompt of [
-        "hi mujha aik poster bnana ha",
-        "poster bana do",
+        "hi mujha aik poster bnana ha, heading Pizza Press, items pizza burger fries, theme red black, location Clifton Karachi, contact WhatsApp 0300-1234567",
+        "poster bana do, heading Sale, items shoes bags, theme blue, location Lahore, contact 0300-1234567",
         "logo bana do",
         "banner chahiye",
         "tasveer banao",
-        "make a poster",
+        "make a poster, heading Coffee Day, items coffee cake, theme brown, location Karachi, contact 0300-1234567",
         "تصویر بناؤ",
         "Make a poster of a blue robot drinking tea",
-        "poster bna do school function ke liye",
+        "poster bna do school function ke liye, heading Annual Day, items stage students, theme festive, location Lahore, contact 0300-1234567",
         "mje thumbnail chahiye biology ki video ke liye",
         "برفیلے پہاڑ کی تصویر بناؤ",
       ]) {
@@ -424,7 +424,7 @@ describe("Cloudflare Pages chat generates images immediately with no options men
               "Content-Type": "application/json",
               Authorization: "Bearer test-google-token",
             },
-            body: JSON.stringify({ prompt: "create a poster for a coffee shop" }),
+            body: JSON.stringify({ prompt: "create a poster for a coffee shop, heading Moon Cafe, items coffee cake sandwich, theme brown gold, location Clifton Karachi, contact WhatsApp 0300-1234567" }),
           }),
           env: {
             GEMINI_API_KEY: "test-gemini-key",
