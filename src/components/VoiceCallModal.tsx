@@ -336,7 +336,7 @@ export function VoiceCallModal({
     } catch (err: unknown) {
       const name = (err as { name?: string })?.name || "";
       if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-        setMicHint("Microphone permission is blocked. Allow mic access in browser settings.");
+        setMicHint("Mic band hai. Browser settings mein microphone allow karein. / Microphone permission is blocked. Allow mic access in browser settings.");
       } else {
         setMicHint("Could not access microphone. Check device permissions and try again.");
       }
@@ -388,7 +388,7 @@ export function VoiceCallModal({
         if (errCode === "aborted") return;
         if (errCode === "not-allowed" || errCode === "service-not-allowed") {
           userStopRef.current = true;
-          setMicHint("Microphone permission is blocked. Allow mic access in browser settings.");
+          setMicHint("Mic band hai. Browser settings mein microphone allow karein. / Microphone permission is blocked. Allow mic access in browser settings.");
           if (activeRef.current) setStatus("Ready");
           return;
         }
@@ -567,7 +567,7 @@ export function VoiceCallModal({
               startListening();
             }
           }}
-          disabled={Boolean(micHint && /blocked|unavailable|Could not access/i.test(micHint))} aria-label={micHint && /blocked|unavailable|Could not access/i.test(micHint) ? "Microphone blocked" : muted ? "Unmute microphone" : "Mute microphone"}
+          disabled={Boolean(micHint && /blocked|unavailable|Could not access/i.test(micHint))} aria-label={micHint && /blocked|unavailable|Could not access/i.test(micHint) ? "Mic band hai / Microphone blocked" : muted ? "Unmute microphone" : "Mute microphone"}
           className={`w-14 h-14 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
             muted
               ? "order-2 bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200"

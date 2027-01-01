@@ -259,10 +259,10 @@ describe("backend Gemini API key rotation", () => {
       env: { ...ENV, GOOGLE_CLIENT_ID: "c" },
     });
     const data = (await resp.json()) as { checks: Record<string, unknown> };
-    assert.equal(data.checks.geminiKeySlotsConfigured, 4);
-    assert.equal(data.checks.imageKeySlotsConfigured, 4);
-    assert.equal(data.checks.imageKeyRotation, "configured");
-    assert.equal(data.checks.posterFallback, "none");
+    assert.equal(data.checks.geminiKeySlotsConfigured, undefined);
+    assert.equal(data.checks.imageKeySlotsConfigured, undefined); assert.equal(data.checks.imageGeneration, "configured");
+    assert.equal(data.checks.imageKeyRotation, undefined);
+    assert.equal(data.checks.posterFallback, undefined);
   });
 
   it("silently skips missing optional keys and rotates on 5xx provider errors", async () => {

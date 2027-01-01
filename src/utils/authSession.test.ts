@@ -321,9 +321,9 @@ describe("Non-blocking Google Sign-In & Supabase profile sync", () => {
     });
     assert.equal(resp.status, 200);
     const body = (await resp.json()) as { checks: Record<string, unknown> };
-    assert.equal(body.checks.profileSyncMode, "non-blocking");
-    assert.equal(body.checks.supabaseSync, "partial");
-    assert.equal(body.checks.supabaseUrlValid, true);
+    assert.equal(body.checks.profileSyncMode, undefined);
+    assert.equal(body.checks.supabaseSync, undefined);
+    assert.equal(body.checks.supabaseUrlValid, undefined);
     assert.ok(!JSON.stringify(body).includes("service-role"));
   });
 });

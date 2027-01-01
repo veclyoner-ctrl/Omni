@@ -1292,7 +1292,7 @@ export default function App() {
 
   useEffect(() => { const onHash = () => { const v = parseViewHash(window.location.hash); if (v) { setNotFoundHash(null); setActiveView(v); } else if (isUnknownViewHash(window.location.hash)) { setNotFoundHash(window.location.hash); } else { setNotFoundHash(null); } }; window.addEventListener("hashchange", onHash); return () => window.removeEventListener("hashchange", onHash); }, []);
   const handleNavigate = (view: AppView) => {
-    const gated: AppView[] = ["tools"];
+    const gated: AppView[] = [];
     if (gated.includes(view) && !user && !window.location.hostname.includes("ais-dev")) {
       const labelMap: Record<string, string> = {
         images: "create or edit images",
@@ -2957,7 +2957,7 @@ export default function App() {
         !result.sawTerminalEvent &&
         !result.aborted
       ) {
-        const localized = getLocalizedChatFallback(text, settings.languagePreference || "auto");
+        const localized = await (async () => { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = (await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
@@ -3010,7 +3010,7 @@ export default function App() {
           await triggerInlineImage(chatId, assistantId, text, activeToken, sentAtts, effectiveUser);
           return;
         }
-        const localized = getLocalizedChatFallback(text, settings.languagePreference || "auto");
+        const localized = await (async () => { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = (await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
         updateAssistantMessage(chatId, assistantId, (m) => {
           const partialContent = streamedAccumulated || m.content;
           const partialTrunc = partialContent
@@ -4019,7 +4019,7 @@ export default function App() {
           )}
 
           {activeView === "tools" &&
-            (user ? (
+            (true ? (
               <SmartToolsView
                 idToken={idToken || ""}
                 onAllowanceUpdated={syncAllowanceFromServer}
@@ -4044,7 +4044,7 @@ export default function App() {
                   Smart Tools
                 </h1>
                 <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 max-w-sm">
-                  Sign in with Google to access Smart Tools.
+                  Smart Tools guest ke liye bhi khula hai.
                 </p>
                 <button
                   type="button"

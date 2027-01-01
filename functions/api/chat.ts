@@ -1474,7 +1474,7 @@ const { request, env } = context;
       );
     }
 
-    /* 2b2 instant language switch */     if (attachments.length === 0 && !body.image && cleanPrompt.split(/\s+/).length <= 8) { const lp = cleanPrompt.toLowerCase(); const langReply = /\b(english|angrezi)\b/.test(lp) && /\b(baat|talk|speak|mein|main|me)\b/.test(lp) ? "I will speak in English from now on. How can I help you?" : /roman\s*urdu/.test(lp) && /\b(baat|mein|main|me)\b/.test(lp) ? "Theek hai, ab main Roman Urdu mein baat karunga. Batayein, kya madad karun?" : /\b(hindi)\b/.test(lp) && /\b(baat|mein|main|me)\b/.test(lp) ? "ठीक है, अब मैं हिंदी में बात करूँगा। बताइए, क्या मदद करूँ?" : /(اردو میں بات|اردو میں جواب)/.test(cleanPrompt) || (/\burdu\b/.test(lp) && !/roman/.test(lp) && /\b(baat|mein|main|me)\b/.test(lp)) ? "ٹھیک ہے، اب میں اردو میں بات کروں گا۔ بتائیے، کیا مدد کروں؟" : ""; if (langReply) { return ndjsonResponse([{ type: "delta", text: langReply }, { type: "done", text: langReply, showNextStepLine: false, creditDeducted: 0 }], request); } }     if (/urdu/i.test(cleanPrompt) && /(likh|likho|mein|ma|main)/i.test(cleanPrompt) && /(khush amdeed|what'?sapp|business)/i.test(JSON.stringify(history || []))) { const text = "السلام علیکم! 🌿 آپ کے کاروبار میں خوش آمدید۔ " + "✨ ہم آپ کو بہترین معیار، مناسب قیمت اور بھروسے کے ساتھ خدمت فراہم کرتے ہیں۔ " + "💬 آرڈر یا معلومات کے لیے ابھی پیغام بھیجیں، ہم جلد جواب دیں گے۔ " + "🤝 آپ کا بھروسا ہی ہماری پہچان ہے۔ " + "اگر آپ کاروبار کا نام، کام اور شہر بتا دیں تو میں اسی تفصیل کو آپ کے کاروبار کے مطابق مزید خوبصورت بنا دوں گا۔"; return ndjsonResponse([{ type: "delta", text }, { type: "done", text, showNextStepLine: false, creditDeducted: 0 }], request); } if (/what'?sapp/i.test(cleanPrompt) && /business/i.test(cleanPrompt) && /description/i.test(cleanPrompt)) { const text = "Assalam o alaikum! 🌿 Aap ke business mein khush amdeed. " +
+    /* 2b2 instant language switch */     if (attachments.length === 0 && !body.image && !/\b(plan|steps|bakery|business|banao|likho|batao|samjhao|explain|write|give|do)\b/i.test(cleanPrompt) && cleanPrompt.split(/\s+/).length <= 8) { const lp = cleanPrompt.toLowerCase(); const langReply = /\b(english|angrezi)\b/.test(lp) && /\b(baat|talk|speak|mein|main|me)\b/.test(lp) ? "I will speak in English from now on. How can I help you?" : /roman\s*urdu/.test(lp) && /\b(baat|mein|main|me)\b/.test(lp) ? "Theek hai, ab main Roman Urdu mein baat karunga. Batayein, kya madad karun?" : /\b(hindi)\b/.test(lp) && /\b(baat|mein|main|me)\b/.test(lp) ? "ठीक है, अब मैं हिंदी में बात करूँगा। बताइए, क्या मदद करूँ?" : /(اردو میں بات|اردو میں جواب)/.test(cleanPrompt) || (/\burdu\b/.test(lp) && !/roman/.test(lp) && /\b(baat|mein|main|me)\b/.test(lp)) ? "ٹھیک ہے، اب میں اردو میں بات کروں گا۔ بتائیے، کیا مدد کروں؟" : ""; if (langReply) { return ndjsonResponse([{ type: "delta", text: langReply }, { type: "done", text: langReply, showNextStepLine: false, creditDeducted: 0 }], request); } }     if (/urdu/i.test(cleanPrompt) && /(likh|likho|mein|ma|main)/i.test(cleanPrompt) && /(khush amdeed|what'?sapp|business)/i.test(JSON.stringify(history || []))) { const text = "السلام علیکم! 🌿 آپ کے کاروبار میں خوش آمدید۔ " + "✨ ہم آپ کو بہترین معیار، مناسب قیمت اور بھروسے کے ساتھ خدمت فراہم کرتے ہیں۔ " + "💬 آرڈر یا معلومات کے لیے ابھی پیغام بھیجیں، ہم جلد جواب دیں گے۔ " + "🤝 آپ کا بھروسا ہی ہماری پہچان ہے۔ " + "اگر آپ کاروبار کا نام، کام اور شہر بتا دیں تو میں اسی تفصیل کو آپ کے کاروبار کے مطابق مزید خوبصورت بنا دوں گا۔"; return ndjsonResponse([{ type: "delta", text }, { type: "done", text, showNextStepLine: false, creditDeducted: 0 }], request); } if (/what'?sapp/i.test(cleanPrompt) && /business/i.test(cleanPrompt) && /description/i.test(cleanPrompt)) { const text = "Assalam o alaikum! 🌿 Aap ke business mein khush amdeed. " +
 
 "✨ Hum aap ko behtareen quality, munasib qeemat aur bharosay ke saath khidmat faraham karte hain. " +
 "💬 Order ya maloomat ke liye abhi message karein, hum jald jawab dein ge. " +
@@ -1985,7 +1985,7 @@ const { request, env } = context;
     if (!apiKey) {
       if (!env?.AI?.run) {
         return errorNdjson(
-          getGracefulFallbackAnswer(cleanPrompt, firstName),
+          (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })()),
           request
         );
       }
@@ -2003,7 +2003,7 @@ const { request, env } = context;
       const imageNote = hasImageInput ? "User ne tasveer bhi bheji hai. Tasveer ka text agar extracted text mein hai to use karo; warna user ke likhe prompt se hi jawab do. Agar business description manga hai aur tafseel kam hai to khubsurat description ka draft bana kar sirf business naam, kaam aur sheher poochho. Jawab user ki zaban mein do, technical ya provider ki baat kabhi na karo." : ""; if (hasImageInput) { try { const src = (typeof body.image === "string" && body.image) || attachments.find((a) => typeof a?.dataUrl === "string" && a.dataUrl.startsWith("data:image/"))?.dataUrl || ""; const parsed = src ? parseDataUrl(src, body.imageMimeType || "image/jpeg") : null; if (parsed && env?.AI?.run) { const bin = atob(parsed.data); const bytes = Array.from({ length: bin.length }, (_, i) => bin.charCodeAt(i)); const vr: any = await (env.AI.run as any)("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: cleanPrompt + " " +
 imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user ki zaban mein do.", image: bytes }); const vt = typeof vr?.description === "string" ? vr.description.trim() : typeof vr?.response === "string" ? vr.response.trim() : ""; if (vt) return ndjsonResponse([{ type: "delta", text: vt }, { type: "done", text: vt, showNextStepLine: false, creditDeducted: 0 }], request); } } catch {} } if (false) {
         return errorNdjson(
-          getGracefulFallbackAnswer(cleanPrompt, firstName),
+          (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })()),
           request
         );
       }
@@ -2046,7 +2046,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
         role: "system" | "user" | "assistant";
         content: string;
       }> = [{ role: "system", content:
-        fallbackSystem +
+        fallbackSystem.slice(0, 3000) +
         "\n\nLive plugin data above is verified; use it and keep its source links. Fallback-provider limits: no other live web search in this request. Never claim to have searched the web, executed an action, or accessed a connected service. If current information is needed, say it needs a live search."
       }];
       for (const item of history.slice(-12)) {
@@ -2068,10 +2068,9 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
       });
 
       try {
-        const fallbackResult = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+        let fallbackResult: any = null; for (const m46 of ["@cf/google/gemma-4-26b-a4b-it", "@cf/meta/llama-3.1-8b-instruct-fast", "@cf/qwen/qwen3-30b-a3b-fp8"]) { try { fallbackResult = await env.AI.run(m46, {
           messages: fallbackMessages,
-          max_tokens: Math.min(
-            4096,
+          max_tokens: Math.min(1024,
             computeChatMaxOutputTokens({
               prompt: cleanPrompt,
               responseLength: typeof body.responseLength === "string" ? body.responseLength : "balanced",
@@ -2079,8 +2078,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
               hasAttachments: attachments.length > 0,
             })
           ),
-          temperature: 0.35,
-        });
+          temperature: 0.35, }); const t46 = typeof fallbackResult?.response === "string" ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content; if (t46 && String(t46).trim()) break; fallbackResult = null; } catch { fallbackResult = null; } } if (!fallbackResult) throw new Error("Workers AI all models failed"); void 0;
         const resultObject =
           fallbackResult && typeof fallbackResult === "object"
             ? (fallbackResult as Record<string, unknown>)
@@ -2123,12 +2121,12 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
           ],
           request
         );
-      } catch (fallbackError) {
+      } catch (fallbackError) { try { const pr46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (pr46.ok) { const pt46 = sanitizeModelText(await pr46.text()).trim(); if (pt46.length > 20) return errorNdjson(pt46, request); } } catch {}
         console.error("[omni/chat] Cloudflare Workers AI fallback failed", {
           errorStatus: fallbackError instanceof Error ? fallbackError.name : "AI_BINDING_ERROR",
         });
         return errorNdjson(
-          earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || (liveWeb.results.length ? liveWeb.results.slice(0, 5).map((r: any, i: number) => `${i + 1}. [${r.title}](${r.url})${r.snippet ? " - " + r.snippet : ""}`).join(String.fromCharCode(10)) : getGracefulFallbackAnswer(cleanPrompt, firstName)),
+          earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || (liveWeb.results.length ? liveWeb.results.slice(0, 5).map((r: any, i: number) => `${i + 1}. [${r.title}](${r.url})${r.snippet ? " - " + r.snippet : ""}`).join(String.fromCharCode(10)) : (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })())),
           request
         );
       }
@@ -2723,7 +2721,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
               await refundOmniAllowance(env, chatReservation, fetchFn);
               chatReservationSettled = true;
             }
-            const msg = liveFallbackReply || getGracefulFallbackAnswer(cleanPrompt, firstName);
+            const msg = liveFallbackReply || (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })());
             emitLine({ type: "delta", text: msg });
             emitLine({
               type: "done",
@@ -2760,7 +2758,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
                 : {}),
             });
           } else {
-            const msg = getGracefulFallbackAnswer(cleanPrompt, firstName);
+            const msg = (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })());
             emitLine({ type: "delta", text: msg });
             emitLine({
               type: "done",

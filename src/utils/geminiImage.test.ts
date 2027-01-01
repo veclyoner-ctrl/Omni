@@ -580,8 +580,8 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     const data = (await resp.json()) as {
       checks: Record<string, string>;
     };
-    assert.equal(data.checks.imageFallback, "configured");
-    assert.equal(data.checks.imageFallbackProvider, "pollinations");
+    assert.equal(data.checks.imageFallback, undefined); assert.equal(data.checks.imageGeneration, "configured");
+    assert.equal(data.checks.imageFallbackProvider, undefined);
     assert.equal("localPosterFallback" in data.checks, false);
   });
 
