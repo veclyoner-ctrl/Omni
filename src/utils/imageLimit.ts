@@ -757,13 +757,13 @@ export function buildUnderspecifiedVisualReply(text: string): string {
     return "آپ کا ڈیزائن تیار کیا جا رہا ہے — مزید تفصیلات دینے پر ان کے مطابق دوبارہ بنا دیا جائے گا۔";
   }
   if (lang === "roman-urdu") {
-    return "Poster banane se pehle kuch sawal, tartib se jawab dein (jo pehle bata chuke hain woh dobara nahi):
-1) Upar heading/naam kya likhna hai?
-2) Kon kon se items/products beech mein real tasveeron jaise daalne hain?
-3) Color theme konsi ho?
-4) Neeche location kya likhni hai?
-5) Neeche contact/WhatsApp kya likhna hai?
-Exact text waisa hi likhein jaisa poster par chahiye.";
+    return ["Poster banane se pehle kuch sawal, tartib se jawab dein (jo pehle bata chuke hain woh dobara nahi):",
+"1) Upar heading/naam kya likhna hai?",
+"2) Kon kon se items/products beech mein real tasveeron jaise daalne hain?",
+"3) Color theme konsi ho?",
+"4) Neeche location kya likhni hai?",
+"5) Neeche contact/WhatsApp kya likhna hai?",
+"Exact text waisa hi likhein jaisa poster par chahiye."].join(String.fromCharCode(10));
   }
   return "Poster banane se pehle kuch sawal — before I make the poster, please answer in order: 1) Heading/name at the top? 2) Which items/products in the middle, as real photos? 3) Color theme? 4) Location at the bottom? 5) Contact/WhatsApp at the bottom? Write exact text exactly as it should appear.";
 }
