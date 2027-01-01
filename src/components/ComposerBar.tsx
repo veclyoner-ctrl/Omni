@@ -390,7 +390,7 @@ export function ComposerBar({
       {plusOpen && isLoggedIn && connectedPlugins.length > 0 && onTogglePluginForChat && (
         <div
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-          style={{ position: "relative", zIndex: 60 }} onMouseDown={(e) => e.stopPropagation()} aria-label="Select connected plugins for this message"
+          style={{ position: "relative", zIndex: 10 }} onMouseDown={(e) => e.stopPropagation()} aria-label="Select connected plugins for this message"
         >
           {connectedPlugins.map((plugin) => {
             const active = selectedPluginIds.includes(plugin.id);
@@ -427,7 +427,7 @@ export function ComposerBar({
       {plusOpen && builtInPlugins.length > 0 && onTogglePluginForChat && (
         <div
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-          style={{ position: "relative", zIndex: 60 }} onMouseDown={(e) => e.stopPropagation()} aria-label="Enabled built-in plugins for this message"
+          style={{ position: "relative", zIndex: 10 }} onMouseDown={(e) => e.stopPropagation()} aria-label="Enabled built-in plugins for this message"
         >
           {builtInPlugins.map((plugin) => {
             const active = selectedPluginIds.includes(plugin.id);
@@ -542,7 +542,7 @@ export function ComposerBar({
             </button>
 
             {plusOpen && (
-              <div className="absolute bottom-12 left-0 w-52 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl py-1.5 z-40 animate-omni-in">
+              <div className="absolute bottom-12 left-0 z-[70] w-52 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl py-1.5 z-40 animate-omni-in">
                 <button
                   type="button"
                   onClick={() => {
