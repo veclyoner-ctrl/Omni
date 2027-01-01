@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { buildCurrentDateTimePromptContext, getCurrentDateTimeReply, isCurrentDateTimeQuery, resolveCurrentDateTime } from "./currentDateTime.ts";
+import { buildCurrentDateTimePromptContext, getBoxedTimeWeatherDateReply, getCurrentDateTimeReply, isCombinedTimeWeatherDateQuery, isCurrentDateTimeQuery, resolveCurrentDateTime } from "./currentDateTime.ts";
 import { extractWeatherPlace, gatherLivePluginData, isPureWeatherQuery, isWeatherQuery } from "../../functions/api/_shared/livePluginData.ts";
 
 const ctx = resolveCurrentDateTime({ clientTimeZone: "Asia/Karachi", serverNow: new Date("2026-12-31T15:31:00Z") });
@@ -58,3 +58,5 @@ test("client clock, both servers, salam style, actions, call silence wiring", ()
   assert.match(call, /!latest\.trim\(\)/);
   assert.equal(call.includes("VOICE_CALL_LANGUAGES"), false);
 });
+
+test("combined time date weather boxed tartib har zaban", () => { const qs = ["is waqt time aur weather kya hai, aaj tareekh din saal kya hai", "what is the time and weather today, what date day and year is it", "इस वक्त time और weather क्या है, आज तारीख दिन साल क्या है", "اس وقت وقت اور موسم کیا ہے، آج تاریخ دن سال کیا ہے"]; for (const q of qs) assert.equal(isCombinedTimeWeatherDateQuery(q), true, q); assert.equal(isCombinedTimeWeatherDateQuery("what time is it"), false); const boxed = getBoxedTimeWeatherDateReply(qs[0], ctx, "Karachi 23C"); assert.match(boxed, /Is waqt ka time/); assert.match(boxed, /8:31 PM/); assert.match(boxed, /Aaj ki tareekh/); assert.match(boxed, /December 31, 2026/); assert.match(boxed, /Aaj ka mausam/); assert.match(boxed, /Karachi 23C/); });

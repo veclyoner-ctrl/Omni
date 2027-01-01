@@ -118,3 +118,31 @@ export function getCurrentDateTimeReply(text: string, ctx: CurrentDateTimeContex
   }
   return `Today is ${ctx.weekday}, ${ctx.dateLabel}.\nThe current time is ${ctx.timeLabel} (${ctx.timeZone}).`;
 }
+
+
+export function isCombinedTimeWeatherDateQuery(text: string): boolean {
+  const t = (text || "").trim();
+  if (!t || t.split(/\s+/).length > 40) return false;
+  const asksTime = /\b(time|waqt|wakt)\b/i.test(t) || /(وقت|समय|वक्त)/.test(t);
+  const asksWeather = /\b(weather|mausam|mosam|forecast|temperature)\b/i.test(t) || /(موسم|मौसम|वेदर)/.test(t);
+  const asksDate = /\b(date|tareekh|tarikh|din|day|saal|sal|year|mahina|month)\b/i.test(t) || /(تاریخ|دن|سال|مہینہ|तारीख|दिन|साल|महीना|वर्ष)/.test(t);
+  return asksTime && asksWeather && asksDate;
+}
+
+export function getBoxedTimeWeatherDateReply(text: string, ctx: CurrentDateTimeContext, weatherText: string): string {
+  const parts = ctx.dateLabel.replace(/,/g, "").split(/\s+/); const month = parts[0] || ""; const dayNum = parts[1] || ""; const year = parts[2] || "";
+  const weather = (weatherText || "").trim();
+  if (/[\u0900-\u097F]/.test(text)) {
+    const wd: Record<string,string> = { Monday:"सोमवार", Tuesday:"मंगलवार", Wednesday:"बुधवार", Thursday:"गुरुवार", Friday:"जुम्मा (शुक्रवार)", Saturday:"शनिवार", Sunday:"रविवार" };
+    const mo: Record<string,string> = { January:"जनवरी", February:"फ़रवरी", March:"मार्च", April:"अप्रैल", May:"मई", June:"जून", July:"जुलाई", August:"अगस्त", September:"सितंबर", October:"अक्टूबर", November:"नवंबर", December:"दिसंबर" };
+    return ["अस्सलामु अलैकुम! 🌙", "", `> **🕒 इस वक्त का समय**`, `> **${ctx.timeLabel}** (${ctx.timeZone})`, "", `> **📅 आज की तारीख**`, `> **${dayNum} ${mo[month] || month} ${year}**`, `> - दिन: ${wd[ctx.weekday] || ctx.weekday}`, `> - महीना: ${mo[month] || month}`, `> - साल: ${year}`, "", `> **🌦️ आज का मौसम**`, ...weather.split("\n").map((l) => `> ${l}`)].join("\n");
+  }
+  if (/[\u0600-\u06FF]/.test(text)) {
+    const urduDate = ctx.dateLabel.replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/g, (m) => URDU_MONTHS[m] || m);
+    return ["وعلیکم السلام! 🌙", "", `> **🕒 اس وقت کا وقت**`, `> **${ctx.timeLabel}** (${ctx.timeZone})`, "", `> **📅 آج کی تاریخ**`, `> **${urduDate}**`, `> - دن: ${URDU_WEEKDAYS[ctx.weekday] || ctx.weekday}`, `> - مہینہ: ${URDU_MONTHS[month] || month}`, `> - سال: ${year}`, "", `> **🌦️ آج کا موسم**`, ...weather.split("\n").map((l) => `> ${l}`)].join("\n");
+  }
+  if (/\b(waqt|mausam|mosam|tareekh|tarikh|aaj|abhi|konsa|kaunsa|batao)\b/i.test(text)) {
+    return ["Walaikum Assalam! 🌙", "", `> **🕒 Is waqt ka time**`, `> **${ctx.timeLabel}** (${ctx.timeZone})`, "", `> **📅 Aaj ki tareekh**`, `> **${ctx.dateLabel}**`, `> - Din: ${ctx.weekday}`, `> - Mahina: ${month}`, `> - Saal: ${year}`, "", `> **🌦️ Aaj ka mausam**`, ...weather.split("\n").map((l) => `> ${l}`)].join("\n");
+  }
+  return ["Hello! 🌙", "", `> **🕒 Current time**`, `> **${ctx.timeLabel}** (${ctx.timeZone})`, "", `> **📅 Today's date**`, `> **${ctx.dateLabel}**`, `> - Day: ${ctx.weekday}`, `> - Month: ${month}`, `> - Year: ${year}`, "", `> **🌦️ Today's weather**`, ...weather.split("\n").map((l) => `> ${l}`)].join("\n");
+}

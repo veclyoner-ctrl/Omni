@@ -117,7 +117,7 @@ export function extractWeatherPlace(prompt: string): string | null {
     .replace(/[?!.,;:()[\]{}"'’]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (!clean) return null; const knownCity = clean.match(/\b(Lahore|Karachi|Islamabad|Rawalpindi|Faisalabad|Multan|Peshawar|Quetta|Hyderabad|Gujranwala|Sialkot|Bahawalpur|Sargodha|Mardan|Abbottabad|Murree|Delhi|Mumbai|Dubai|London)\b/i); if (knownCity && isWeatherQuery(clean)) return knownCity[1]; const meinPlace = clean.match(/\b([A-Za-z][A-Za-z'-]{1,30})\s+(?:mein|main|me)\b[^?]*$/i); if (meinPlace && !/^(hai|kesa|kaisi|kaisa|aj|aaj|mosam|mausam|weather)$/i.test(meinPlace[1])) return meinPlace[1];
+  if (!clean) return null; const beforeCountry = clean.match(/\b([A-Z][a-z]{2,}(?:\s[A-Z][a-z]{2,})?)\s+Pakistan\b/); if (beforeCountry) return beforeCountry[1]; const knownCity = clean.match(/\b(Lahore|Karachi|Islamabad|Rawalpindi|Faisalabad|Multan|Peshawar|Quetta|Hyderabad|Gujranwala|Sialkot|Bahawalpur|Sargodha|Mardan|Abbottabad|Murree|Delhi|Mumbai|Dubai|London)\b/i); if (knownCity && isWeatherQuery(clean)) return knownCity[1]; const meinPlace = clean.match(/\b([A-Za-z][A-Za-z'-]{1,30})\s+(?:mein|main|me)\b[^?]*$/i); if (meinPlace && !/^(hai|kesa|kaisi|kaisa|aj|aaj|mosam|mausam|weather)$/i.test(meinPlace[1])) return meinPlace[1];
 
   // Strip common trailing filler words
   const stripTrailing = (s: string) =>
@@ -731,7 +731,7 @@ export async function gatherLivePluginData(
   if (activeBuiltIns.has("countries") && extractCountryName(prompt)) { specificTriggered = true; tasks.push(fetchCountryInfo(prompt, deps)); }
   if (activeBuiltIns.has("crypto") && /\b(bitcoin|btc|ethereum|eth|solana|dogecoin|crypto)\b/i.test(prompt)) { specificTriggered = true; tasks.push(fetchCryptoPrice(prompt, deps)); }
   if(isMapsPluginQuery(prompt)||/translate|tarjuma/i.test(prompt))specificTriggered=true;
-  if (activeBuiltIns.has("wikipedia") && !specificTriggered && !isNewsQuery(prompt)) {
+  if (activeBuiltIns.has("wikipedia") && !specificTriggered && !isNewsQuery(prompt) && (/\b(wikipedia|wiki|who is|who was|tell me about|history of|biography|summary of)\b/i.test(prompt) || /(کون ہے|کون تھا|تاریخ|کون ہے|कौन है|कौन था|इतिहास)/.test(prompt))) {
     tasks.push(fetchWikipediaSummary(prompt, deps));
   }
   if (activeBuiltIns.has("google-maps") && isMapsPluginQuery(prompt)) {
