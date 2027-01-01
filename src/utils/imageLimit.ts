@@ -758,11 +758,11 @@ export function buildUnderspecifiedVisualReply(text: string): string {
   }
   if (lang === "roman-urdu") {
     const missing = posterMissingFields(text); const qs: Record<string,string> = { heading: "Upar heading/naam kya likhna hai?", items: "Kon kon se items/products beech mein real tasveeron jaise daalne hain?", theme: "Color theme konsi ho?", location: "Neeche location kya likhni hai?", contact: "Neeche contact/WhatsApp kya likhna hai?" }; return ["Poster banane se pehle kuch sawal, tartib se jawab dein (jo pehle bata chuke hain woh dobara nahi):", ...(missing.length ? missing : Object.keys(qs)).map((k, i) => `${i + 1}) ${qs[k]}`),
-"1) Upar heading/naam kya likhna hai?",
-"2) Kon kon se items/products beech mein real tasveeron jaise daalne hain?",
-"3) Color theme konsi ho?",
-"4) Neeche location kya likhni hai?",
-"5) Neeche contact/WhatsApp kya likhna hai?",
+
+
+
+
+
 "Exact text waisa hi likhein jaisa poster par chahiye."].join(String.fromCharCode(10));
   }
   return "Poster banane se pehle kuch sawal — before I make the poster, please answer in order: 1) Heading/name at the top? 2) Which items/products in the middle, as real photos? 3) Color theme? 4) Location at the bottom? 5) Contact/WhatsApp at the bottom? Write exact text exactly as it should appear.";
