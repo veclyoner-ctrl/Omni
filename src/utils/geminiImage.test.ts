@@ -540,7 +540,7 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
               "Content-Type": "application/json",
               Authorization: "Bearer test-token",
             },
-            body: JSON.stringify({ prompt: "create a poster for a coffee shop" }),
+            body: JSON.stringify({ prompt: "create a poster for a coffee shop, heading Moon Cafe, items coffee cake croissant, theme brown, location Karachi, contact 0300-1234567" }),
           }),
           env: {
             GEMINI_API_KEY: "test-gemini-key",
