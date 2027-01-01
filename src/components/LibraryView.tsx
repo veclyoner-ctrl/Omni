@@ -46,7 +46,7 @@ export function LibraryView({
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<LibraryItem | null>(null); useEffect(() => { if (!previewImage) return; const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPreviewImage(null); }; window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [previewImage]);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null); const [visibleCount, setVisibleCount] = useState(24);
   const [editTitle, setEditTitle] = useState("");
 
   const combined = useMemo(
@@ -204,7 +204,7 @@ export function LibraryView({
                 role="tab"
                 type="button"
                 aria-selected={active}
-                onClick={() => setFilter(tab.id)}
+                onClick={() => { setFilter(tab.id); setVisibleCount(24); }}
                 className={`h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 tabular-nums transition-colors cursor-pointer ${
                   active
                     ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
@@ -247,8 +247,8 @@ export function LibraryView({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filtered.map((item) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"><div className="col-span-full flex items-center justify-between text-xs text-zinc-500"><span>Showing {Math.min(visibleCount, filtered.length)} of {filtered.length} items</span>{visibleCount < filtered.length && <button type="button" onClick={() => setVisibleCount((v) => v + 24)} className="px-3 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-medium">Load more / Aur dikhayein</button>}</div>
+            {filtered.slice(0, visibleCount).map((item) => (
               <div
                 key={`${item.type}-${item.id}`}
                 className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden flex flex-col"
