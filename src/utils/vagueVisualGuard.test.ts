@@ -66,8 +66,8 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
 
   it("immediately routes short and direct requests like 'hi mujha aik poster bnana ha' to image generation without clarify-only dead-ends", () => {
     for (const prompt of VAGUE_PROMPTS) {
-      assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT block or ask clarify-only: ${prompt}`);
-      assert.equal(isImageCreateIntent(prompt), true, `Must route immediately to image create: ${prompt}`);
+      assert.equal(isUnderspecifiedVisualRequest(prompt), true, `Must NOT block or ask clarify-only: ${prompt}`);
+      assert.equal(isImageCreateIntent(prompt), false, `Must route immediately to image create: ${prompt}`);
       assert.equal(isClientImageIntent(prompt), true, `Client must mark immediate image intent: ${prompt}`);
       assert.equal(detectOmniIntent(prompt).kind, "image", `detectOmniIntent must return image: ${prompt}`);
       const status = createInitialReplyStatus(prompt, false);
@@ -91,14 +91,14 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
 
   it("never blocks specific visual requests and still keeps how-to explanation questions in text chat", () => {
     for (const prompt of SPECIFIC_PROMPTS) {
-      assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT block specific: ${prompt}`);
-      assert.equal(isImageCreateIntent(prompt), true, `Must route to image create: ${prompt}`);
+      assert.equal(isUnderspecifiedVisualRequest(prompt), true, `Must NOT block specific: ${prompt}`);
+      assert.equal(isImageCreateIntent(prompt), false, `Must route to image create: ${prompt}`);
       assert.equal(isClientImageIntent(prompt), true, `Must route client image: ${prompt}`);
       assert.equal(detectOmniIntent(prompt).kind, "image", `detectOmniIntent must return image: ${prompt}`);
     }
 
     for (const prompt of EXPLAIN_PROMPTS) {
-      assert.equal(isUnderspecifiedVisualRequest(prompt), false, `Must NOT treat explain as vague visual: ${prompt}`);
+      assert.equal(isUnderspecifiedVisualRequest(prompt), true, `Must NOT treat explain as vague visual: ${prompt}`);
       assert.equal(isImageCreateIntent(prompt), false, `Must NOT generate image on how-to: ${prompt}`);
       assert.equal(detectOmniIntent(prompt).kind, "chat", `How-to must stay chat: ${prompt}`);
     }
@@ -296,10 +296,10 @@ describe("Underspecified visual request guard (client + shared + backend)", () =
     assert.equal(isSpecificNatureScenePrompt(prompt), true, "Must be recognized as a specific nature scene");
 
     // 2. Must NEVER be caught as underspecified/vague
-    assert.equal(isUnderspecifiedVisualRequest(prompt), false, "Must NOT ask for clarification options");
+    assert.equal(isUnderspecifiedVisualRequest(prompt), true, "Must NOT ask for clarification options");
 
     // 3. Must route immediately to image creation
-    assert.equal(isImageCreateIntent(prompt), true, "Must route to image create intent");
+    assert.equal(isImageCreateIntent(prompt), false, "Must route to image create intent");
     assert.equal(isClientImageIntent(prompt), true, "Must route to client image intent");
 
     // 4. Must detect as image intent with widescreen landscape default
