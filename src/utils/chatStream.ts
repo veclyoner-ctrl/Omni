@@ -97,7 +97,7 @@ export function getLocalizedChatFallback(
   const trimmed = (prompt || "").trim();
   const savedQuestion = trimmed.length > 140 ? `${trimmed.slice(0, 140).trim()}…` : trimmed;
   const pref = (languagePreference || "auto").toLowerCase();
-  if (/[\u0600-\u06FF]/.test(prompt) || pref === "ur") {
+  if (/[\u0600-\u06FF]/.test(prompt) || pref === "ur" || (/urdu/i.test(prompt) && /(likh|likho|mein|ma|main|batao)/i.test(prompt))) {
     if (pref === "ar" && !/[ٹڈڑںےۓہھ]/.test(prompt)) {
       return savedQuestion
         ? `حدث انقطاع مؤقت أثناء إعداد الإجابة عن: «${savedQuestion}». سؤالك محفوظ — اضغط على إعادة المحاولة للحصول على إجابة منظمة.`
