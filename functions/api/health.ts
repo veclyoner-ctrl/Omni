@@ -104,7 +104,7 @@ export async function onRequestGet(context: EventContext): Promise<Response> {
     ],
   };
 
-  const publicPayload = { ok: true, service: "omni", time: payload.time, checks: { chat: payload.checks.chat, imageGeneration: "configured", voiceOutput: "configured", googleAuth: payload.checks.googleAuth } }; return new Response(JSON.stringify(publicPayload, null, 2), {
+  const publicPayload = { ok: true, service: "omni", time: payload.time, checks: { chat: payload.checks.chat, imageGeneration: hasKey || hasWorkersAI ? "configured" : "fallback", voiceOutput: hasKey || hasWorkersAI ? "configured" : "fallback", googleAuth: payload.checks.googleAuth } }; return new Response(JSON.stringify(publicPayload, null, 2), {
     status: 200,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
