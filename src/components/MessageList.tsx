@@ -128,7 +128,7 @@ function ReactionButtons({ msgId, onShowToast }: { msgId: string; onShowToast?: 
       }
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(plain);
-      utter.rate = voiceRate || 0.95;
+      utter.lang = /[\u0600-\u06FF]/.test(plain) || /\b(aap|ap|ke|ki|ka|ko|mein|hai|hain|aur|bharosay|khush|amdeed)\b/i.test(plain) ? "ur-PK" : "en-US"; const v = window.speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith(utter.lang.slice(0, 2))); if (v) utter.voice = v; utter.volume = 1; utter.rate = voiceRate || 0.9;
       utter.onend = () => setSpeaking(false);
       utter.onerror = () => setSpeaking(false);
       window.speechSynthesis.speak(utter);
