@@ -1042,7 +1042,7 @@ export default function App() {
   const persistChats = (next: ChatThread[]) => {
     const deduped = deduplicateChats(next);
     setChats(deduped);
-    saveJson(STORAGE_KEYS.chats, deduped);
+    saveJson(STORAGE_KEYS.chats, deduped.map((c: any) => ({ ...c, messages: (c.messages || []).map((m: any) => m.image ? { ...m, image: { ...m.image, dataUrl: undefined } } : m) })));
     if (serverStateAvailableRef.current) {
       fetch("/api/state/chats", {
         method: "PUT",
@@ -2471,7 +2471,7 @@ export default function App() {
             cancelScheduledDelta();
             sawReceivedImage = true;
             replyStatusState = transitionReplyStatus(replyStatusState, { type: "complete" });
-            const rawPrompt = ev.alt || text || "Omni image";
+            const rawPrompt = (followUpVisualPrompt && /poster/i.test(followUpVisualPrompt) ? followUpVisualPrompt : ev.alt) || text || "Omni image";
             const posterPlan =
               !ev.edited && !isCvPosterRequest(rawPrompt)
                 ? extractPosterTextPlan(rawPrompt)
