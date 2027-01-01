@@ -1444,7 +1444,7 @@ const { request, env } = context;
       );
     }
 
-    // 2. Instant Warm Greeting & How-Are-You Check (deterministic, instant language-matched reply)
+    if (attachments.length === 0 && !body.image && isUnderspecifiedVisualRequest(cleanPrompt, false)) { const text = buildUnderspecifiedVisualReply(cleanPrompt); return ndjsonResponse([{ type: "delta", text }, { type: "done", text, showNextStepLine: false, creditDeducted: 0 }], request); }     // 2. Instant Warm Greeting & How-Are-You Check (deterministic, instant language-matched reply)
     if (
       attachments.length === 0 &&
       !body.image &&
