@@ -51,8 +51,8 @@ test("client clock, both servers, salam style, actions, call silence wiring", ()
     assert.match(src, /Kaise hain aap\?/, path);
   }
   const ui = readFileSync("src/components/MessageList.tsx", "utf8");
-  for (const label of ["Copy response", "Like response", "Dislike response", "Share response", "More actions"]) assert.ok(ui.includes(label), label);
-  assert.match(ui, /omni-reaction-/);
+  for (const label of ["Copy response", "Like response", "Dislike response", "Share response" ]) assert.ok(ui.includes(label), label);
+  assert.match(ui, /omni-reaction-/); assert.equal(ui.includes("More actions"), false);
   const call = readFileSync("src/components/VoiceCallModal.tsx", "utf8");
   assert.match(call, /silenceTimerRef\.current = window\.setTimeout\(\(\) => \{ userStopRef\.current = true;/);
   assert.match(call, /!latest\.trim\(\)/);
