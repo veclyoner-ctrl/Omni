@@ -2009,7 +2009,7 @@ const { request, env } = context;
           : "";
       const fallbackToolContext =
         typeof body.toolContext === "string" ? body.toolContext.trim().slice(0, 2400) : "";
-      const fallbackPluginContext =
+      const earlyLiveBundle = attachments.length === 0 && !body.image ? await gatherLivePluginData(cleanPrompt, body.selectedPlugins, { fetchFn }) : ({ results: [], combinedContext: "", sources: [] } as Awaited<ReturnType<typeof gatherLivePluginData>>); const fallbackPluginContext =
         Array.isArray(body.selectedPlugins) && body.selectedPlugins.length > 0
           ? buildSelectedPluginsPromptAddon(body.selectedPlugins)
           : typeof body.pluginContext === "string"
@@ -2018,7 +2018,7 @@ const { request, env } = context;
       const fallbackSystem = ensureEpistemicPolicyIncluded(
         buildSystemInstruction(
           userName,
-          [fallbackBaseInstruction.trim(), fallbackToolContext, fallbackPluginContext]
+          [fallbackBaseInstruction.trim(), fallbackToolContext, fallbackPluginContext, earlyLiveBundle.combinedContext ? wrapUntrustedContext("live_plugin_data", earlyLiveBundle.combinedContext, 6000) : ""]
             .filter(Boolean)
             .join("\n\n"),
           cleanPrompt,
@@ -2040,7 +2040,7 @@ const { request, env } = context;
         content: string;
       }> = [{ role: "system", content:
         fallbackSystem +
-        "\n\nFallback-provider limits: You do not have live web search, external tools, or browser access in this request. Never claim to have searched the web, executed an action, or accessed a connected service. If current information is needed, say it needs a live search."
+        "\n\nLive plugin data above is verified; use it and keep its source links. Fallback-provider limits: no other live web search in this request. Never claim to have searched the web, executed an action, or accessed a connected service. If current information is needed, say it needs a live search."
       }];
       for (const item of history.slice(-12)) {
         const content = typeof item?.content === "string" ? item.content.trim().slice(0, 6000) : "";
@@ -2096,7 +2096,7 @@ const { request, env } = context;
         const guarded = guardEpistemicOutput(sanitizeModelText(rawAnswer).trim(), {
           userPrompt: cleanPrompt,
         });
-        if (!guarded.text) throw new Error("Workers AI returned an empty response");
+        if (!guarded.text) throw new Error("Workers AI returned an empty response"); const earlyMissing = earlyLiveBundle.sources.filter((s) => s.url && !guarded.text.includes(s.url)); if (earlyMissing.length) guarded.text += String.fromCharCode(10, 10) + earlyMissing.map((s) => "Source: [" + s.title + "](" + s.url + ")").join(String.fromCharCode(10));
         return ndjsonResponse(
           [
             { type: "status", text: "Thinking..." },
