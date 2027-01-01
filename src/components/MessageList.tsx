@@ -865,7 +865,7 @@ export function MessageList({
                   >
                     <img
                       src={msg.image.dataUrl}
-                      alt={msg.image.prompt}
+                      alt={(msg.image.prompt.match(/Heading:\s*([^,]+)/i)?.[1]?.trim() || "Omni poster")}
                       referrerPolicy="no-referrer"
                       className="w-full h-auto object-cover"
                     />
