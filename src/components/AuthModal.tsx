@@ -52,14 +52,14 @@ export function AuthModal({ open, reason, onClose, onSuccess, autoPrompt = false
   const [gsiReady, setGsiReady] = useState(false);
   const [scriptFailed, setScriptFailed] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""); const [clientId, setClientId] = useState(GOOGLE_CLIENT_ID);
   const onSuccessRef = useRef(onSuccess);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
     onSuccessRef.current = onSuccess;
     onCloseRef.current = onClose;
-  }, [onSuccess, onClose]);
+  }, [onSuccess, onClose]); useEffect(() => { if (!open || clientId) return; let cancelled = false; fetch("/api/auth/config").then((r) => r.json()).then((d) => { if (!cancelled && d?.googleClientId) setClientId(String(d.googleClientId).trim()); }).catch(() => {}); return () => { cancelled = true; }; }, [open, clientId]);
 
   useEffect(() => {
     if (!open) {
@@ -67,7 +67,7 @@ export function AuthModal({ open, reason, onClose, onSuccess, autoPrompt = false
       setLoading(false);
       return;
     }
-    if (!GOOGLE_CLIENT_ID) return;
+    if (!clientId) return;
 
     let cancelled = false;
     let attempts = 0;
@@ -80,7 +80,7 @@ export function AuthModal({ open, reason, onClose, onSuccess, autoPrompt = false
 
       try {
         gsi.initialize({
-          client_id: GOOGLE_CLIENT_ID,
+          client_id: clientId,
           callback: async (response: GoogleCredentialResponse) => {
             if (!response.credential) {
               setError("Google did not return a sign-in credential. Please try again.");
@@ -141,7 +141,7 @@ export function AuthModal({ open, reason, onClose, onSuccess, autoPrompt = false
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [open, autoPrompt]);
+  }, [open, autoPrompt, clientId]);
 
   if (!open) return null;
 
@@ -185,7 +185,7 @@ export function AuthModal({ open, reason, onClose, onSuccess, autoPrompt = false
         </p>
 
         <div className="mt-6 space-y-3">
-          {!GOOGLE_CLIENT_ID ? (
+          {!clientId ? (
             <>
               <button
                 type="button"

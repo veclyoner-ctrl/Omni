@@ -591,7 +591,7 @@ describe("Image fallback chain, bytes validation, photorealistic enrichment & ho
     assert.ok(appSrc.includes("isRetryingImage: true"));
     assert.ok(appSrc.includes("isRetryingImage: false"));
     assert.ok(msgSrc.includes("disabled={Boolean(msg.isRetryingImage)}"));
-    assert.ok(msgSrc.includes('msg.isRetryingImage ? "Working on image..." : "Try again"'));
+    assert.ok(msgSrc.includes('msg.isRetryingImage ?') && msgSrc.includes('"Dobara try karein"') && msgSrc.includes('"Kaam ho raha hai..."'));
     assert.ok(msgSrc.includes("(!msg.content || msg.isRetryingImage)"));
   });
 });

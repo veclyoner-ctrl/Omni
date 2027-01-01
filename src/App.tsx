@@ -1608,19 +1608,19 @@ export default function App() {
     const sourceImageAtt = sourceAtts?.find(
       (a) => a.type === "image" && typeof a.dataUrl === "string" && a.dataUrl.startsWith("data:image/")
     );
-    const isEdit = Boolean(sourceImageAtt);
+    const isEdit = Boolean(sourceImageAtt); const effectivePrompt = isEdit && /background/i.test(imgPrompt) && /(remove|hatao|hatana|transparent|delete)/i.test(imgPrompt) ? "Edit this same image: remove the background completely, keep the main subject exactly unchanged, transparent or clean white background, no text. User request: " + imgPrompt : isEdit && /background/i.test(imgPrompt) ? "Edit this same image: change only the background as requested, keep the main subject, face, clothes and pose exactly unchanged, photorealistic, no text. User request: " + imgPrompt : imgPrompt;
 
     if (!effectiveUser) {
       pendingRequestRef.current = { text: imgPrompt, attachments: sourceAtts || [] };
       updateAssistantMessage(chatId, assistantId, (m) => ({
         ...m,
         statusText: undefined,
-        content: (/[\u0600-\u06FF]/.test(imgPrompt) ? "پہلے Google سے سائن ان کریں، پھر میں فوراً بنا دوں گا۔" : /\b(banao|bnao|chahiye|mujhe|meri|mera|tasveer|neelay|chaand)\b/i.test(imgPrompt) ? "Pehle Google se sign in karein, phir main foran bana doon ga." : "Please sign in with Google first, and I will create that right away."),
+        content: (/[\u0600-\u06FF]/.test(imgPrompt) ? "پہلے Google سے سائن ان کریں، پھر میں فوراً بنا دوں گا۔" : /\b(banao|bnao|chahiye|mujhe|meri|mera|tasveer|neelay|chaand|iss|is|ker|kar|kardo|background|remove|hatao|change|badlo)\b/i.test(imgPrompt) ? "Pehle Google se sign in karein, phir main foran bana doon ga." : "Please sign in with Google first, and I will create that right away."),
         loginRequired: true,
         loginAction: isEdit ? "edit" : "image",
         showNextStepLine: false,
       }));
-      handleRequireAuth((/[\u0600-\u06FF]/.test(imgPrompt) ? "پہلے Google سے سائن ان کریں، پھر میں فوراً بنا دوں گا۔" : /\b(banao|bnao|chahiye|mujhe|meri|mera|tasveer|neelay|chaand)\b/i.test(imgPrompt) ? "Pehle Google se sign in karein, phir main foran bana doon ga." : "Please sign in with Google first, and I will create that right away."));
+      handleRequireAuth((/[\u0600-\u06FF]/.test(imgPrompt) ? "پہلے Google سے سائن ان کریں، پھر میں فوراً بنا دوں گا۔" : /\b(banao|bnao|chahiye|mujhe|meri|mera|tasveer|neelay|chaand|iss|is|ker|kar|kardo|background|remove|hatao|change|badlo)\b/i.test(imgPrompt) ? "Pehle Google se sign in karein, phir main foran bana doon ga." : "Please sign in with Google first, and I will create that right away."));
       return;
     }
 
