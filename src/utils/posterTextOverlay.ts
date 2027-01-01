@@ -1436,7 +1436,7 @@ function drawCoverBackgroundImage(
   const sh = h / scale;
   const sx = (iw - sw) / 2;
   const sy = (ih - sh) / 2;
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  ctx.save(); ctx.filter = "blur(7px) brightness(0.82)"; ctx.drawImage(img, sx, sy, sw, sh, -16, -16, w + 32, h + 32); ctx.restore();
 
   // NEVER apply a dark navy scrim over a requested white or light background!
   if (options?.isLightBackground || options?.skipScrim) {
