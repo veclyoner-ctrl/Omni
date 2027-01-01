@@ -265,7 +265,7 @@ function splitChecklistValue(value: string): string[] {
     return stripped
       .split(/\s*[\/|•,]\s*/)
       .map((s) => cleanStrict(s))
-      .filter((s) => s.length >= 2);
+      .filter((s) => s.length >= 2 && !/\b(theme|colou?r|style)\b/i.test(s));
   }
   return [stripped].filter((s) => s.length >= 2);
 }
