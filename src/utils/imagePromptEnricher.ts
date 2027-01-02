@@ -143,7 +143,7 @@ export function buildEnrichedImagePrompt(
 ): string {
   const clean = (rawPrompt || "").replace(/\s+/g, " ").trim();
   if (!clean) return "";
-  const posterBackgroundOnly = clean.includes("POSTER_BACKGROUND_ONLY_NO_TEXT");
+  const posterBackgroundOnly = clean.includes("POSTER_BACKGROUND_ONLY_NO_TEXT"); const subjectLock = /\b(poster|banner|thumbnail|logo|emblem)\b/i.test(clean) ? ", main subject huge center foreground, all named objects clear" : "";
   const noTextRequested = posterBackgroundOnly || hasNoTextDirective(clean);
   const noLogoRequested = hasNoLogoDirective(clean);
   const wantsLogo = !noLogoRequested && LOGO_REQUEST_RE.test(clean);
@@ -203,17 +203,17 @@ export function buildEnrichedImagePrompt(
     if (nonPhotoRequested) {
       return (
         `Edit the attached photo accurately according to the user request while preserving identity and natural scene alignment. ` +
-        `${literalDirective} User request: ${clean}`
+        `${literalDirective} User request: ${clean}${subjectLock}`
       );
     }
     if (options.forFallbackProvider) {
-      return `${clean}, ${literalDirective}, no watermark${noLogoRequested ? ", no logo" : wantsLogo ? "" : ", no logo"}${noTextRequested ? ", strictly no text, no letters, no words" : ""}, real DSLR photograph, photorealistic, ultra-detailed 8k${explicitMood ? "" : ", natural daylight"}, sharp focus on subject, authentic realistic textures, cinematic depth of field, balanced exposure and rich natural color grading, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark`;
+      return `${clean}${subjectLock}, ${literalDirective}, no watermark${noLogoRequested ? ", no logo" : wantsLogo ? "" : ", no logo"}${noTextRequested ? ", strictly no text, no letters, no words" : ""}, real DSLR photograph, photorealistic, ultra-detailed 8k${explicitMood ? "" : ", natural daylight"}, sharp focus on subject, authentic realistic textures, cinematic depth of field, balanced exposure and rich natural color grading, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text, no watermark`;
     }
     return (
       `Edit the attached photo accurately and photorealistically according to the user's request. ` +
       `Preserve the person's exact face, facial features, identity, expression, hair, skin tone, and pose unless explicitly asked to change them. ` +
       `Deliver award-winning 35mm DSLR photo quality with ultra-detailed realistic textures, ${explicitMood ? "lighting matching the user request" : "natural lighting"}, sharp focus, balanced depth of field, and rich color grading. ` +
-      `${banClause} User request: ${clean}`
+      `${banClause} User request: ${clean}${subjectLock}`
     );
   }
 
@@ -223,22 +223,22 @@ export function buildEnrichedImagePrompt(
       : ", include only the exact brand text requested with crisp modern lettering below the emblem";
     if (suppress3dStyle) {
       if (options.forFallbackProvider) {
-        return `${clean}, minimal clean centered vector brand logo emblem on solid clean background, sharp geometric lines, balanced negative space${textPart}, no photo scenery, no landscape, no watermark, no signature`;
+        return `${clean}${subjectLock}, minimal clean centered vector brand logo emblem on solid clean background, sharp geometric lines, balanced negative space${textPart}, no photo scenery, no landscape, no watermark, no signature`;
       }
       return (
         `Create a crisp minimalist centered brand logo emblem / monogram mark with clean geometric balance on a clean solid background (${ratio} square framing). ` +
         `Focus strictly on the logo mark and any exact brand name requested; do not add scenic landscapes or unrelated backgrounds. ` +
-        `${banClause} User request: ${clean}`
+        `${banClause} User request: ${clean}${subjectLock}`
       );
     }
     if (options.forFallbackProvider) {
-      return `${clean}, premium 3D glossy emblem with depth, bevel, and soft shadow, centered on clean studio background, ${DEFAULT_3D_QUALITY_CLAUSE}${textPart}, no photo scenery, no landscape, no watermark, no signature`;
+      return `${clean}${subjectLock}, premium 3D glossy emblem with depth, bevel, and soft shadow, centered on clean studio background, ${DEFAULT_3D_QUALITY_CLAUSE}${textPart}, no photo scenery, no landscape, no watermark, no signature`;
     }
     return (
       `Create a premium 3D glossy emblem with depth, bevel, and soft shadow, centered on a clean background matching the user's request (${ratio} framing). ` +
       `${DEFAULT_3D_QUALITY_CLAUSE}. ` +
       `Focus strictly on the 3D emblem/logo subject requested; do not add scenic landscapes or unrelated backgrounds. ` +
-      `${banClause} User request: ${clean}`
+      `${banClause} User request: ${clean}${subjectLock}`
     );
   }
 
@@ -253,7 +253,7 @@ export function buildEnrichedImagePrompt(
       : ", clean legible text space";
     return options.forFallbackProvider
       ? `${clean}, follow user command literally, ultra-detailed, crisp professional composition${textTail}, rich color grading, no watermark${logoTail}, no signature`
-      : `Create a high-craft professional graphic designer artwork matching the user's exact request with balanced ${ratio} composition, rich color grading, crisp detail, no watermark${logoTail}, no signature. ${literalDirective} User request: ${clean}`;
+      : `Create a high-craft professional graphic designer artwork matching the user's exact request with balanced ${ratio} composition, rich color grading, crisp detail, no watermark${logoTail}, no signature. ${literalDirective} User request: ${clean}${subjectLock}`;
   }
 
   let natureSpecFull = "";
@@ -322,7 +322,7 @@ export function buildEnrichedImagePrompt(
       : ", no badge or overlay text unless asked";
     const qualityBase = "real DSLR photograph, photorealistic, ultra-detailed 8k, crisp sharp focus";
     const quality3dTail = suppress3dStyle ? "" : `, ${DEFAULT_3D_QUALITY_CLAUSE}`;
-    return `${clean}, no watermark${logoPart}, no signature, ${qualityBase}${foodSpecConcise}${pizzaPressSpecConcise}${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text${quality3dTail}, follow prompt colors and exclusions exactly${textPart}`;
+    return `${clean}${subjectLock}, no watermark${logoPart}, no signature, ${qualityBase}${foodSpecConcise}${pizzaPressSpecConcise}${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text${quality3dTail}, follow prompt colors and exclusions exactly${textPart}`;
   }
 
   const lead = suppress3dStyle
@@ -340,7 +340,7 @@ export function buildEnrichedImagePrompt(
 
   return (
     `${lead}. ${qualityBlock} ` +
-    `${foodSpecFull}${pizzaPressSpecFull}${posterSpecFull}${natureSpecFull}${banClause} User request: ${clean}`
+    `${foodSpecFull}${pizzaPressSpecFull}${posterSpecFull}${natureSpecFull}${banClause} User request: ${clean}${subjectLock}`
   );
 }
 

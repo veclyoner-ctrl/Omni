@@ -1396,7 +1396,7 @@ const { request, env } = context;
         : typeof body.message === "string"
         ? body.message
         : "";
-    const cleanPrompt = rawPrompt.trim(); const dateTimeContext = resolveCurrentDateTime({ clientTimeZone: body.clientTimeZone, clientNow: body.clientNow });
+    const cleanPrompt = rawPrompt.trim(); const dateTimeContext = resolveCurrentDateTime({ clientTimeZone: /\b(pakistan|sadiqabad|karachi|lahore)\b/i.test(cleanPrompt) ? "Asia/Karachi" : body.clientTimeZone, clientNow: body.clientNow });
     const history = Array.isArray(body.history) ? body.history : [];
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
     const userName = typeof body.userName === "string" ? body.userName : "";

@@ -19,7 +19,7 @@ export interface LivePluginDataResult {
 }
 
 const DEFAULT_TIMEOUT_MS = 5500;
-const USER_AGENT = "OmniAssistant/1.0 (+https://omni-98f.pages.dev)"; type PromptLang = "en" | "roman" | "ur" | "hi"; function promptLang(prompt: string, pref?: string): PromptLang { const pf=(pref||"").toLowerCase(); if(pf==="urdu"||pf==="ur")return "ur"; if(pf.includes("roman urdu")||pf==="roman-urdu")return "roman"; if(pf==="hindi"||pf==="hi")return "hi"; if(pf==="english"||pf==="en")return "en"; const p = prompt || ""; if (/[\u0600-\u06FF]/.test(p)) return "ur"; if (/[\u0900-\u097F]/.test(p)) return "hi"; if (/\b(aaj|mausam|mosam|batao|bataiye|kaisa|kesa|kahan|hai|ka|ki|ke|aur|source ke saath)\b/i.test(p)) return "roman"; return "en"; }
+const USER_AGENT = "OmniAssistant/1.0 (+https://omni-98f.pages.dev)"; type PromptLang = "en" | "roman" | "ur" | "hi"; function promptLang(prompt: string, pref?: string): PromptLang { if (/\broman\s*urdu\b/i.test(prompt||"")) return "roman"; const pf=(pref||"").toLowerCase(); if(pf==="urdu"||pf==="ur")return "ur"; if(pf.includes("roman urdu")||pf==="roman-urdu")return "roman"; if(pf==="hindi"||pf==="hi")return "hi"; if(pf==="english"||pf==="en")return "en"; const p = prompt || ""; if (/[\u0600-\u06FF]/.test(p)) return "ur"; if (/[\u0900-\u097F]/.test(p)) return "hi"; if (/\b(aaj|mausam|mosam|batao|bataiye|kaisa|kesa|kahan|hai|ka|ki|ke|aur|source ke saath)\b/i.test(p)) return "roman"; return "en"; }
 
 const WMO_CODES: Readonly<Record<number, string>> = {
   0: "Clear sky",
@@ -117,7 +117,7 @@ export function extractWeatherPlace(prompt: string): string | null {
     .replace(/[?!.,;:()[\]{}"'’]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (!clean) return null; const beforeCountry = clean.match(/\b([A-Z][a-z]{2,}(?:\s[A-Z][a-z]{2,})?)\s+Pakistan\b/); if (beforeCountry) return beforeCountry[1]; const knownCity = clean.match(/\b(Lahore|Karachi|Islamabad|Rawalpindi|Faisalabad|Multan|Peshawar|Quetta|Hyderabad|Gujranwala|Sialkot|Bahawalpur|Sargodha|Mardan|Abbottabad|Murree|Delhi|Mumbai|Dubai|London)\b/i); if (knownCity && isWeatherQuery(clean)) return knownCity[1]; const meinPlace = clean.match(/\b([A-Za-z][A-Za-z'-]{1,30})\s+(?:mein|main|me)\b[^?]*$/i); if (meinPlace && !/^(hai|kesa|kaisi|kaisa|aj|aaj|mosam|mausam|weather)$/i.test(meinPlace[1])) return meinPlace[1];
+  clean = clean.replace(/^(?:roman\s*urdu|urdu|english|hindi)\s+(?:mein|main|me)\s+(?:batao|bata|likho)\s+/i, ""); const kaPlace = clean.match(/\b([A-Z][a-z]{2,}(?:\s[A-Z][a-z]{2,})?)\s+ka\s+(?:mausam|weather)\b/); if (kaPlace) return kaPlace[1]; if (!clean) return null; const beforeCountry = clean.match(/\b([A-Z][a-z]{2,}(?:\s[A-Z][a-z]{2,})?)\s+Pakistan\b/); if (beforeCountry) return beforeCountry[1]; const knownCity = clean.match(/\b(Lahore|Karachi|Islamabad|Rawalpindi|Faisalabad|Multan|Peshawar|Quetta|Hyderabad|Gujranwala|Sialkot|Bahawalpur|Sargodha|Mardan|Abbottabad|Murree|Delhi|Mumbai|Dubai|London)\b/i); if (knownCity && isWeatherQuery(clean)) return knownCity[1]; const meinPlace = clean.match(/\b([A-Za-z][A-Za-z'-]{1,30})\s+(?:mein|main|me)\b[^?]*$/i); if (meinPlace && !/^(hai|kesa|kaisi|kaisa|aj|aaj|mosam|mausam|weather)$/i.test(meinPlace[1])) return meinPlace[1];
 
   // Strip common trailing filler words
   const stripTrailing = (s: string) =>
