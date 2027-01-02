@@ -1985,8 +1985,7 @@ const { request, env } = context;
     if (!apiKey) {
       if (!env?.AI?.run) {
         return errorNdjson(
-          getGracefulFallbackAnswer(cleanPrompt, firstName)
-          request
+          getGracefulFallbackAnswer(cleanPrompt, firstName), request
         );
       }
 
@@ -2003,8 +2002,7 @@ const { request, env } = context;
       const imageNote = hasImageInput ? "User ne tasveer bhi bheji hai. Tasveer ka text agar extracted text mein hai to use karo; warna user ke likhe prompt se hi jawab do. Agar business description manga hai aur tafseel kam hai to khubsurat description ka draft bana kar sirf business naam, kaam aur sheher poochho. Jawab user ki zaban mein do, technical ya provider ki baat kabhi na karo." : ""; if (hasImageInput) { try { const src = (typeof body.image === "string" && body.image) || attachments.find((a) => typeof a?.dataUrl === "string" && a.dataUrl.startsWith("data:image/"))?.dataUrl || ""; const parsed = src ? parseDataUrl(src, body.imageMimeType || "image/jpeg") : null; if (parsed && env?.AI?.run) { const bin = atob(parsed.data); const bytes = Array.from({ length: bin.length }, (_, i) => bin.charCodeAt(i)); const vr: any = await (env.AI.run as any)("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: cleanPrompt + " " +
 imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user ki zaban mein do.", image: bytes }); const vt = typeof vr?.description === "string" ? vr.description.trim() : typeof vr?.response === "string" ? vr.response.trim() : ""; if (vt) return ndjsonResponse([{ type: "delta", text: vt }, { type: "done", text: vt, showNextStepLine: false, creditDeducted: 0 }], request); } } catch {} } if (false) {
         return errorNdjson(
-          getGracefulFallbackAnswer(cleanPrompt, firstName)
-          request
+          getGracefulFallbackAnswer(cleanPrompt, firstName), request
         );
       }
 
@@ -2126,8 +2124,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
           errorStatus: fallbackError instanceof Error ? fallbackError.name : "AI_BINDING_ERROR",
         });
         return errorNdjson(
-          earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || (liveWeb.results.length ? liveWeb.results.slice(0, 5).map((r: any, i: number) => `${i + 1}. [${r.title}](${r.url})${r.snippet ? " - " + r.snippet : ""}`).join(String.fromCharCode(10)) : getGracefulFallbackAnswer(cleanPrompt, firstName)
-          request
+          earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || (liveWeb.results.length ? liveWeb.results.slice(0, 5).map((r: any, i: number) => `${i + 1}. [${r.title}](${r.url})${r.snippet ? " - " + r.snippet : ""}`).join(String.fromCharCode(10)) : getGracefulFallbackAnswer(cleanPrompt, firstName), request
         );
       }
     }
