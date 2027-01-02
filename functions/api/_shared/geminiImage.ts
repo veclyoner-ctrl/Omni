@@ -113,10 +113,10 @@ export function buildImageHealthReport(options: {
 
 // Photo uploads + multimodal image editing routinely take 8-22s on Gemini.
 // A 5s timeout caused premature failures before the model could finish editing.
-export const GEMINI_IMAGE_TIMEOUT_MS = 22_000;
-export const GEMINI_IMAGE_TOTAL_BUDGET_MS = 52_000;
+export const GEMINI_IMAGE_TIMEOUT_MS = 13_000;
+export const GEMINI_IMAGE_TOTAL_BUDGET_MS = 26_000;
 export const FALLBACK_IMAGE_TIMEOUT_MS = 12_000;
-export const WORKERS_AI_IMAGE_TIMEOUT_MS = 28_000;
+export const WORKERS_AI_IMAGE_TIMEOUT_MS = 18_000;
 export const AIHORDE_IMAGE_TIMEOUT_MS = 38_000;
 const MIN_FALLBACK_IMAGE_BYTES = 32;
 const MAX_FALLBACK_IMAGE_BYTES = 12 * 1024 * 1024;
