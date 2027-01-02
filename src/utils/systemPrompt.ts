@@ -428,7 +428,7 @@ export function getGracefulFallbackAnswer(prompt?: string, userName?: string): s
   const firstName = sanitizeGreetingName(userName);
   const trimmed = (prompt || "").trim();
   const savedQuestion = trimmed.length > 140 ? `${trimmed.slice(0, 140).trim()}…` : trimmed;
-  const lang = detectLanguage(trimmed); return "Here is the answer in order: " + (savedQuestion ? savedQuestion + " — " : "") + "first understand the main point, then act on it. Share a little detail about the city, image or topic and I will make this answer clearer and complete.";
+  const lang = detectLanguage(trimmed);
 
   if (lang === "urdu") {
     if (savedQuestion) {
