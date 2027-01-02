@@ -1,4 +1,4 @@
-import express from "express";import { guardApiRequest, isGuardedApiPath } from "./functions/api/_shared/apiGuard.ts";
+import express from "express";import { guardApiRequest, isGuardedApiPath } from "./functions/api/_shared/guard.ts";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
