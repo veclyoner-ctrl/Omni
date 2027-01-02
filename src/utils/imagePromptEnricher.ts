@@ -143,7 +143,7 @@ export function buildEnrichedImagePrompt(
 ): string {
   const clean = (rawPrompt || "").replace(/\s+/g, " ").trim();
   if (!clean) return "";
-  const posterBackgroundOnly = clean.includes("POSTER_BACKGROUND_ONLY_NO_TEXT"); const subjectLock = /\b(poster|banner|thumbnail|logo|emblem)\b/i.test(clean) ? ", main subject huge center foreground, all named objects clear" : "";
+  const posterBackgroundOnly = clean.includes("POSTER_BACKGROUND_ONLY_NO_TEXT"); const subjectLock = /\b(poster|banner|thumbnail|logo|emblem)\b/i.test(clean) ? ", EVERY named object huge, sharp, center foreground, none missing" : "";
   const noTextRequested = posterBackgroundOnly || hasNoTextDirective(clean);
   const noLogoRequested = hasNoLogoDirective(clean);
   const wantsLogo = !noLogoRequested && LOGO_REQUEST_RE.test(clean);
