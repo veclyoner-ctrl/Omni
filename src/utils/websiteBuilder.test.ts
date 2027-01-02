@@ -715,7 +715,7 @@ describe("HTML Rendering, XSS Safety & Zero Watermark", () => {
 });
 
 describe("Server API Handlers (/api/websites/quota and /api/websites/generate)", () => {
-  it("returns 10 remaining initially and enforces 429 on 11th website while allowing free refinements", async () => {
+  it("returns 10 remaining initially and enforces 429 on 11th website and refinements count too", async () => {
     const quotaReq = new Request("https://example.com/api/websites/quota?tzOffset=0");
     const quotaResp = await quotaGet({ request: quotaReq, env: {} });
     assert.equal(quotaResp.status, 200);
@@ -739,7 +739,7 @@ describe("Server API Handlers (/api/websites/quota and /api/websites/generate)",
           tzOffsetMinutes: 0,
         }),
       });
-      const res = await generateWebsitePost({ request: genReq, env: { SUPABASE_SERVICE_ROLE_KEY: "test-secret" } });
+      const res = await generateWebsitePost({ request: genReq, env: { WEBSITE_QUOTA_SECRET: "test-secret-test-secret-test-secret" } });
       assert.equal(res.status, 200);
       const setCookie = res.headers.get("Set-Cookie");
       assert.ok(setCookie, "Should return signed quota cookie");
@@ -767,14 +767,14 @@ describe("Server API Handlers (/api/websites/quota and /api/websites/generate)",
     });
     const blockedResp = await generateWebsitePost({
       request: blockedReq,
-      env: { SUPABASE_SERVICE_ROLE_KEY: "test-secret" },
+      env: { WEBSITE_QUOTA_SECRET: "test-secret-test-secret-test-secret" },
     });
     assert.equal(blockedResp.status, 429);
     const blockedJson = (await blockedResp.json()) as { limitReached: boolean; error: string };
     assert.equal(blockedJson.limitReached, true);
     assert.match(blockedJson.error, /10 website builds for today/i);
 
-    // Free refinement even after hitting daily limit succeeds (200)
+    // Refinement counts too, so after daily limit it is blocked (429)
     const refineReq = new Request("https://example.com/api/websites/generate", {
       method: "POST",
       headers: {
@@ -793,8 +793,8 @@ describe("Server API Handlers (/api/websites/quota and /api/websites/generate)",
     });
     const refineResp = await generateWebsitePost({
       request: refineReq,
-      env: { SUPABASE_SERVICE_ROLE_KEY: "test-secret" },
+      env: { WEBSITE_QUOTA_SECRET: "test-secret-test-secret-test-secret" },
     });
-    assert.equal(refineResp.status, 200);
+    assert.equal(refineResp.status, 429);
   });
 });
