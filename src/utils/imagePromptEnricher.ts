@@ -143,7 +143,7 @@ export function buildEnrichedImagePrompt(
 ): string {
   const clean = (rawPrompt || "").replace(/\s+/g, " ").trim();
   if (!clean) return "";
-  const posterBackgroundOnly = clean.includes("POSTER_BACKGROUND_ONLY_NO_TEXT"); const subjectLock = /\b(poster|banner|thumbnail|logo|emblem)\b/i.test(clean) ? ", main subject huge center foreground, all named objects clear" : "";
+  const posterBackgroundOnly = clean.includes("POSTER_BACKGROUND_ONLY_NO_TEXT"); const subjectLock = /\b(poster|banner|thumbnail|logo|emblem)\b/i.test(clean) ? ", EVERY named object huge, sharp, center foreground, none missing" : "";
   const noTextRequested = posterBackgroundOnly || hasNoTextDirective(clean);
   const noLogoRequested = hasNoLogoDirective(clean);
   const wantsLogo = !noLogoRequested && LOGO_REQUEST_RE.test(clean);
@@ -321,7 +321,7 @@ export function buildEnrichedImagePrompt(
       ? ", strictly no text, no letters, no words, no numbers"
       : ", no badge or overlay text unless asked";
     const qualityBase = "real DSLR photograph, photorealistic, ultra-detailed 8k, crisp sharp focus";
-    const quality3dTail = suppress3dStyle ? "" : `, ${DEFAULT_3D_QUALITY_CLAUSE}`;
+    const quality3dTail = suppress3dStyle || subjectLock ? "" : `, ${DEFAULT_3D_QUALITY_CLAUSE}`;
     return `${clean}${subjectLock}, no watermark${logoPart}, no signature, ${qualityBase}${foodSpecConcise}${pizzaPressSpecConcise}${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text${quality3dTail}, follow prompt colors and exclusions exactly${textPart}`;
   }
 
