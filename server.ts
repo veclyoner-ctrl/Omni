@@ -1,4 +1,4 @@
-import express from "express";
+import express from "express";import { guardApiRequest, isGuardedApiPath } from "./functions/api/_shared/apiGuard.ts";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
@@ -1399,7 +1399,7 @@ function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | nul
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: "25mb" }));
+  app.use(express.json({ limit: "25mb" }));   app.use(async (req, res, next) => { if (req.method === "POST" && isGuardedApiPath(req.path)) { const origin = typeof req.headers.origin === "string" ? req.headers.origin : null; const host = req.headers.host; let same = false; try { same = Boolean(origin && host && new URL(origin).host === host); } catch {} if (!same) return res.status(403).json({ ok:false, error:"Origin required" }); const { user } = await verifyRequestAuth(req).catch(() => ({ user:null })); const len = Number(req.headers["content-length"] || ""); const rejection = guardApiRequest({ path:req.path, method:req.method, origin, contentLength:Number.isFinite(len)?len:null, userId:user?.sub || null, ip:req.ip || "unknown" }); if (rejection) return res.status(rejection.status).json({ ok:false, error:rejection.error }); } return next(); });
 
   // Same-origin CSRF guard on mutating /api/* routes (mirrors Cloudflare Functions parity)
   app.use("/api", (req, res, next) => {
