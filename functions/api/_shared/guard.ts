@@ -7,7 +7,7 @@ const RULES: Record<string,{guest:number;user:number;maxBytes:number;auth?:boole
  "/api/tts":{guest:30,user:120,maxBytes:64*1024},
  "/api/transcribe":{guest:10,user:60,maxBytes:12*1024*1024},
  "/api/plugins/browser":{guest:0,user:60,maxBytes:64*1024,auth:true},
- "/api/websites/generate":{guest:0,user:30,maxBytes:256*1024,auth:true},
+ "/api/websites/generate":{guest:0,user:30,maxBytes:256*1024,auth:true},"/api/share":{guest:0,user:60,maxBytes:256*1024,auth:true},
 };
 const buckets = new Map<string,{count:number;resetAt:number}>();
 export function resetApiGuardForTests(): void { buckets.clear(); }

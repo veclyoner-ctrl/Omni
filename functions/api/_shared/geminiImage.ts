@@ -18,7 +18,7 @@ import { GEMINI_INTERACTIONS_ENDPOINT, POLLINATIONS_IMAGE_BASE_URL } from "../..
 // "gemini-nano-banana-3" and "gemini-3-pro-image" serve as supported high-quality fallbacks.
 export const PUBLIC_IMAGE_MODELS = IMAGE_MODELS;
 
-export const IMAGE_FALLBACK_PROVIDER = "pollinations" as const;
+export const IMAGE_FALLBACK_PROVIDER = "workers-ai" as const;
 export const IMAGE_FALLBACK_MODELS = FREE_IMAGE_MODELS;
 
 export const WORKERS_AI_T2I_MODELS = [
@@ -569,7 +569,7 @@ export async function generateGeminiImage(
   const sleepFn = options?.sleepFn ?? DEFAULT_SLEEP;
   const randomFn = options?.randomFn ?? Math.random;
   const startedAt = Date.now();
-  const modelsToTry = options?.models && options.models.length > 0 ? options.models : PUBLIC_IMAGE_MODELS;
+  const modelsToTry: readonly string[] = options?.models && options.models.length > 0 ? options.models : PUBLIC_IMAGE_MODELS;
   let lastModel = modelsToTry[0] || PUBLIC_IMAGE_MODELS[0];
   const keySlotsTried = new Set<number>();
   // Slots that failed with billing/auth/invalid-key or zero free-tier quota
@@ -2046,8 +2046,8 @@ export async function generateFallbackImage(
     typeof options?.height === "number" && Number.isFinite(options.height) && options.height >= 512
       ? Math.min(2048, Math.round(options.height))
       : defaultDims.height;
-  const modelsToTry =
-    options?.models && options.models.length > 0 && !options.models.every((m) => m === "sana") ? options.models : ["sana", "sana", "sana"]; // Sana-only free tier: 3 attempts, different seeds
+  const modelsToTry: readonly string[] =
+    []; // Pollinations GET removed (Phase 2): no fallback models
   const pollinationsEndpoint = (options?.pollinationsEndpoint || POLLINATIONS_IMAGE_BASE_URL).replace(/\/+$/, "");
 
   let lastStatus = 0;
@@ -2246,7 +2246,7 @@ export async function generatePollinationsFluxBackground(
       ),
     width: options?.width,
     height: options?.height,
-    models: options?.models && options.models.length > 0 ? options.models : ["flux"],
+    models: [],
     pollinationsEndpoint: options?.pollinationsEndpoint,
     pollinationsApiKey: options?.pollinationsApiKey,
     seedGenerator: (attempt) => {
