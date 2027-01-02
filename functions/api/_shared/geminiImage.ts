@@ -18,7 +18,7 @@ import { GEMINI_INTERACTIONS_ENDPOINT, POLLINATIONS_IMAGE_BASE_URL } from "../..
 // "gemini-nano-banana-3" and "gemini-3-pro-image" serve as supported high-quality fallbacks.
 export const PUBLIC_IMAGE_MODELS = IMAGE_MODELS;
 
-export const IMAGE_FALLBACK_PROVIDER = "pollinations" as const;
+export const IMAGE_FALLBACK_PROVIDER = "workers-ai" as const;
 export const IMAGE_FALLBACK_MODELS = FREE_IMAGE_MODELS;
 
 export const WORKERS_AI_T2I_MODELS = [
@@ -2246,7 +2246,7 @@ export async function generatePollinationsFluxBackground(
       ),
     width: options?.width,
     height: options?.height,
-    models: options?.models && options.models.length > 0 ? options.models : ["flux"],
+    models: [],
     pollinationsEndpoint: options?.pollinationsEndpoint,
     pollinationsApiKey: options?.pollinationsApiKey,
     seedGenerator: (attempt) => {
