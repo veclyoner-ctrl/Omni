@@ -107,7 +107,7 @@ describe("Unlimited usage (no app-level limits, caps, or timers)", () => {
     }
   });
 
-  it("server reserveOmniAllowance always succeeds without calling Supabase RPC", async () => {
+  it("server reserveOmniAllowance enforces via Supabase RPC", async () => {
     let called = false;
     const res = await reserveOmniAllowance(
       { SUPABASE_URL: "https://supabase.example", SUPABASE_SERVICE_ROLE_KEY: "test" },
@@ -116,13 +116,13 @@ describe("Unlimited usage (no app-level limits, caps, or timers)", () => {
       "test",
       (async () => {
         called = true;
-        throw new Error("Should not hit RPC");
+        return new Response(JSON.stringify([{allowed:true,images_remaining:29,images_limit:30}]));
       }) as typeof fetch
     );
-    assert.equal(called, false);
+    assert.equal(called, true);
     assert.equal(res.ok, true);
     if (res.ok) {
-      assert.equal(res.reservation.remaining, UNLIMITED_ALLOWANCE_VALUE);
+      assert.equal(res.reservation.remaining, 29);
       assert.equal(res.reservation.nextRefillAt, null);
     }
   });
