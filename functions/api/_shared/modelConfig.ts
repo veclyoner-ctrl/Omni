@@ -25,11 +25,11 @@ export const IMAGE_MODELS = [
 // free/anonymous now serves Sana only (flux/turbo requests silently
 // return Sana), so those names are no longer listed as free models.
 // FREE_IMAGE_MODELS is the Pollinations model list only.
-export const FREE_IMAGE_MODELS = ['sana'] as const;
+export const FREE_IMAGE_MODELS = [] as const;
 export const FREE_IMAGE_PROVIDER_ORDER = [
   'workers-ai:@cf/black-forest-labs/flux-2-klein-4b',
   'workers-ai:@cf/black-forest-labs/flux-1-schnell',
-  'pollinations:sana',
+
 ] as const;
 
 export const TTS_MODELS = [
