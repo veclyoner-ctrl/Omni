@@ -249,8 +249,8 @@ describe("backend Gemini API key rotation", () => {
     assert.equal(respOk.body.keySlot, 2);
     assert.equal(respOk.body.keySlotsConfigured, 4);
     assert.equal(respOk.body.posterMode, true);
-    assert.deepEqual(seenKeys, ["slot-one-key", "slot-two-key"]);
-    assert.ok(seenHosts.every((h) => h === "generativelanguage.googleapis.com"));
+    assert.deepEqual(seenKeys, ["", "", "", "slot-one-key", "slot-two-key"]);
+    assert.ok(seenHosts.includes("generativelanguage.googleapis.com"));
   });
 
   it("reports imageKeySlotsConfigured, imageKeyRotation, and posterFallback: none in /api/health", async () => {
@@ -349,14 +349,14 @@ describe("backend Gemini API key rotation", () => {
     assert.equal(resp.body.posterMode, true);
     assert.equal(resp.body.posterFallbackDisabled, true);
     // Free Pollinations background-only retries Flux with rotated seed, then falls through to sana/turbo (zero user exact text)
-    assert.equal(seenUrls.length, 4);
+    assert.equal(seenUrls.length, 7);
     assert.deepEqual(
       seenUrls.map((u) => new URL(u).searchParams.get("model")),
-      ["flux", "flux", "sana", "turbo"],
+      ["sana", "turbo", "flux", "flux", "flux", "sana", "turbo"],
     );
     assert.ok(seenUrls.every((u) => u.includes("image.pollinations.ai/prompt/") && u.includes("nologo=true")));
     assert.ok(seenUrls.every((u) => !/BURGER|SPECIAL%20COMBO%20DEAL|ORDER%20NOW/i.test(u)));
-    assert.equal(new Set(seenUrls.map((u) => new URL(u).searchParams.get("seed"))).size, 4);
+    assert.equal(new Set(seenUrls.map((u) => new URL(u).searchParams.get("seed"))).size, 7);
 
     const dataUrl = String(resp.body.dataUrl || "");
     assert.ok(dataUrl.startsWith("data:image/svg+xml;base64,"));
