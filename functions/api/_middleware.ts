@@ -1,7 +1,7 @@
 import { installGeminiKeyRotation, type GeminiKeyEnv } from "./_shared/geminiKeyRotation.ts";
 import { verifyOmniGoogleRequest, type OmniGoogleAuthEnv } from "./_shared/google.ts";
 import { isSameOriginRequest } from "./_shared/security.ts";
-import { clientIpFromHeaders, guardApiRequest, isGuardedApiPath } from "./_shared/apiGuard.ts";
+import { clientIpFromHeaders, guardApiRequest, isGuardedApiPath } from "./_shared/guard.ts";
 type Env = GeminiKeyEnv & OmniGoogleAuthEnv;
 export const onRequest = async (context: { request: Request; env: Env; next: () => Promise<Response> }): Promise<Response> => {
  installGeminiKeyRotation(context.env);
