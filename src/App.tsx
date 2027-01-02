@@ -3251,12 +3251,10 @@ export default function App() {
 
   const handleShareLink = async () => {
     setDotsOpen(false);
-    let url = window.location.origin + window.location.pathname; 
+    if (!user) { handleRequireAuth("Sign in with Google to create a share link."); return; } let url = window.location.origin + window.location.pathname; 
     if (activeChat && activeChat.messages.length > 0) {
       try {
-        const resp = await fetch("/api/share", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+        const resp = await fetch("/api/share", { method: "POST", credentials: "same-origin", headers: buildAuthHeaders(true),
           body: JSON.stringify({
             title: activeChat.title,
             messages: activeChat.messages,
@@ -4158,8 +4156,7 @@ export default function App() {
                 <div className="flex items-center gap-2 min-w-0">
                   <OmniLogo className="w-5 h-5 shrink-0" />
                   <span className="text-sm font-medium truncate">
-                    {sharedSnapshot.title}
-                  </span>
+                    {sharedSnapshot.title}</span><span className="text-xs text-zinc-500 shrink-0">Shared by a user</span>{user && (<button type="button" className="text-xs text-red-600 shrink-0" onClick={async () => { const sid = new URLSearchParams(window.location.search).get("share"); if (!sid) return; const r = await fetch(`/api/share/${encodeURIComponent(sid)}`, { method: "DELETE", credentials: "same-origin", headers: buildAuthHeaders() }); showToast(r.ok ? "Share link deleted" : "Could not delete this share link"); if (r.ok) handleNewChat(); }}>Delete share</button>)}
                 </div>
                 <button
                   type="button"
