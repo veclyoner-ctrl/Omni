@@ -1164,7 +1164,7 @@ export default function App() {
           ? rawProfile.credits
           : INITIAL_CREDITS,
     };
-    persistSession(profile, credential, expiresAt);
+    if (latestUserRef.current && latestUserRef.current.id !== profile.id) clearAccountLocalState(); persistSession(profile, credential, expiresAt);
     setAuthOpen(false);
     setAuthAutoPrompt(false);
 
@@ -1241,7 +1241,7 @@ export default function App() {
     }
   };
 
-  const handleLogout = () => {
+  const clearAccountLocalState = () => { try { const keep = loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {}); Object.keys(localStorage).filter((k) => k.startsWith("omni_") || k.startsWith("omni-")).forEach((k) => localStorage.removeItem(k)); saveJson(STORAGE_KEYS.settings, { ...DEFAULT_SETTINGS, languagePreference: keep.languagePreference, theme: keep.theme }); } catch {} setChats([]); setProjects([]); setLibrary([]); setMemories([]); setReminders([]); setWorkflows([]); setCustomTools([]); setAccountCredentials({}); setActiveChatId(null); setActiveProjectId(null); };   const handleLogout = () => { clearAccountLocalState();
     fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
     clearSession();
     clearLocalPluginState();
