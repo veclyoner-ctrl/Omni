@@ -3637,7 +3637,7 @@ export function renderProfessionalPosterToContext(
   if (backgroundImage && !plan.fields.isPizzaPress) {
     drawCoverBackgroundImage(ctx, backgroundImage, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, {
       isLightBackground: isLight,
-      skipScrim: Boolean(plan.fields.isPizzaPress) || isLight || plan.fields.checklist.length > 0, zoom: plan.fields.checklist.length > 0 ? 1.35 : 1, focusY: plan.fields.checklist.length > 0 ? 0.72 : 0.5,
+      skipScrim: Boolean(plan.fields.isPizzaPress) || isLight || plan.fields.checklist.length > 0, zoom: plan.fields.checklist.length > 0 ? 1.12 : 1, focusY: plan.fields.checklist.length > 0 ? 0.85 : 0.5,
     });
   } else if (isLight && !plan.fields.isFastFood && !plan.fields.isStructuredAcademy) {
     ctx.fillStyle = "#FFFFFF";
