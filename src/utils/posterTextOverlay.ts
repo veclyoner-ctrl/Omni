@@ -8,7 +8,7 @@ import {
   hasNoTextDirective,
 } from "./imagePromptEnricher.ts";
 import {
-  buildGenderLockClause, translateRomanUrduVisualCommand,
+  applyGenderCorrection, buildGenderLockClause, translateRomanUrduVisualCommand,
   type PosterTextPosition,
 } from "./romanUrduVisualTranslator.ts";
 
@@ -902,9 +902,9 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   }
 
   return {
-    lines: finalLines,
-    fields,
-    backgroundPrompt: backgroundPrompt + buildGenderLockClause(raw),
+    lines: finalLines.map((l) => l.replace(/^wahi[ ]+/i, "").replace(/[ ]+rakho$/i, "")),
+    fields: { ...fields, headline: fields.headline?.replace(/^wahi[ ]+/i, "").replace(/[ ]+rakho$/i, ""), brand: fields.brand?.replace(/^wahi[ ]+/i, "").replace(/[ ]+rakho$/i, "") },
+    backgroundPrompt: applyGenderCorrection(backgroundPrompt, raw) + buildGenderLockClause(raw),
   };
 }
 
