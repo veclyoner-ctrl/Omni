@@ -864,9 +864,9 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
         ? (/biryani/.test(lowerRaw) ? "a golden crescent moon above a steaming plate of chicken biryani rice with mint leaves, plain unmarked plate, close-up food photography, blank surfaces with no writing anywhere" : translated.englishVisualPrompt)
         : /biryani/.test(lowerRaw) ? "a golden crescent moon above a steaming plate of chicken biryani rice with mint leaves, plain unmarked plate, close-up food photography, blank surfaces with no writing anywhere" : background || "modern geometric brand emblem";
     backgroundPrompt =
-      `Premium 3D glossy emblem logo centered in the upper-middle studio frame with depth, bevel, and soft shadow (${cleanVisual}). ` +
-      `Reserve clean solid space at the bottom for crisp overlaid brand lettering. ` +
-      `${POSTER_BACKGROUND_MARKER}: icon emblem only, absolutely NO text, NO letters, NO words, NO numbers, NO watermarks.`;
+      `Wide 16:9 photorealistic scene, EVERY named object huge, sharp, center foreground, none missing: ${cleanVisual}. ` +
+      `Keep only the top strip calm for overlaid heading text. ` +
+      `${POSTER_BACKGROUND_MARKER}: wide scene only, absolutely NO text, NO letters, NO words, NO numbers, NO watermarks.`;
   } else if (isPizzaPress) {
     backgroundPrompt =
       `Mouth-watering photorealistic 3D food photography composition for a dark smoky gourmet restaurant poster: ` +
