@@ -864,9 +864,9 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
         ? (/biryani/.test(lowerRaw) ? "a golden crescent moon above a steaming plate of chicken biryani rice with mint leaves, plain unmarked plate, close-up food photography, blank surfaces with no writing anywhere" : translated.englishVisualPrompt)
         : /biryani/.test(lowerRaw) ? "a golden crescent moon above a steaming plate of chicken biryani rice with mint leaves, plain unmarked plate, close-up food photography, blank surfaces with no writing anywhere" : background || "modern geometric brand emblem";
     backgroundPrompt =
-      `Premium 3D glossy emblem logo centered in the upper-middle studio frame with depth, bevel, and soft shadow (${cleanVisual}). ` +
-      `Reserve clean solid space at the bottom for crisp overlaid brand lettering. ` +
-      `${POSTER_BACKGROUND_MARKER}: icon emblem only, absolutely NO text, NO letters, NO words, NO numbers, NO watermarks.`;
+      `Wide cinematic scene filling the entire frame edge to edge: ${subject}, huge and close to camera, occupying the center and upper two-thirds of the frame, rich detailed surroundings, absolutely no empty wall, no negative space, no small emblem, no icon. ` +
+      `Keep only the bottom strip calmer and darker for overlaid heading lettering. ` +
+      `${POSTER_BACKGROUND_MARKER}: full scene only, absolutely NO text, NO letters, NO words, NO numbers, NO watermarks.`;
   } else if (isPizzaPress) {
     backgroundPrompt =
       `Mouth-watering photorealistic 3D food photography composition for a dark smoky gourmet restaurant poster: ` +
@@ -893,7 +893,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       ? ", dynamic abstract blue cyan yellow and red liquid paint splash artwork on the right side (NO letters or Ps symbol)"
       : "";
     backgroundPrompt =
-      `${colorHint}${splashHint}. ${fields.checklist.length ? `Real photorealistic items/products large and appetizing in the center, exactly these: ${fields.checklist.join(", ")}. ` : ""}${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
+      `${colorHint}${splashHint}. ${fields.checklist.length ? `Real photorealistic items/products huge, close to camera, arranged as a rich tabletop spread filling the entire center and middle of the frame edge to edge, no empty wall, no negative space, exactly these: ${fields.checklist.join(", ")}. ` : ""}${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
       `${POSTER_BACKGROUND_MARKER}: background artwork only, ` +
       "absolutely NO text, NO letters, NO words, NO numbers, NO icons with letters, " +
       `${noLogoRequested ? "STRICTLY NO logos, NO brand marks, NO emblems, " : "NO logos, "}` +
