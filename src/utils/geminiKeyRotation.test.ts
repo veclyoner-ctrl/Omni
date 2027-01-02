@@ -352,7 +352,7 @@ describe("backend Gemini API key rotation", () => {
     assert.equal(seenUrls.length, 7);
     assert.deepEqual(
       seenUrls.map((u) => new URL(u).searchParams.get("model")),
-      ["sana", "turbo", "flux", "flux", "flux", "sana", "turbo"],
+      ["sana", "sana", "sana", "flux", "flux", "sana", "turbo"],
     );
     assert.ok(seenUrls.every((u) => u.includes("image.pollinations.ai/prompt/") && u.includes("nologo=true")));
     assert.ok(seenUrls.every((u) => !/BURGER|SPECIAL%20COMBO%20DEAL|ORDER%20NOW/i.test(u)));
