@@ -47,14 +47,14 @@ async function getSessionHmacKey(env: OmniGoogleAuthEnv): Promise<CryptoKey | nu
   const seed = (
     env.SESSION_SECRET ||
     env.WEBSITE_QUOTA_SECRET ||
-    env.SUPABASE_SERVICE_ROLE_KEY ||
-    env.SUPABASE_SECRET_KEY ||
-    env.GOOGLE_CLIENT_ID ||
-    env.VITE_GOOGLE_CLIENT_ID ||
-    env.GEMINI_API_KEY ||
+    
+    
+    
+    
+    
     ""
   ).trim();
-  if (!seed) return null;
+  if (seed.length < 32) return null;
   const keyBytes = new TextEncoder().encode(`omni-auth-session:${seed}`);
   return crypto.subtle.importKey(
     "raw",
@@ -178,7 +178,7 @@ export async function verifyOmniGoogleRequest(
   request: Request,
   env: OmniGoogleAuthEnv
 ): Promise<VerifiedOmniGoogleUser | null> {
-  const expectedClientId = (env.GOOGLE_CLIENT_ID || env.VITE_GOOGLE_CLIENT_ID || "").trim();
+  const expectedClientId = (  "").trim();
   const authHeader = (request.headers.get("Authorization") || "").trim();
 
   if (authHeader) {
