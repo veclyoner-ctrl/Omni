@@ -1427,15 +1427,15 @@ function drawCoverBackgroundImage(
   img: HTMLImageElement,
   w: number,
   h: number,
-  options?: { isLightBackground?: boolean; skipScrim?: boolean }
+  options?: { isLightBackground?: boolean; skipScrim?: boolean; zoom?: number; focusY?: number }
 ): void {
   const iw = img.naturalWidth || w;
   const ih = img.naturalHeight || h;
-  const scale = Math.max(w / iw, h / ih);
+  const scale = Math.max(w / iw, h / ih) * (options?.zoom || 1);
   const sw = w / scale;
   const sh = h / scale;
   const sx = (iw - sw) / 2;
-  const sy = (ih - sh) / 2;
+  const sy = (ih - sh) * (options?.focusY ?? 0.5);
   ctx.save(); ctx.filter = "blur(2px) brightness(0.92)"; ctx.drawImage(img, sx, sy, sw, sh, -16, -16, w + 32, h + 32); ctx.restore();
 
   // NEVER apply a dark navy scrim over a requested white or light background!
@@ -1633,7 +1633,7 @@ function renderStructuredAcademyPoster(
     const cardH = cardPadY * 2 + itemsCount * rowH;
 
     ctx.save();
-    drawRoundedRect(ctx, padX, cursorY, contentW, cardH, 24);
+    ctx.font = '700 31px "Inter", "Segoe UI", Arial, Helvetica, sans-serif'; const longestItemW = Math.max(...fields.checklist.map((item) => ctx.measureText(item).width)); const cardW = Math.min(contentW, Math.max(430, Math.ceil(longestItemW) + 150)); drawRoundedRect(ctx, padX, cursorY, cardW, cardH, 24);
     ctx.fillStyle = p.cardBg;
     ctx.fill();
     ctx.strokeStyle = "rgba(250, 204, 21, 0.50)";
@@ -1647,7 +1647,7 @@ function renderStructuredAcademyPoster(
     fields.checklist.forEach((item, idx) => {
       const cy = cursorY + cardPadY + idx * rowH + rowH / 2;
       drawCheckCircle(ctx, padX + 48, cy, 18, p.yellow, p.bgDeep);
-      const fit = fitFont(ctx, item, 700, 31, 18, contentW - 110, 1);
+      const fit = fitFont(ctx, item, 700, 31, 18, cardW - 110, 1);
       ctx.fillStyle = p.white;
       ctx.font = fit.font;
       ctx.textAlign = "left";
@@ -3637,7 +3637,7 @@ export function renderProfessionalPosterToContext(
   if (backgroundImage && !plan.fields.isPizzaPress) {
     drawCoverBackgroundImage(ctx, backgroundImage, POSTER_CANVAS_WIDTH, POSTER_CANVAS_HEIGHT, {
       isLightBackground: isLight,
-      skipScrim: Boolean(plan.fields.isPizzaPress) || isLight || plan.fields.checklist.length > 0,
+      skipScrim: Boolean(plan.fields.isPizzaPress) || isLight || plan.fields.checklist.length > 0, zoom: plan.fields.checklist.length > 0 ? 1.12 : 1, focusY: plan.fields.checklist.length > 0 ? 0.85 : 0.5,
     });
   } else if (isLight && !plan.fields.isFastFood && !plan.fields.isStructuredAcademy) {
     ctx.fillStyle = "#FFFFFF";
