@@ -1,4 +1,4 @@
-import express from "express";import { guardApiRequest, isGuardedApiPath } from "./functions/api/_shared/guard.ts";
+import express from "express";import { guardApiRequest, isGuardedApiPath } from "./functions/api/_shared/guard.ts";import { createShare, getShare, deleteShare, validateSharePayload, createShareId } from "./functions/api/_shared/shareStore.ts";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
@@ -2073,40 +2073,7 @@ async function startServer() {
     res.json({ ok: true, project, quota: quotaSnapshot });
   });
 
-  // --- Share link APIs ---
-  app.post("/api/share", (req, res) => {
-    const { title, messages } = req.body ?? {};
-    if (!Array.isArray(messages) || messages.length === 0) {
-      res.status(400).json({ error: "Nothing to share yet." });
-      return;
-    }
-    if (messages.length > 200) {
-      res.status(413).json({ error: "Conversation is too large to share." });
-      return;
-    }
-    const id = crypto.randomBytes(6).toString("base64url");
-    const store = readStore();
-    store.shares[id] = {
-      id,
-      title: typeof title === "string" && title.trim() ? title.trim().slice(0, 160) : "Shared Omni chat",
-      messages: messages.slice(0, 200),
-      createdAt: Date.now(),
-    };
-    writeStore(store);
-    res.json({ id });
-  });
-
-  app.get("/api/share/:id", (req, res) => {
-    const store = readStore();
-    const found = store.shares[req.params.id];
-    if (!found) {
-      res.status(404).json({ error: "Shared conversation not found." });
-      return;
-    }
-    res.json(found);
-  });
-
-  // --- Helper to deduct credits safely ONLY on success ---
+  // --- Share link APIs (Supabase, sign-in create, owner delete, user-shared label) ---   app.post("/api/share", async (req, res) => { const { user } = await verifyRequestAuth(req); if (!user) { res.status(401).json({ error: "Sign in to create a share link." }); return; } const v = validateSharePayload(req.body); if (!v.ok) { res.status(400).json({ error: v.error }); return; } const supaId = await createShare(process.env, user.sub, v.title, v.messages); if (supaId) { res.status(201).json({ id: supaId, label: "Shared by a user" }); return; } const id = createShareId(); const store = readStore(); store.shares[id] = { id, ownerId: user.sub, title: v.title, messages: v.messages, createdAt: Date.now() }; writeStore(store); res.status(201).json({ id, label: "Shared by a user" }); });   app.get("/api/share/:id", async (req, res) => { const supa = await getShare(process.env, req.params.id); if (supa) { res.json(supa); return; } const store = readStore(); const found = store.shares[req.params.id]; if (!found) { res.status(404).json({ error: "Shared conversation not found." }); return; } const { ownerId: _ownerId, ...pub } = found; res.json({ ...pub, sharedByUser: true, label: "Shared by a user" }); });   app.delete("/api/share/:id", async (req, res) => { const { user } = await verifyRequestAuth(req); if (!user) { res.status(401).json({ error: "Sign in to delete a share link." }); return; } if (await deleteShare(process.env, req.params.id, user.sub)) { res.json({ ok: true }); return; } const store = readStore(); const found = store.shares[req.params.id]; if (!found || found.ownerId !== user.sub) { res.status(404).json({ error: "Shared conversation not found." }); return; } delete store.shares[req.params.id]; writeStore(store); res.json({ ok: true }); });    // --- Helper to deduct credits safely ONLY on success ---
   function deductCredits(userKey: string, amount: number): number | null {
     if (userKey === "__guest__") return null;
     const store = readStore();
