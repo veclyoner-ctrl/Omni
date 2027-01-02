@@ -166,14 +166,14 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
     );
 
     assert.equal(resp.status, 200);
-    assert.equal(resp.body.provider, "pollinations-flux");
-    assert.equal(resp.body.model, "flux");
-    assert.equal(resp.body.backgroundOnly, true);
+    assert.equal(resp.body.provider, "pollinations");
+    assert.equal(resp.body.model, "pollinations-sana");
+    assert.equal(resp.body.backgroundOnly, undefined);
     assert.equal(resp.body.width, 1080);
     assert.equal(resp.body.height, 1350);
     assert.equal(resp.body.seed, 777111);
     assert.equal(seenUrls.length, 1);
-    assert.ok(seenUrls[0].includes("model=flux"));
+    assert.ok(seenUrls[0].includes("model=sana"));
     assert.ok(seenUrls[0].includes("nologo=true"));
     assert.doesNotMatch(seenUrls[0], /BURGER|SPECIAL%20COMBO%20DEAL|ORDER%20NOW/i);
   });

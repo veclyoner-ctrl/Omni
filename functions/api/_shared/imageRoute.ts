@@ -590,7 +590,7 @@ export async function executeOmniImageRequest(
           width: resolvedDims.width,
           height: resolvedDims.height,
           seed: requestedSeed,
-          preferFree: Boolean(body.preferFree),
+          preferFree: Boolean(body.preferFree) || isPosterMode,
         }
       );
 

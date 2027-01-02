@@ -2221,7 +2221,7 @@ export async function generatePollinationsFluxBackground(
     .replace(/\s+/g, " ")
     .trim();
   const safePrompt = cleanBg
-    ? `${cleanBg}, background only, no text, no letters, no words, no numbers, no logos, no watermark`
+    ? `${cleanBg}, background only, absolutely no text anywhere, no corner text, no letters, no words, no numbers, no logos, no labels, no signage, no watermark`
     : "clean plain studio background, no text, no letters, no words, no numbers, no logos, no watermark";
 
   const seedsTried: number[] = [];
@@ -2320,7 +2320,7 @@ export async function generateOmniImage(
     (Boolean(options?.posterMode) || rawPartsText.includes(POSTER_BACKGROUND_MARKER));
 
   let preferFreeFailure: GeminiImageFailure | null = null;
-  if (options?.preferFree && !isEdit && !isPosterNoFallback) {
+  if (options?.preferFree && !isEdit) {
     const cleanFreePrompt = extractPromptTextFromParts(parts);
     if (cleanFreePrompt) {
       if (options?.ai || (options?.cloudflareAccountId && options?.cloudflareApiToken)) { const workersFreeRes = await generateWorkersAiTextToImage(cleanFreePrompt, aspectRatio, { ai: options?.ai, cloudflareAccountId: options?.cloudflareAccountId, cloudflareApiToken: options?.cloudflareApiToken, fetchFn, onProgress: options?.onProgress }); if (workersFreeRes.ok) { return workersFreeRes; } } const freeRes = await generateFallbackImage(cleanFreePrompt, aspectRatio, {
