@@ -1985,7 +1985,7 @@ const { request, env } = context;
     if (!apiKey) {
       if (!env?.AI?.run) {
         return errorNdjson(
-          (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })()),
+          getGracefulFallbackAnswer(cleanPrompt, firstName)
           request
         );
       }
@@ -2003,7 +2003,7 @@ const { request, env } = context;
       const imageNote = hasImageInput ? "User ne tasveer bhi bheji hai. Tasveer ka text agar extracted text mein hai to use karo; warna user ke likhe prompt se hi jawab do. Agar business description manga hai aur tafseel kam hai to khubsurat description ka draft bana kar sirf business naam, kaam aur sheher poochho. Jawab user ki zaban mein do, technical ya provider ki baat kabhi na karo." : ""; if (hasImageInput) { try { const src = (typeof body.image === "string" && body.image) || attachments.find((a) => typeof a?.dataUrl === "string" && a.dataUrl.startsWith("data:image/"))?.dataUrl || ""; const parsed = src ? parseDataUrl(src, body.imageMimeType || "image/jpeg") : null; if (parsed && env?.AI?.run) { const bin = atob(parsed.data); const bytes = Array.from({ length: bin.length }, (_, i) => bin.charCodeAt(i)); const vr: any = await (env.AI.run as any)("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: cleanPrompt + " " +
 imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user ki zaban mein do.", image: bytes }); const vt = typeof vr?.description === "string" ? vr.description.trim() : typeof vr?.response === "string" ? vr.response.trim() : ""; if (vt) return ndjsonResponse([{ type: "delta", text: vt }, { type: "done", text: vt, showNextStepLine: false, creditDeducted: 0 }], request); } } catch {} } if (false) {
         return errorNdjson(
-          (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })()),
+          getGracefulFallbackAnswer(cleanPrompt, firstName)
           request
         );
       }
@@ -2121,12 +2121,12 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
           ],
           request
         );
-      } catch (fallbackError) { try { const pr46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); if (pr46.ok) { const pt46 = sanitizeModelText(await pr46.text()).trim(); if (pt46.length > 20) return errorNdjson(pt46, request); } } catch {}
+      } catch (fallbackError) {
         console.error("[omni/chat] Cloudflare Workers AI fallback failed", {
           errorStatus: fallbackError instanceof Error ? fallbackError.name : "AI_BINDING_ERROR",
         });
         return errorNdjson(
-          earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || (liveWeb.results.length ? liveWeb.results.slice(0, 5).map((r: any, i: number) => `${i + 1}. [${r.title}](${r.url})${r.snippet ? " - " + r.snippet : ""}`).join(String.fromCharCode(10)) : (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })())),
+          earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || (liveWeb.results.length ? liveWeb.results.slice(0, 5).map((r: any, i: number) => `${i + 1}. [${r.title}](${r.url})${r.snippet ? " - " + r.snippet : ""}`).join(String.fromCharCode(10)) : getGracefulFallbackAnswer(cleanPrompt, firstName)
           request
         );
       }
@@ -2721,7 +2721,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
               await refundOmniAllowance(env, chatReservation, fetchFn);
               chatReservationSettled = true;
             }
-            const msg = liveFallbackReply || (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })());
+            const msg = liveFallbackReply || getGracefulFallbackAnswer(cleanPrompt, firstName)
             emitLine({ type: "delta", text: msg });
             emitLine({
               type: "done",
@@ -2758,7 +2758,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
                 : {}),
             });
           } else {
-            const msg = (await (async () => { try { const r46 = await fetchFn("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + cleanPrompt.slice(0, 1500)) + "?model=openai"); const fp46 = await freeProviderChat(env as any, "Answer in same language as user. Never say you do not know.", cleanPrompt).catch(() => ""); if (fp46) return fp46; if (r46.ok) { const t46 = sanitizeModelText(await r46.text()).trim(); if (t46.length > 20) return t46; } } catch {} return getGracefulFallbackAnswer(cleanPrompt, firstName); })());
+            const msg = getGracefulFallbackAnswer(cleanPrompt, firstName)
             emitLine({ type: "delta", text: msg });
             emitLine({
               type: "done",
