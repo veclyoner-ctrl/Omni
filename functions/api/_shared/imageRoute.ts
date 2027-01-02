@@ -570,8 +570,8 @@ export async function executeOmniImageRequest(
         {
           fetchFn: deps.fetchFn,
           sleepFn: deps.sleepFn,
-          geminiTimeoutMs: deps.geminiTimeoutMs,
-          totalBudgetMs: deps.totalBudgetMs,
+          geminiTimeoutMs: isPosterMode ? 8000 : deps.geminiTimeoutMs,
+          totalBudgetMs: isPosterMode ? 9000 : deps.totalBudgetMs,
           backoffMs: deps.backoffMs,
           isEdit,
           editMode,
