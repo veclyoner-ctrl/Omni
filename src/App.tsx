@@ -705,7 +705,7 @@ export default function App() {
   // Check URL for ?share=<id> and ?view=<view> (including ?view=poster -> Images Poster preset)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (window.location.hash.startsWith("#share=")) { try { const raw = window.location.hash.slice(7).replace(/-/g, "+").replace(/_/g, "/"); const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); const parsed = JSON.parse(new TextDecoder().decode(bytes)); if (Array.isArray(parsed?.messages) && parsed.messages.length) { setSharedSnapshot({ id: "encoded", createdAt: Date.now(), title: String(parsed.title || "Shared chat"), messages: parsed.messages }); setActiveView("share"); } } catch {} } const shareId = params.get("share");
+    const shareId = params.get("share");
     if (shareId) {
       fetch(`/api/share/${encodeURIComponent(shareId)}`)
         .then((r) => (r.ok ? r.json() : null))
@@ -2954,7 +2954,7 @@ export default function App() {
         (!finalText || /Aap ke sawal ka jawab tartib se hai|pehle main baat samjhein/i.test(finalText)) && !result.receivedImage && !sawReceivedImage &&
         !result.aborted
       ) {
-        const localized = await (async () => { for (const mm of ["openai","mistral","openai-fast"]) { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0,1500)) + "?model=" + mm); const t46 = (await r46.text()).trim(); if (r46.ok && t46.length > 20 && !/^</.test(t46) && !/free limit/i.test(t46)) return t46; } catch {} await new Promise((res) => setTimeout(res, 16000)); } return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
+        const localized = getLocalizedChatFallback(text);
         updateAssistantMessage(chatId, assistantId, (m) => ({
           ...m,
           statusText: undefined,
@@ -3007,7 +3007,7 @@ export default function App() {
           await triggerInlineImage(chatId, assistantId, text, activeToken, sentAtts, effectiveUser);
           return;
         }
-        const localized = await (async () => { for (const mm of ["openai","mistral","openai-fast"]) { try { const r46 = await fetch("https://text.pollinations.ai/" + encodeURIComponent("Answer in the same language and script as the user request. Be helpful, complete and exact. User request: " + text.slice(0,1500)) + "?model=" + mm); const t46 = (await r46.text()).trim(); if (r46.ok && t46.length > 20 && !/^</.test(t46) && !/free limit/i.test(t46)) return t46; } catch {} await new Promise((res) => setTimeout(res, 16000)); } return getLocalizedChatFallback(text, settings.languagePreference || "auto"); })();
+        const localized = getLocalizedChatFallback(text);
         updateAssistantMessage(chatId, assistantId, (m) => {
           const partialContent = streamedAccumulated || m.content;
           const partialTrunc = partialContent
@@ -3273,7 +3273,7 @@ export default function App() {
       }
     }
     try {
-      if (!url.includes("share=") && activeChat?.messages.length) { try { const payload = JSON.stringify({ title: activeChat.title, messages: activeChat.messages.slice(-20).map((m) => ({ role: m.role, content: String(m.content || "").slice(0, 2000) })) }); if (payload.length < 12000) { const bytes = new TextEncoder().encode(payload); let bin = ""; bytes.forEach((b) => { bin += String.fromCharCode(b); }); const encoded = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); url = `${window.location.origin}${window.location.pathname}#share=${encoded}`; } } catch {} } await navigator.clipboard.writeText(url);
+      
     } catch {
       const ta = document.createElement("textarea");
       ta.value = url;
