@@ -2014,7 +2014,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
           : "";
       const fallbackToolContext =
         typeof body.toolContext === "string" ? body.toolContext.trim().slice(0, 2400) : "";
-      const earlyLiveBundle = attachments.length === 0 && !body.image ? await gatherLivePluginData(cleanPrompt, body.selectedPlugins, { fetchFn, languagePreference: body.languagePreference }) : ({ results: [], combinedContext: "", sources: [] } as Awaited<ReturnType<typeof gatherLivePluginData>>); const directLive = earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || getGracefulFallbackAnswer(cleanPrompt, firstName), request
+      const earlyLiveBundle = attachments.length === 0 && !body.image ? await gatherLivePluginData(cleanPrompt, body.selectedPlugins, { fetchFn, languagePreference: body.languagePreference }) : ({ results: [], combinedContext: "", sources: [] } as Awaited<ReturnType<typeof gatherLivePluginData>>); const fallbackPluginContext =
         Array.isArray(body.selectedPlugins) && body.selectedPlugins.length > 0
           ? buildSelectedPluginsPromptAddon(body.selectedPlugins)
           : typeof body.pluginContext === "string"
