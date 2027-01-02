@@ -219,7 +219,7 @@ function resolvePalette(raw: string): PosterPalette {
  * Strips trailing directive lines/clauses (Join Now, Colors..., Call us at...,
  * Ab poster...) whether separated by a newline OR a period.
  */
-function stripTrailingPromptDirectives(value: string): string {
+function stripTrailingPromptDirectives(value: string): string {  value = value.replace(/,?\s*\bbackground\s+(?:mein|main|me|par)?\b.*$/i, "");
   // Always keep only the first line for single-line labelled fields in multiline prompts
   const firstLine = value.split(/\r?\n/)[0] || value;
   return firstLine
