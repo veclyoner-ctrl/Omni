@@ -2221,7 +2221,7 @@ export async function generatePollinationsFluxBackground(
     .replace(/\s+/g, " ")
     .trim();
   const safePrompt = cleanBg
-    ? `${cleanBg}, background only, no text, no letters, no words, no numbers, no logos, no watermark`
+    ? `${cleanBg}, background only, absolutely no text anywhere, no corner text, no letters, no words, no numbers, no logos, no labels, no signage, no watermark`
     : "clean plain studio background, no text, no letters, no words, no numbers, no logos, no watermark";
 
   const seedsTried: number[] = [];
