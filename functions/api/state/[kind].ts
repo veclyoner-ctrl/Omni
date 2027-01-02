@@ -1,7 +1,7 @@
 import { verifyOmniGoogleRequest } from "../_shared/google.ts";
 import { isSameOriginRequest } from "../_shared/security.ts";
 import {
-  writeOmniWorkspacePart,
+  readOmniWorkspaceState, writeOmniWorkspacePart,
   type OmniWorkspaceKind,
 } from "../_shared/workspace.ts";
 
@@ -84,7 +84,7 @@ export async function onRequestPut({ request, env, params }: EventContext): Prom
     return jsonResponse(request, { error: "Invalid JSON workspace update." }, 400);
   }
 
-  let value = body[kind];
+  let value = body[kind]; if (kind === "settings" && value && typeof value === "object" && !Array.isArray(value)) { const clean = { ...(value as Record<string, unknown>) }; delete clean._omniWebsiteQuota; const existing = await readOmniWorkspaceState(env, user.sub); value = existing.ok && existing.data.settings?._omniWebsiteQuota ? { ...clean, _omniWebsiteQuota: existing.data.settings._omniWebsiteQuota } : clean; }
   if (kind === "chats" && Array.isArray(value)) value = value.slice(0, 120);
   if (kind === "projects" && Array.isArray(value)) value = value.slice(0, 60);
   if (kind === "library" && Array.isArray(value)) value = value.slice(0, 80);
