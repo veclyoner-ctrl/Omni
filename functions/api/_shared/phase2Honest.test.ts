@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { getGracefulFallbackAnswer } from "../../../src/utils/systemPrompt.ts";
-import { FREE_IMAGE_PROVIDER_ORDER } from "../../../src/utils/modelConfig.ts";
+import { FREE_IMAGE_PROVIDER_ORDER } from "./modelConfig.ts";
 import { guardApiRequest } from "./guard.ts";
 import { createShareId, validateSharePayload, SHARE_MAX_BYTES } from "./shareStore.ts";
 describe("phase2 honest", () => {
