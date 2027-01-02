@@ -1124,10 +1124,10 @@ export function getFinalExhaustedReply(latestPrompt?: string, userName?: string)
 }
 
 function buildModelCandidates(requestedModel: string): string[] {
-  return Array.from(new Set([requestedModel, ...PUBLIC_GEMINI_CHAIN]));
+  return Array.from(new Set([requestedModel, ...PUBLIC_GEMINI_CHAIN])).slice(0, 3);
 }
 
-function buildAttemptSchedule(candidates: string[], minAttempts = 4): string[] {
+function buildAttemptSchedule(candidates: string[], minAttempts = 3): string[] {
   const schedule = [...candidates];
   let idx = 0;
   while (schedule.length < minAttempts && candidates.length > 0) {
@@ -1372,7 +1372,7 @@ const { request, env } = context;
   }
   const fetchFn = deps.fetchFn ?? fetch;
   const sleepFn = deps.sleepFn ?? DEFAULT_SLEEP;
-  const attemptTimeoutMs = deps.attemptTimeoutMs ?? 18000;
+  const attemptTimeoutMs = deps.attemptTimeoutMs ?? 9000;
 
     let body: IncomingChatBody;
     try {
