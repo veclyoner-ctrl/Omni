@@ -9,9 +9,9 @@ import {
   POSTER_CANVAS_WIDTH,
   renderDeterministicPosterSvg,
   renderProfessionalPosterToContext,
-} from "./posterTextOverlay.ts";
+} from "./posterTextOverlay.ts";import { buildGenderLockClause } from "./romanUrduVisualTranslator.ts";
 
-interface DrawCall {
+describe("exact gender subject lock", () => { it("larka means male only, never girl", () => { assert.match(buildGenderLockClause("poster mein ek larka cricket khel raha hai"), /male only/); assert.doesNotMatch(buildGenderLockClause("ek larka"), /female only/); }); it("larki nahi larka correction stays male", () => { assert.match(buildGenderLockClause("larki nahi, larka banao"), /male only/); }); it("aurat means female only", () => { assert.match(buildGenderLockClause("ek aurat bazaar mein"), /female only/); }); it("poster plan background prompt carries gender lock", () => { const plan = extractPosterTextPlan("Ek poster banao, heading: Cricket Academy, background mein ek larka bat pakde hue, theme blue, location Lahore, contact 03001234567"); assert.ok(plan); assert.match(plan.backgroundPrompt, /male only/); }); }); interface DrawCall {
   text: string;
   x: number;
   y: number;
