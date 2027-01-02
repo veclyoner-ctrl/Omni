@@ -184,7 +184,7 @@ export async function consumeAndPersistServerWebsiteQuota(options: {
   });
 
   const result = consumeWebsiteQuotaSlot(current.record, {
-    siteId: options.siteId,
+    siteId: `${options.siteId || "site"}:${now}:${Math.random().toString(36).slice(2)}`,
     isRefinement: false,
     now,
     tzOffsetMinutes: -300,
