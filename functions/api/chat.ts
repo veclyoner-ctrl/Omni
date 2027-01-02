@@ -2020,7 +2020,7 @@ imageNote + " Tasveer mein jo text/details nazar aayein woh use karo. Jawab user
           : typeof body.pluginContext === "string"
           ? body.pluginContext.trim().slice(0, 2400)
           : "";
-      const directLiveResults = earlyLiveBundle.results.filter((r: any) => r.ok && r.directReply).map((r: any) => r.directReply).join(String.fromCharCode(10, 10)) || getGracefulFallbackAnswer(cleanPrompt, firstName), request
+      const directLiveResults = earlyLiveBundle.results.filter((r: any) => (r.ok || r.pluginId === "google-maps") && r.directReply); const liveWeb = directLiveResults.length === 0 && needsLiveSearch(cleanPrompt) ? await fetchLiveWebSearchFallback(cleanPrompt, { fetchFn }).catch(() => ({ results: [] as any[] })) : { results: [] as any[] }; const liveWebSources = liveWeb.results.slice(0, 6).map((r: any) => ({ title: r.title, url: r.url })); const failedLive = earlyLiveBundle.results.find((r: any) => !r.ok && r.directReply); if (failedLive && directLiveResults.length === 0) return errorNdjson(failedLive.directReply, request); const fallbackSystem = ensureEpistemicPolicyIncluded(
         buildSystemInstruction(
           userName,
           [fallbackBaseInstruction.trim(), fallbackToolContext, fallbackPluginContext, earlyLiveBundle.combinedContext ? wrapUntrustedContext("live_plugin_data", earlyLiveBundle.combinedContext, 6000) : ""]
