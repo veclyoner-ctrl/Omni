@@ -8,7 +8,7 @@ import {
   hasNoTextDirective,
 } from "./imagePromptEnricher.ts";
 import {
-  translateRomanUrduVisualCommand,
+  buildGenderLockClause, translateRomanUrduVisualCommand,
   type PosterTextPosition,
 } from "./romanUrduVisualTranslator.ts";
 
@@ -893,7 +893,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       ? ", dynamic abstract blue cyan yellow and red liquid paint splash artwork on the right side (NO letters or Ps symbol)"
       : "";
     backgroundPrompt =
-      `${colorHint}${splashHint}. ${fields.checklist.length ? `Real photorealistic items/products huge, close to camera, arranged as a rich tabletop spread filling the entire center and middle of the frame edge to edge, no empty wall, no negative space, exactly these: ${fields.checklist.join(", ")}. ` : ""}${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
+      `${colorHint}${splashHint}. User scene exactly as requested: ${background}. ${fields.checklist.length ? `Real photorealistic items/products huge, close to camera, arranged as a rich tabletop spread filling the entire center and middle of the frame edge to edge, no empty wall, no negative space, exactly these: ${fields.checklist.join(", ")}. ` : ""}${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
       `${POSTER_BACKGROUND_MARKER}: background artwork only, ` +
       "absolutely NO text, NO letters, NO words, NO numbers, NO icons with letters, " +
       `${noLogoRequested ? "STRICTLY NO logos, NO brand marks, NO emblems, " : "NO logos, "}` +
@@ -904,7 +904,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
   return {
     lines: finalLines,
     fields,
-    backgroundPrompt,
+    backgroundPrompt: backgroundPrompt + buildGenderLockClause(raw),
   };
 }
 

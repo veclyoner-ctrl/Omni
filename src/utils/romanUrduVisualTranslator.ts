@@ -157,11 +157,11 @@ const NOUN_COLOR_DICTIONARY: Record<string, string> = {
   paani: "water",
   barf: "snow",
   badal: "clouds",
-  aadmi: "people",
+  aadmi: "man", admi: "man",
   mard: "man",
-  aurat: "woman",
-  larka: "boy",
-  larki: "girl",
+  aurat: "woman", aurtein: "women",
+  larka: "boy", ladka: "boy", larkay: "boys", ladkay: "boys",
+  larki: "girl", ladki: "girl", larkiyan: "girls", ladkiyan: "girls",
   bacha: "child",
   bachay: "children",
   log: "people",
@@ -342,7 +342,7 @@ function translateTokenList(fragment: string): string {
     .trim();
 }
 
-export function translateRomanUrduVisualCommand(rawPrompt: string): TranslatedVisualCommand {
+export function buildGenderLockClause(prompt: string): string { const raw = String(prompt || "").toLowerCase(); const maleWords = "larka|ladka|larkay|ladkay|larkon|boy|boys|mard|aadmi|admi|man|men|male|beta|bhai"; const femaleWords = "larki|ladki|larkiyan|ladkiyan|girl|girls|aurat|aurtein|aurton|woman|women|female|beti|behen|baji"; const strip = (text: string, words: string) => text.replace(new RegExp("(^|[^a-z])(" + words + ")[ ]+(nahi|nhi|na|mat)([^a-z]|$)", "g"), " ").replace(new RegExp("(^|[^a-z])(no|not|without|bina|baghair|koi)[ ]+(any[ ]+)?(" + words + ")([^a-z]|$)", "g"), " "); const cleaned = strip(strip(raw, maleWords), femaleWords); const has = (words: string) => new RegExp("(^|[^a-z])(" + words + ")([^a-z]|$)").test(cleaned); const male = has(maleWords) || ["لڑکا", "لڑکے", "مرد", "آدمی", "بیٹا", "بھائی"].some((w) => cleaned.includes(w)); const female = has(femaleWords) || ["لڑکی", "لڑکیاں", "عورت", "بیٹی", "بہن"].some((w) => cleaned.includes(w)); if (male && female) return ", EXACT PEOPLE: show both the requested male and female subjects exactly as asked, do not swap, omit or add any person"; if (male) return ", EXACT SUBJECT GENDER: male only exactly as requested (boy/man), absolutely no girl, no woman, no female person anywhere"; if (female) return ", EXACT SUBJECT GENDER: female only exactly as requested (girl/woman), absolutely no boy, no man, no male person anywhere"; return ""; } export function translateRomanUrduVisualCommand(rawPrompt: string): TranslatedVisualCommand {
   const originalCommand = (rawPrompt || "").trim();
   if (!originalCommand) {
     return {
