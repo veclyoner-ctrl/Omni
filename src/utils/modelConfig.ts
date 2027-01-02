@@ -21,8 +21,8 @@ export function buildGeminiStreamGenerateContentEndpoint(model: string): string 
   return `${GEMINI_API_BASE_URL}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
 }
 
-export const POLLINATIONS_IMAGE_BASE_URL = "https://image.pollinations.ai/prompt" as const;
-export const POLLINATIONS_ORIGIN = "https://image.pollinations.ai" as const;
+export const POLLINATIONS_IMAGE_BASE_URL = "" as const;
+export const POLLINATIONS_ORIGIN = "" as const;
 
 // Ordered strictly using documented Gemini Interactions image generation & editing models.
 export const PUBLIC_IMAGE_MODELS = [
@@ -31,15 +31,15 @@ export const PUBLIC_IMAGE_MODELS = [
   "gemini-3-pro-image",
 ] as const;
 
-export const IMAGE_FALLBACK_PROVIDER = "pollinations" as const;
+export const IMAGE_FALLBACK_PROVIDER = "workers-ai" as const;
 export const POLLINATIONS_BACKGROUND_PROVIDER = "pollinations-flux" as const;
 
 // Pollinations free/anonymous serves Sana only; Workers AI FLUX.2/FLUX.1 run before it (see IMAGE_FALLBACK_ORDER).
-export const IMAGE_FALLBACK_MODELS = ["sana"] as const;
+export const IMAGE_FALLBACK_MODELS = [] as const;
 export const POLLINATIONS_IMAGE_MODELS = IMAGE_FALLBACK_MODELS;
 
 // Background-only poster fallback retries Flux once with a new seed, then falls through to Sana and Turbo.
-export const POLLINATIONS_BACKGROUND_MODELS = ["flux", "flux", "sana", "turbo"] as const;
+export const POLLINATIONS_BACKGROUND_MODELS = [] as const;
 
 export const WORKERS_AI_T2I_MODELS = [
   "@cf/black-forest-labs/flux-2-klein-4b",
@@ -66,7 +66,7 @@ export const IMAGE_FALLBACK_ORDER = [
   "gemini-interactions (key-rotation)",
   "workers-ai:@cf/black-forest-labs/flux-2-klein-4b",
   "workers-ai:@cf/black-forest-labs/flux-1-schnell",
-  "pollinations:sana",
+
   "interim-template (auto-retry)",
 ] as const;
 
