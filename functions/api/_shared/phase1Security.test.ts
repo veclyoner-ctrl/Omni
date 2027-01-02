@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { signOmniSessionToken } from "./google.ts";
 import { reserveOmniAllowance, OMNI_ALLOWANCE_LIMITS } from "./allowances.ts";
-import { guardApiRequest, resetApiGuardForTests } from "./apiGuard.ts";
+import { guardApiRequest, resetApiGuardForTests } from "./guard.ts";
 const user={sub:"u1",email:"a@example.com"};
 describe("phase1 session",()=>{
  it("never signs with public or short secrets",async()=>{
