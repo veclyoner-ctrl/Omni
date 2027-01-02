@@ -1,19 +1,17 @@
-import {
-  installGeminiKeyRotation,
-  type GeminiKeyEnv,
-} from './_shared/geminiKeyRotation.ts';
-
-/**
- * Runs before every /api/* Pages Function. Installs backend-only Gemini
- * API key rotation (slots GEMINI_API_KEY / _1.._4 from secret env vars)
- * so chat, image, video, TTS, transcription and website-builder calls
- * automatically switch to the next key on a quota limit and return to
- * slot 1 first after the daily reset. Keys are never sent to the frontend.
- */
-export const onRequest = async (context: {
-  env: GeminiKeyEnv;
-  next: () => Promise<Response>;
-}): Promise<Response> => {
-  installGeminiKeyRotation(context.env);
-  return context.next();
+import { installGeminiKeyRotation, type GeminiKeyEnv } from "./_shared/geminiKeyRotation.ts";
+import { verifyOmniGoogleRequest, type OmniGoogleAuthEnv } from "./_shared/google.ts";
+import { isSameOriginRequest } from "./_shared/security.ts";
+import { clientIpFromHeaders, guardApiRequest, isGuardedApiPath } from "./_shared/apiGuard.ts";
+type Env = GeminiKeyEnv & OmniGoogleAuthEnv;
+export const onRequest = async (context: { request: Request; env: Env; next: () => Promise<Response> }): Promise<Response> => {
+ installGeminiKeyRotation(context.env);
+ const url = new URL(context.request.url);
+ if (context.request.method === "POST" && isGuardedApiPath(url.pathname)) {
+  if (!isSameOriginRequest(context.request)) return Response.json({ ok:false, error:"Origin required" }, { status:403 });
+  const user = await verifyOmniGoogleRequest(context.request, context.env).catch(() => null);
+  const len = Number(context.request.headers.get("content-length") || "");
+  const rejection = guardApiRequest({ path:url.pathname, method:context.request.method, origin:context.request.headers.get("origin"), contentLength:Number.isFinite(len)?len:null, userId:user?.sub || null, ip:clientIpFromHeaders(context.request.headers) });
+  if (rejection) return Response.json({ ok:false, error:rejection.error }, { status:rejection.status });
+ }
+ return context.next();
 };
