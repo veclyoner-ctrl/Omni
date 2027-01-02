@@ -35,11 +35,11 @@ export const IMAGE_FALLBACK_PROVIDER = "workers-ai" as const;
 export const POLLINATIONS_BACKGROUND_PROVIDER = "pollinations-flux" as const;
 
 // Pollinations free/anonymous serves Sana only; Workers AI FLUX.2/FLUX.1 run before it (see IMAGE_FALLBACK_ORDER).
-export const IMAGE_FALLBACK_MODELS = [] as const;
+export const IMAGE_FALLBACK_MODELS: readonly string[] = [];
 export const POLLINATIONS_IMAGE_MODELS = IMAGE_FALLBACK_MODELS;
 
 // Background-only poster fallback retries Flux once with a new seed, then falls through to Sana and Turbo.
-export const POLLINATIONS_BACKGROUND_MODELS = [] as const;
+export const POLLINATIONS_BACKGROUND_MODELS: readonly string[] = [];
 
 export const WORKERS_AI_T2I_MODELS = [
   "@cf/black-forest-labs/flux-2-klein-4b",
