@@ -178,7 +178,7 @@ export async function verifyOmniGoogleRequest(
   request: Request,
   env: OmniGoogleAuthEnv
 ): Promise<VerifiedOmniGoogleUser | null> {
-  const expectedClientId = (  "").trim();
+  const expectedClientId = (env.GOOGLE_CLIENT_ID || env.VITE_GOOGLE_CLIENT_ID || "").trim();
   const authHeader = (request.headers.get("Authorization") || "").trim();
 
   if (authHeader) {
