@@ -15,12 +15,12 @@ describe("phase1 session",()=>{
 describe("phase1 allowances",()=>{
  it("config limits",()=>{assert.deepEqual(OMNI_ALLOWANCE_LIMITS,{images:30,video:2,chat:200});});
  it("fails closed without Supabase",async()=>{
-  const r=await reserveOmniAllowance({},"u1","video","test",fetch,"k1");
+  const r=await reserveOmniAllowance({},"u1","video",fetch,"k1");
   assert.equal(r.ok,false);
  });
  it("calls RPC with idempotency",async()=>{
   let body:any; const fake=async(_u:any,init:any)=>{body=JSON.parse(init.body);return new Response(JSON.stringify([{allowed:true,images_remaining:29,images_limit:30,video_remaining:2,video_limit:2,chat_remaining:200,chat_limit:200,next_refill_at:null}]),{status:200});};
-  const r=await reserveOmniAllowance({SUPABASE_URL:"https://x.supabase.co",SUPABASE_SERVICE_ROLE_KEY:"svc"},"u1","images","test",fake as any,"k2");
+  const r=await reserveOmniAllowance({SUPABASE_URL:"https://x.supabase.co",SUPABASE_SERVICE_ROLE_KEY:"svc"},"u1","images",fake as any,"k2");
   assert.equal(r.ok,true); assert.equal(body.p_idempotency_key,"u1:images:k2");
  });
 });
