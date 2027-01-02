@@ -167,7 +167,7 @@ describe("free Pollinations Flux, Roman Urdu enhancer, and template catalog", ()
 
     assert.equal(resp.status, 200);
     assert.equal(resp.body.provider, "pollinations");
-    assert.equal(resp.body.model, "sana");
+    assert.equal(resp.body.model, "pollinations-sana");
     assert.equal(resp.body.backgroundOnly, undefined);
     assert.equal(resp.body.width, 1080);
     assert.equal(resp.body.height, 1350);
