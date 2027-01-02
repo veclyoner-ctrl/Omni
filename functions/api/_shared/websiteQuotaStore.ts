@@ -42,16 +42,16 @@ async function getHmacKey(env: WebsiteQuotaEnv): Promise<CryptoKey | null> {
   if (typeof crypto === "undefined" || !crypto.subtle) return null;
   const seed = (
     env.WEBSITE_QUOTA_SECRET ||
-    env.SUPABASE_SERVICE_ROLE_KEY ||
-    env.GOOGLE_CLIENT_ID ||
-    env.VITE_GOOGLE_CLIENT_ID ||
-    env.GEMINI_API_KEY ||
+    env.SESSION_SECRET ||
+    
+    
+    
     ""
   ).trim();
   // Never generate randomness at module initialization in Workers. If no stable
   // secret is configured, skip signed guest cookies rather than using an
   // isolate-local random key that cannot be verified by another isolate.
-  if (!seed) return null;
+  if (seed.length < 32) return null;
   const rawKey = new TextEncoder().encode(`omni-website-quota:${seed}`);
   return crypto.subtle.importKey(
     "raw",
@@ -140,12 +140,12 @@ export async function readServerWebsiteQuota(options: {
       const record = normalizeStoredWebsiteQuota(
         settings._omniWebsiteQuota,
         now,
-        options.tzOffsetMinutes
+        -300
       );
       return {
         userSub: user.sub,
         record,
-        snapshot: getWebsiteQuotaSnapshot(record, now, options.tzOffsetMinutes),
+        snapshot: getWebsiteQuotaSnapshot(record, now, -300),
         existingSettings: settings,
       };
     }
@@ -153,11 +153,11 @@ export async function readServerWebsiteQuota(options: {
 
   const cookieVal = parseCookieHeader(options.request, COOKIE_NAME);
   const fromCookie = await verifySignedCookie(options.env, cookieVal);
-  const record = normalizeStoredWebsiteQuota(fromCookie, now, options.tzOffsetMinutes);
+  const record = normalizeStoredWebsiteQuota(fromCookie, now, -300);
   return {
     userSub: user?.sub || null,
     record,
-    snapshot: getWebsiteQuotaSnapshot(record, now, options.tzOffsetMinutes),
+    snapshot: getWebsiteQuotaSnapshot(record, now, -300),
     existingSettings: null,
   };
 }
@@ -179,15 +179,15 @@ export async function consumeAndPersistServerWebsiteQuota(options: {
   const current = await readServerWebsiteQuota({
     request: options.request,
     env: options.env,
-    tzOffsetMinutes: options.tzOffsetMinutes,
+    tzOffsetMinutes: -300,
     now,
   });
 
   const result = consumeWebsiteQuotaSlot(current.record, {
-    siteId: options.siteId,
-    isRefinement: options.isRefinement,
+    siteId: `${options.siteId || "site"}:${now}:${Math.random().toString(36).slice(2)}`,
+    isRefinement: false,
     now,
-    tzOffsetMinutes: options.tzOffsetMinutes,
+    tzOffsetMinutes: -300,
   });
 
   if (!result.allowed || !result.consumed) {

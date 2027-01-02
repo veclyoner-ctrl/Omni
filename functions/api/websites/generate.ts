@@ -105,7 +105,7 @@ export async function onRequestPost(
       ? body.tzOffsetMinutes
       : undefined;
   const isRefinement = isLegitimateWebsiteRefinement(body, stage);
-  const consumesSlotNow = !isRefinement && (stage === "full" || stage === "build");
+  const consumesSlotNow = true; void isRefinement;
 
   if (!prompt && !refineInstruction && !body.existingProject) {
     return json(request, { error: "Please describe the website you want to build." }, 400);
@@ -120,7 +120,7 @@ export async function onRequestPost(
       env,
       siteId,
       isRefinement: false,
-      tzOffsetMinutes,
+      tzOffsetMinutes: -300,
     });
     if (!quotaRes.allowed) {
       return json(
