@@ -858,7 +858,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
     translated.textPosition !== null;
 
   let backgroundPrompt: string;
-  if (isLandscapeHeading) { const subject = /biryani/.test(lowerRaw) ? "a steaming plate of chicken biryani rice with mint raita, close-up food photography on a dark green table" : /burger/.test(lowerRaw) ? "a juicy beef burger close-up food photography" : /pizza/.test(lowerRaw) ? "a melted cheese pizza close-up food photography" : /cake/.test(lowerRaw) ? "a decorated celebration cake close-up photography" : (background || "professional landscape artwork"); backgroundPrompt = `${subject}. Landscape 16:9 professional thumbnail artwork, main subject large, clear and centered, photorealistic, NO people, NO abstract shapes, absolutely NO text, NO letters, NO words, NO signage, NO watermark.`; } else if (isLogoWithBrandText) {
+  if (isLandscapeHeading) { const subject = /robot|laptop|ai tools/.test(lowerRaw) ? "a huge friendly white robot beside a large glowing laptop, both close to camera filling the center and upper two-thirds of a wide cinematic purple studio scene, rich detailed background, no empty wall, no negative space, photorealistic 3D render" : /gym|dumbbell/.test(lowerRaw) ? "large dumbbells in a modern gym, orange studio light, photorealistic" : /coffee|cafe/.test(lowerRaw) ? "a blue coffee cup with steam on a saucer, close-up photorealistic" : /croissant|bakery|cake|bread/.test(lowerRaw) ? "golden croissants, chocolate cake, coffee and sourdough bread arranged beautifully, close-up bakery photography" : /biryani/.test(lowerRaw) ? "a steaming plate of chicken biryani rice with mint raita, close-up food photography on a dark green table" : /burger/.test(lowerRaw) ? "a juicy beef burger close-up food photography" : /pizza/.test(lowerRaw) ? "a melted cheese pizza close-up food photography" : /cake/.test(lowerRaw) ? "a decorated celebration cake close-up photography" : (background || "professional landscape artwork"); backgroundPrompt = `${subject}. Landscape 16:9 professional thumbnail artwork, main subject huge, close to camera, filling the center and upper two-thirds edge to edge, clear and centered, rich detailed surroundings, no empty wall, no negative space, photorealistic, NO people, NO abstract shapes, absolutely NO text, NO letters, NO words, NO signage, NO watermark.`; } else if (isLogoWithBrandText) {
     const cleanVisual =
       translated.englishVisualPrompt && translated.hasRomanUrdu
         ? (/biryani/.test(lowerRaw) ? "a golden crescent moon above a steaming plate of chicken biryani rice with mint leaves, plain unmarked plate, close-up food photography, blank surfaces with no writing anywhere" : translated.englishVisualPrompt)
@@ -893,7 +893,7 @@ export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
       ? ", dynamic abstract blue cyan yellow and red liquid paint splash artwork on the right side (NO letters or Ps symbol)"
       : "";
     backgroundPrompt =
-      `${colorHint}${splashHint}. ${isFastFood && fields.checklist.length ? `Real photorealistic items/products large and appetizing in the center, exactly these: ${fields.checklist.join(", ")}. ` : ""}${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
+      `${colorHint}${splashHint}. ${fields.checklist.length ? `Real photorealistic items/products huge, close to camera, arranged as a rich tabletop spread filling the entire center and middle of the frame edge to edge, no empty wall, no negative space, exactly these: ${fields.checklist.join(", ")}. ` : ""}${background ? `User visual direction (follow literally): ${background}. ` : ""}` +
       `${POSTER_BACKGROUND_MARKER}: background artwork only, ` +
       "absolutely NO text, NO letters, NO words, NO numbers, NO icons with letters, " +
       `${noLogoRequested ? "STRICTLY NO logos, NO brand marks, NO emblems, " : "NO logos, "}` +
@@ -1436,7 +1436,7 @@ function drawCoverBackgroundImage(
   const sh = h / scale;
   const sx = (iw - sw) / 2;
   const sy = (ih - sh) / 2;
-  ctx.save(); ctx.filter = "blur(7px) brightness(0.82)"; ctx.drawImage(img, sx, sy, sw, sh, -16, -16, w + 32, h + 32); ctx.restore();
+  ctx.save(); ctx.filter = "blur(2px) brightness(0.92)"; ctx.drawImage(img, sx, sy, sw, sh, -16, -16, w + 32, h + 32); ctx.restore();
 
   // NEVER apply a dark navy scrim over a requested white or light background!
   if (options?.isLightBackground || options?.skipScrim) {
