@@ -175,7 +175,7 @@ function resolvePalette(raw: string): PosterPalette {
       muted: "#FDE8E8",
     };
   }
-  if (/\bemerald\b|\bgreen\b/.test(lower) && !/\bnavy\b/.test(lower)) {
+  if (/\bemerald\b|\bgreen\b|\bteal\b|\bturquoise\b|\bcyan\b/.test(lower) && !/\bnavy\b/.test(lower)) {
     return {
       bgDeep: "#041c14",
       bgMid: "#093828",
@@ -1628,12 +1628,12 @@ function renderStructuredAcademyPoster(
   if (fields.checklist.length > 0) {
     const availForCard = maxBodyBottom - cursorY - toolsBlockH - actionRowH - (hasTools ? 24 : 0) - (hasActionRow ? 22 : 0);
     const itemsCount = fields.checklist.length;
-    const rowH = Math.min(64, Math.max(46, Math.floor((availForCard - 38) / Math.max(1, itemsCount))));
+    const rowH = Math.min(96, Math.max(58, Math.floor((availForCard - 38) / Math.max(1, itemsCount))));
     const cardPadY = 20;
     const cardH = cardPadY * 2 + itemsCount * rowH;
 
     ctx.save();
-    ctx.font = '700 31px "Inter", "Segoe UI", Arial, Helvetica, sans-serif'; const longestItemW = Math.max(...fields.checklist.map((item) => ctx.measureText(item).width)); const cardW = Math.min(contentW, Math.max(430, Math.ceil(longestItemW) + 150)); drawRoundedRect(ctx, padX, cursorY, cardW, cardH, 24);
+    ctx.font = '700 31px "Inter", "Segoe UI", Arial, Helvetica, sans-serif'; const longestItemW = Math.max(...fields.checklist.map((item) => ctx.measureText(item).width)); const cardW = Math.min(contentW, Math.max(720, Math.ceil(longestItemW) + 150)); drawRoundedRect(ctx, padX, cursorY, cardW, cardH, 24);
     ctx.fillStyle = p.cardBg;
     ctx.fill();
     ctx.strokeStyle = "rgba(250, 204, 21, 0.50)";
