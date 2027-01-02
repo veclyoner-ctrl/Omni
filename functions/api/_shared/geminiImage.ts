@@ -569,7 +569,7 @@ export async function generateGeminiImage(
   const sleepFn = options?.sleepFn ?? DEFAULT_SLEEP;
   const randomFn = options?.randomFn ?? Math.random;
   const startedAt = Date.now();
-  const modelsToTry = options?.models && options.models.length > 0 ? options.models : PUBLIC_IMAGE_MODELS;
+  const modelsToTry: readonly string[] = options?.models && options.models.length > 0 ? options.models : PUBLIC_IMAGE_MODELS;
   let lastModel = modelsToTry[0] || PUBLIC_IMAGE_MODELS[0];
   const keySlotsTried = new Set<number>();
   // Slots that failed with billing/auth/invalid-key or zero free-tier quota
@@ -2046,7 +2046,7 @@ export async function generateFallbackImage(
     typeof options?.height === "number" && Number.isFinite(options.height) && options.height >= 512
       ? Math.min(2048, Math.round(options.height))
       : defaultDims.height;
-  const modelsToTry =
+  const modelsToTry: readonly string[] =
     []; // Pollinations GET removed (Phase 2): no fallback models
   const pollinationsEndpoint = (options?.pollinationsEndpoint || POLLINATIONS_IMAGE_BASE_URL).replace(/\/+$/, "");
 
