@@ -28,7 +28,7 @@ describe("free real plugins",()=>{
   assert.match((await fetchDictionaryEntry("meaning of resilient",deps)).directReply,/recover quickly/);
   assert.match((await fetchBooks("books about Dune",deps)).directReply,/Frank Herbert/);
   assert.match((await fetchHackerNews("hacker news",deps)).directReply,/Show HN/);
-  assert.match((await fetchCountryInfo("capital of Pakistan",deps)).directReply,/Islamabad/);
+  assert.match((await fetchCountryInfo("capital of Pakistan",deps)).directReply,/Islamabad/);     assert.match((await fetchCountryInfo("Roman Urdu mein sirf ek line mein batao: Pakistan ka darul hukumat kya hai?",deps)).directReply,/Islamabad/); const gb=await gatherLivePluginData("Roman Urdu mein batao: Pakistan ka darul hukumat kya hai?",["countries"],{fetchFn:mockFetch}); assert.match(gb.combinedContext,/Islamabad/);
   assert.match((await fetchCryptoPrice("bitcoin price",deps)).directReply,/100,000/);
  });
  it("gather triggers currency without wikipedia duplication",async()=>{
