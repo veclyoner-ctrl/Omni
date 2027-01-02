@@ -359,7 +359,7 @@ export function extractPosterDetails(prompt: string): PosterTextPlan | null {
 }
 
 export function extractPosterTextPlan(prompt: string): PosterTextPlan | null {
-  const raw = String(prompt || "").trim().replace(/\bheading\s+(?!:|large\b|at\b)/gi, "Heading: ").replace(/\btheme\s+(?!:)/gi, "Theme: ").replace(/\bitems\s+(?!:)/gi, "Items: ").replace(/\bproducts\s+(?!:)/gi, "Products: ").replace(/\blocation\s+(?!:)/gi, "Location: ").replace(/\bcontact\s+(?!:)/gi, "Contact: ");
+  const raw = String(prompt || "").split(/\bIMPORTANT base image\b|\bMaster prompt rules\b|\bRegenerate as a PROFESSIONAL\b|\bUser feedback:/i)[0].replace(/\bDone,?\s*ab poster bana kar do\.?/gi, "").trim().replace(/\bheading\s+(?!:|large\b|at\b)/gi, "Heading: ").replace(/\btheme\s+(?!:)/gi, "Theme: ").replace(/\bitems\s+(?!:)/gi, "Items: ").replace(/\bproducts\s+(?!:)/gi, "Products: ").replace(/\blocation\s+(?!:)/gi, "Location: ").replace(/\bcontact\s+(?!:)/gi, "Contact: ");
   if (!raw) return null;
 
   // HARD RULE: If the user asks for no text ("no text", "bina text", "text nahi", etc.),
