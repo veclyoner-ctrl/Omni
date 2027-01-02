@@ -321,7 +321,7 @@ export function buildEnrichedImagePrompt(
       ? ", strictly no text, no letters, no words, no numbers"
       : ", no badge or overlay text unless asked";
     const qualityBase = "real DSLR photograph, photorealistic, ultra-detailed 8k, crisp sharp focus";
-    const quality3dTail = suppress3dStyle ? "" : `, ${DEFAULT_3D_QUALITY_CLAUSE}`;
+    const quality3dTail = suppress3dStyle || subjectLock ? "" : `, ${DEFAULT_3D_QUALITY_CLAUSE}`;
     return `${clean}${subjectLock}, no watermark${logoPart}, no signature, ${qualityBase}${foodSpecConcise}${pizzaPressSpecConcise}${natureSpecConcise}${posterSpecConcise}, no cartoon, no illustration, no vector art, no anime, no CGI render, no painting, no clipart, no flat design, no blurry, no distorted text${quality3dTail}, follow prompt colors and exclusions exactly${textPart}`;
   }
 
